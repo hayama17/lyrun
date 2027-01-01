@@ -1,0 +1,39 @@
+# lyrun
+
+起動の手順を飛ばすとコンパイルが通らない、小さなコンテナランタイム。
+順番は [Lyren](https://github.com/lyren-lang/lyren) の型で守り、システムコールは C で呼ぶ。
+
+```
+lyrun ROOTFS COMMAND [ARG...]
+```
+
+| 場所 | 役割 |
+| --- | --- |
+| `proof/launch.lyr` | 手順のモデルと証明。実行中のコンテナは、pivot と confine をちょうど 1 回ずつ通っている |
+| `proof/uts/` | UTS namespace のモデルと証明。説明は [docs/uts-model.md](docs/uts-model.md) にある。`runtime/` とはまだつながっていない |
+| `runtime/steps.lyr` | 各手順が、次の手順に要る線形の値を返す |
+| `runtime/sys.c` | システムコール。ここは人が読んで確かめる |
+
+証明と `steps.lyr` は自動ではつながっていない。手順を変えるときは両方を直す。
+
+## 動かす
+
+x86-64 の Linux 向け。Mac では Apple の `container` の中でテストする。
+Lyren は毎日変わるので、commit を固定する。
+
+```sh
+git clone https://github.com/lyren-lang/lyren.git
+cd lyren
+git checkout 7fedb9e05c1bc466ddccee3f14d2eef0de3b5679ddd9b05196ad0a87471e2fbb
+./x boot
+export LYR=$(cat .work/boot-path)
+cd ../lyrun
+./test.sh
+```
+
+`test.sh` は `out/lyrun` も作る。
+
+## まだ無いもの
+
+cgroup、seccomp、イメージの取得、外部との通信、OCI の create / start / kill / delete。
+信頼できないコードの隔離には使わない。

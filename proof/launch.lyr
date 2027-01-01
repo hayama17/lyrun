@@ -1,0 +1,89 @@
+// The launch order as a model. runtime/steps.lyr has the same steps. Change both together.
+let env.core.(
+  num.(nat),
+  proof.(elim, refl),
+  universe.(type),
+)
+
+let phase : type 0 := (
+  | fresh
+  | isolated
+  | rooted
+  | confined
+  | running
+)
+
+let step : phase -> phase -> type 0 := (
+  | isolate : step fresh isolated
+  | pivot : step isolated rooted
+  | confine : step rooted confined
+  | exec : step confined running
+)
+
+let run : phase -> type 0 := (
+  | begin : run fresh
+  | then {a b : phase} (run a, step a b) : run b
+)
+
+let pivots_of :=
+  | {a b : phase} (s : step a b) : nat ->
+    elim (| (a b : phase) (s : step a b) -> nat) 0 1 0 0 s
+
+let confines_of :=
+  | {a b : phase} (s : step a b) : nat ->
+    elim (| (a b : phase) (s : step a b) -> nat) 0 0 1 0 s
+
+let pivots :=
+  | {p : phase} (r : run p) : nat ->
+    elim (| (p : phase) (r : run p) -> nat) 0 (
+      | {a b : phase} (x : (run a, step a b)) (n : nat) -> n + pivots_of x.1
+    ) r
+
+let confines :=
+  | {p : phase} (r : run p) : nat ->
+    elim (| (p : phase) (r : run p) -> nat) 0 (
+      | {a b : phase} (x : (run a, step a b)) (n : nat) -> n + confines_of x.1
+    ) r
+
+let pivots_due :=
+  | (p : phase) : nat -> elim (| (p : phase) -> nat) 0 0 1 1 1 p
+
+let confines_due :=
+  | (p : phase) : nat -> elim (| (p : phase) -> nat) 0 0 0 1 1 p
+
+let pivot_step :
+  ∀ {a b : phase} (s : step a b) -> pivots_due a + pivots_of s = pivots_due b :=
+  | s ->
+    elim (
+      | (a b : phase) (s : step a b) -> pivots_due a + pivots_of s = pivots_due b
+    ) refl refl refl refl s
+
+let confine_step :
+  ∀ {a b : phase} (s : step a b) -> confines_due a + confines_of s = confines_due b :=
+  | s ->
+    elim (
+      | (a b : phase) (s : step a b) -> confines_due a + confines_of s = confines_due b
+    ) refl refl refl refl s
+
+// Equal counts stay equal after the same step, and the step lands on the next count.
+let add_step := opaque
+  | {x y z : nat} (n : nat) (h : x = y) (k : y + n = z) : x + n = z ->
+    elim (| (w : nat) (q : y + n = w) -> x + n = w) (| i -> h i + n) k
+
+let pivots_exact : ∀ {p : phase} (r : run p) -> pivots r = pivots_due p :=
+  | r ->
+    elim (| (p : phase) (r : run p) -> pivots r = pivots_due p) refl (
+      | {a b : phase} (x : (run a, step a b)) (h : pivots x.0 = pivots_due a) ->
+        add_step (pivots_of x.1) h (pivot_step x.1)
+    ) r
+
+let confines_exact : ∀ {p : phase} (r : run p) -> confines r = confines_due p :=
+  | r ->
+    elim (| (p : phase) (r : run p) -> confines r = confines_due p) refl (
+      | {a b : phase} (x : (run a, step a b)) (h : confines x.0 = confines_due a) ->
+        add_step (confines_of x.1) h (confine_step x.1)
+    ) r
+
+// Whatever the history, a running container was pivoted once and confined once.
+let launched_safely : ∀ (r : run running) -> (pivots r = 1, confines r = 1) :=
+  | r -> (pivots_exact r, confines_exact r)

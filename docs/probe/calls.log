@@ -1,0 +1,18 @@
+ARGS --root /run/containerd/runc/default --log /run/containerd/io.containerd.runtime.v2.task/default/one/log.json --log-format json create --bundle /run/containerd/io.containerd.runtime.v2.task/default/one --pid-file /run/containerd/io.containerd.runtime.v2.task/default/one/init.pid one
+  -> 0
+ARGS --root /run/containerd/runc/default --log /run/containerd/io.containerd.runtime.v2.task/default/one/log.json --log-format json start one
+  -> 0
+ARGS --root /run/containerd/runc/default --log /run/containerd/io.containerd.runtime.v2.task/default/one/log.json --log-format json delete one
+  -> 0
+ARGS --root /run/containerd/runc/default --log /run/containerd/io.containerd.runtime.v2.task/default/one/log.json --log-format json delete --force one
+  -> 0
+ARGS --root /run/containerd/runc/default --log /run/containerd/io.containerd.runtime.v2.task/default/two/log.json --log-format json create --bundle /run/containerd/io.containerd.runtime.v2.task/default/two --pid-file /run/containerd/io.containerd.runtime.v2.task/default/two/init.pid two
+  -> 0
+ARGS --root /run/containerd/runc/default --log /run/containerd/io.containerd.runtime.v2.task/default/two/log.json --log-format json start two
+  -> 0
+ARGS --root /run/containerd/runc/default --log /run/containerd/io.containerd.runtime.v2.task/default/two/log.json --log-format json kill two 9
+  -> 0
+ARGS --root /run/containerd/runc/default --log /run/containerd/io.containerd.runtime.v2.task/default/two/log.json --log-format json delete two
+  -> 0
+ARGS --root /run/containerd/runc/default --log /run/containerd/io.containerd.runtime.v2.task/default/two/log.json --log-format json delete --force two
+  -> 0

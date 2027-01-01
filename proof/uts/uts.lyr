@@ -1,0 +1,68 @@
+// Two tasks and two possible UTS identities. A hostname is an opaque nat.
+// A membership map is task_id -> uts_id. A name map is uts_id -> nat.
+// The private identity is reserved and unreachable before the split.
+let env.core.(
+  num.(nat),
+  proof.(elim, refl),
+  universe.(type),
+)
+
+let task_id : type 0 := (
+  | host_task
+  | child_task
+)
+
+let uts_id : type 0 := (
+  | host_uts
+  | private_uts
+)
+
+let initial_membership : task_id -> uts_id :=
+  | actor -> host_uts
+
+let unshare_child : (task_id -> uts_id) -> task_id -> uts_id :=
+  | membership actor ->
+    elim (| (task : task_id) -> uts_id) (membership host_task) private_uts actor
+
+let after_split : task_id -> uts_id :=
+  | actor -> unshare_child initial_membership actor
+
+let names_after_copy : nat -> uts_id -> nat :=
+  | original_name target -> original_name
+
+let update_name : (uts_id -> nat) -> uts_id -> nat -> uts_id -> nat :=
+  | names target requested observed ->
+    elim (| (selected : uts_id) -> nat) (
+      elim (| (where_id : uts_id) -> nat) requested (names private_uts) observed
+    ) (elim (| (where_id : uts_id) -> nat) (names host_uts) requested observed) target
+
+let set_child_hostname :
+  (task_id -> uts_id) -> (uts_id -> nat) -> nat -> uts_id -> nat :=
+  | membership names requested observed ->
+    update_name names (membership child_task) requested observed
+
+let write_target_after_split : after_split child_task = private_uts := refl
+
+let host_stays_put : after_split host_task = host_uts := refl
+
+let host_preserved :
+  ∀ (original_name requested : nat) ->
+    set_child_hostname after_split (
+      names_after_copy original_name
+    ) requested (after_split host_task) = original_name :=
+  | original_name requested -> refl
+
+let child_receives_name :
+  ∀ (original_name requested : nat) ->
+    set_child_hostname after_split (
+      names_after_copy original_name
+    ) requested (after_split child_task) = requested :=
+  | original_name requested -> refl
+
+// Before the split, the very same write is visible from the host.
+let shared_write_visible :
+  ∀ (original_name requested : nat) ->
+    set_child_hostname initial_membership (
+      names_after_copy original_name
+    ) requested (initial_membership host_task) = requested :=
+  | original_name requested -> refl

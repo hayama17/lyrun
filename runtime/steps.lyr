@@ -1,0 +1,56 @@
+let env.core.(
+  mem.(linear),
+  num.(i32),
+  ptr.(unsafe),
+  universe.(type),
+)
+
+let c := (
+  target     := "x86_64-linux-none",
+  convention := "sysv64",
+  failure    := "infallible",
+)
+
+let lr_isolate : () -> i32 / unsafe := foreign (symbol := "lr_isolate", ..c)
+
+let lr_pivot : () -> i32 / unsafe := foreign (symbol := "lr_pivot", ..c)
+
+let lr_confine : () -> i32 / unsafe := foreign (symbol := "lr_confine", ..c)
+
+let lr_exec : () -> i32 / unsafe := foreign (symbol := "lr_exec", ..c)
+
+let lr_fail : i32 -> i32 -> i32 / unsafe := foreign (symbol := "lr_fail", ..c)
+
+// Only this module can make these, so a stage proves that the step before it ran.
+let {pub} isolated : type 0 := (
+  | in_namespaces i32
+)
+
+let {pub} rooted : type 0 := (
+  | in_root i32
+)
+
+let {pub} confined : type 0 := (
+  | locked i32
+)
+
+// lr_fail ends the process, so no stage exists after a step that failed.
+let done : i32 -> i32 -> i32 / unsafe :=
+  | step error -> match error with
+    | 0 -> 0
+    | _ -> lr_fail step error
+
+let {pub} isolate : () -> linear isolated / unsafe :=
+  | () -> linear (in_namespaces (done 0 (lr_isolate ())))
+
+let {pub} pivot : linear isolated -> linear rooted / unsafe :=
+  | (linear stage) -> match stage with
+    | in_namespaces n -> linear (in_root (n + done 1 (lr_pivot ())))
+
+let {pub} confine : linear rooted -> linear confined / unsafe :=
+  | (linear stage) -> match stage with
+    | in_root n -> linear (locked (n + done 2 (lr_confine ())))
+
+let {pub} exec : linear confined -> i32 / unsafe :=
+  | (linear stage) -> match stage with
+    | locked n -> n + done 3 (lr_exec ())

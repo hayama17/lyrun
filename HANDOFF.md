@@ -1,0 +1,96 @@
+# 引き継ぎ（2027-01-01）
+
+## 目標
+
+`containerd` から `runc` の代わりに呼べる OCI ランタイムにする。
+条件は、会話で次のように決まった。
+
+- x86-64 の Linux だけを対象にする
+- システムコールは C で書いてよい
+- 関数型言語の形式的な強さ（型と証明）を活かす
+
+## 今の状態
+
+- `lyrun ROOTFS COMMAND` でコンテナを 1 つ起動できる。`create` / `start` などはまだ無い
+- `./test.sh` は 21 項目すべて合格した。確認したのは Mac 上の `container --arch amd64`（Rosetta）だけで、実機の x86-64 では動かしていない
+- GitHub の repo は https://github.com/hayama17/lyrun で、公開している
+- 説明用のスライド: https://claude.ai/artifact/SBDkVWQHNSAQZHKqNJUhhc
+
+構成と `LYR` の用意の仕方は [README.md](README.md) にある。
+ビルド済みの `lyr` は次の一時フォルダにもある。消えていたら README の手順で作り直す。Mac でのビルドは 17 秒だった。
+
+```
+/private/tmp/claude-501/s/495823933983/scratchpad/lyren-src/.work/boot.Ywcc8unZ/lyr
+```
+
+## containerd からの呼ばれ方
+
+`docs/probe/` に記録がある。`spy.sh` を `ctr run --runc-binary` に渡し、本物の `runc` の前に挟んで取った。
+`ctr run` が最後まで通ったときの呼ばれ方は次のとおり。どれも前に `--root R --log L --log-format json` が付く。
+
+```
+create --bundle B --pid-file P ID
+start ID
+kill ID 9              # ctr task kill -s KILL のときだけ
+delete ID
+delete --force ID      # 2 回目。コンテナはもう無いが、runc は 0 を返す
+```
+
+`state` は呼ばれなかった。
+
+前に `runc` が失敗していたのは、テスト環境の側に 2 つ原因があったためだ。どちらも `probe.sh` で直した。
+
+- cgroup の根元に probe のプロセスが居た。子の cgroup に移してから `containerd` を起動する
+- `ctr run --rootfs` は `PATH` を渡さない。`--env` で渡す
+
+`docs/probe/config.json` は、そのとき `ctr` が作った設定。今の lyrun と違う点は次のとおり。
+
+- user namespace が無い。今の `lr_isolate` は必ず作る
+- capability を 14 個残す。今の `lr_confine` はすべて捨てる
+- マウントが 7 個ある。ほかに `maskedPaths`、`readonlyPaths`、`rlimits` も指定される
+- `cgroupsPath` と、device と cpu の制限がある
+
+## 設計
+
+[docs/architecture.md](docs/architecture.md) に提案がある。採用するかは、まだ決まっていない。
+
+- 形式モデルを主とし、lyrun をその参照実装にする
+- 手順ではなく、プロセスが到達できる範囲を証明する
+- `create` と `start` の間に、カーネルの実際の状態を読んで検査する
+
+前の案は「証明した手順のリストを、そのまま実行コードにする」ことが前提だった。Lyren はリストを受け取る関数を変換できず、この案は成り立たない（E46）。
+
+スライドは前の案のままで、更新していない: https://claude.ai/artifact/E5bdnaMvA61iJGTf4jttLL
+
+その後、検査器やランタイムより先に、形式モデルを固めることになった。題材は UTS namespace に絞っている。
+
+- モデルは `proof/uts/model.lyr` にある
+- `launch.lyr` に P1〜P3 の証明、`demo.lyr` に例がある。説明は [docs/uts-model.md](docs/uts-model.md) にある
+- 書き方は、Lyren の `.github/CONTRIBUTING.md` の「Make the shape visible」と「Read a file from top to bottom」に合わせている。`lyr fmt --check` と `lyr lint` で確かめる
+- `LYR=... bash proof/uts/check.sh` で、証明と、1 行ずつ壊したモデルを確かめられる
+
+## 次にやること
+
+`docs/uts-model.md` の「次に決めること」に答えをもらう。その後、題材を mount と fd に広げる。
+
+## Lyren で分かったこと
+
+- C を呼ぶ Linux のプログラムでは、引数などのプロセスの機能を Lyren から使えない。`main` を C で包んで受け取っている
+- C の関数が返すポインタは使えない。スライスを C に渡せるのは Apple silicon だけ
+- アドレスを `i64` にすれば渡せる。`unshare` と `sethostname` は、この形で libc を直接呼んで動いた。`mount` は未確認
+- `env.std.encoding.json` は x86-64 でも動き、`docs/probe/config.json` の中身を読めた。ソースに埋め込んで試したので、ファイルから読んで渡すところは未確認
+- `foreign` は aarch64 の Linux に対応していない
+- 型の名前とコンストラクタの名前は同じにできない
+- 証明用の方言では、等しさの判定に `env.std.proof.set.by_codes` を使うと、展開が重くて検査の上限（E39）に当たった。`proof/uts/model.lyr` の `task_decided` のように場合分けで書くと通る
+- 証明用の方言では、同じフォルダのファイルを `let env.ファイル名.(...)` で読み込める
+- 証明用の方言でコンストラクタに暗黙の引数を書くときは、型のパラメータから順に全部書く
+- `let {pub} t : type 0 := (| c i32)` と書くと、`c` は外から見えない
+- 中身が `i32` だけの型はコピーされる。1 回だけ使わせるには `linear` を付ける
+- `(linear (c n))` のような入れ子のパターンは未対応。`match` で 2 段に分ける
+- `check --dependent` の証明から実行コードへの変換は、純粋な計算しか扱えない。そのため証明と `steps.lyr` は手で揃えている
+
+## テスト環境の癖
+
+- Apple の `container` は `/proc` の一部を隠す。そのままでは、中で新しい `proc` をマウントできない。`--cap-add ALL` を付け、先に覆いを `umount` する（`runtime/check.sh`）
+- Rosetta には `close_range` が無い。`/proc/self/fd` を辿って代わりにしている
+- `container` のサービスは、この作業のために起動したまま残してある
