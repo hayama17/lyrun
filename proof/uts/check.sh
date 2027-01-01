@@ -21,12 +21,18 @@ refuse() {
 }
 
 {
-  for f in uts model launch demo; do pass $f & done
+  for f in *.lyr; do f=${f%.lyr}; pass $f & done
   refuse "first call is sethostname" model 's/-> unshare_uts now child fresh/-> set_hostname now child requested/' launch every_event &
   refuse "failure is ignored" model 's/(then (unchanged next false now, end))/(then (unchanged next false now, rest now))/' launch every_event &
   refuse "launch always fails" model 's/when_true (fails out next)/when_true true/' launch launch_can_hand_off &
-  refuse "write is not recorded" model 's/:= wrote (before.namespace_of caller)/:= nothing/' launch write_is_recorded &
-  refuse "new number may be in use" launch 's/: before.uts_namespaces fresh = missing/: 0 = 0/' launch fresh_is_new &
+  refuse "write is not recorded" model 's/:= written_by before caller c/:= nothing/' launch write_is_recorded &
+  refuse "new number may be in use" launch 's/: before.namespaces fresh = unused/: 0 = 0/' launch fresh_is_new &
+  refuse "setns asks for no power over the target" linux 's/over_target : has_power_over now who n/over_target : 0 = 0/' power entering_stays_powerless &
+  refuse "setns asks for no power at home" linux 's/at_home     : has_power_at_home now who/at_home     : 0 = 0/' rename opened &
+  refuse "any task can be looked into" linux 's/now.may_open who m.target = true/0 = 0/' reach unreachable_lasts &
+  refuse "dropping keeps the capability" linux 's/within := who.within, sys_admin := false/within := who.within, sys_admin := who.sys_admin/' power dropping_adds_no_power &
+  refuse "a new user namespace gives power over the first one" linux 's/user := who.user, within := u, sys_admin := true/user := who.user, within := userns 0, sys_admin := true/' power new_user_stays_sound &
+  refuse "the sysctl write is not recorded" linux '/^let {pub} written_by/,/^$/s/^      | (new : hostname) -> wrote (now.namespace_of who)$/      | (new : hostname) -> nothing/' linux after_any_call &
   wait
 } | tee "$work/all"
 ! grep -q '^FAIL' "$work/all"

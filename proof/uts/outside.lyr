@@ -1,0 +1,35 @@
+// What it means that a group of tasks is not in a namespace.
+let env.core.(proof.(elim, refl), universe.(type))
+let env.std.proof.truth.(carry)
+let env.linux.(
+  linux_state, namespace, namespace_id, owned_by, task_decided, task_id, unused,
+  user_namespace_id
+)
+let env.maps.(at_put, differ, put)
+
+let {pub} stays_outside :
+  linux_state -> (task_id -> type 0) -> namespace_id -> type 0 :=
+  | now inside n -> ∀ (t : task_id) -> inside t -> differ (now.namespace_of t) n
+
+// A task of the group moved to m, which is not n.
+let {pub} moved_outside :
+  ∀ (now : linux_state) (inside : task_id -> type 0) (n : namespace_id) (who : task_id)
+      (m : namespace_id) ->
+    (∀ (t : task_id) -> t = who -> inside t -> differ m n) ->
+    stays_outside now inside n ->
+    ∀ (t : task_id) ->
+    inside t -> differ (put task_decided now.namespace_of who m t) n := opaque
+      | now inside n who m elsewhere outside t i ->
+        at_put task_decided (
+          | (x : namespace_id) -> differ x n
+        ) now.namespace_of who m t (| (e : t = who) -> elsewhere t e i) (outside t i)
+
+let {pub} owned_is_not_unused :
+  ∀ (owner : user_namespace_id) -> differ (owned_by owner) unused :=
+  | owner e -> carry is_owned e refl
+
+let {pub} is_owned : namespace -> type 0 :=
+  | space ->
+    elim (| (space : namespace) -> type 0) (1 ≤ 0) (
+      | (u : user_namespace_id) -> 0 = 0
+    ) space

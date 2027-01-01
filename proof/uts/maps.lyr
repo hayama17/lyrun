@@ -1,0 +1,80 @@
+// Maps with one entry replaced, and equality of names that are made of numbers.
+let env.core.(
+  num.(nat),
+  proof.(elim, refl),
+  universe.(type),
+)
+
+let env.std.proof.(path.(cong, symm, trans), set.(decides, decision, no, yes))
+
+// The entries with another value at one key.
+let {pub} put :
+  ∀ {key value : type 0} ->
+    decides key -> (key -> value) -> key -> value -> key -> value :=
+  | {key value : type 0} (decided : decides key) (entries : key -> value) (at : key)
+    (new : value) (x : key) -> choose (decided x at) new (entries x)
+
+let {pub} choose : ∀ {a value : type 0} -> decision a -> value -> value -> value :=
+  | {a value : type 0} (d : decision a) (if_yes if_no : value) ->
+    elim (| (d : decision a) -> value) (| (holds : a) -> if_yes) (
+      | (fails : a -> 1 ≤ 0) -> if_no
+    ) d
+
+// To show a claim about an entry, show it of the new value and of the old entry.
+let {pub} at_put :
+  ∀ {key value : type 0} (decided : decides key) (claim : value -> type 0)
+      (entries : key -> value) (k : key) (new : value) (x : key) ->
+    (x = k -> claim new) -> claim (entries x) -> claim (put decided entries k new x) :=
+  opaque
+    | {key value : type 0} (decided : decides key) (claim : value -> type 0)
+      (entries : key -> value) (k : key) (new : value) (x : key)
+      (if_new : x = k -> claim new) (if_old : claim (entries x)) ->
+        elim (
+          | (d : decision (x = k)) -> claim (choose d new (entries x))
+        ) if_new (| (other : x = k -> 1 ≤ 0) -> if_old) (decided x k)
+
+let {pub} put_here :
+  ∀ {key value : type 0} (decided : decides key) (entries : key -> value) (k : key)
+      (new : value) ->
+    put decided entries k new k = new := opaque
+      | {key value : type 0} (decided : decides key) (entries : key -> value) (k : key)
+        (new : value) ->
+          elim (
+            | (d : decision (k = k)) -> choose d new (entries k) = new
+          ) (| (same : k = k) -> refl) (
+            | (other : k = k -> 1 ≤ 0) ->
+              elim (| (h : 1 ≤ 0) -> entries k = new) (other refl)
+          ) (decided k k)
+
+let {pub} put_other :
+  ∀ {key value : type 0} (decided : decides key) (entries : key -> value) (k : key)
+      (new : value) (x : key) ->
+    differ x k -> put decided entries k new x = entries x := opaque
+      | {key value : type 0} (decided : decides key) (entries : key -> value) (k : key)
+        (new : value) (x : key) (apart : differ x k) ->
+          elim (| (d : decision (x = k)) -> choose d new (entries x) = entries x) (
+            | (same : x = k) -> elim (| (h : 1 ≤ 0) -> new = entries x) (apart same)
+          ) (| (other : x = k -> 1 ≤ 0) -> refl) (decided x k)
+
+let {pub} differ : ∀ {a : type 0} -> a -> a -> type 0 :=
+  | {a : type 0} (x y : a) -> x = y -> 1 ≤ 0
+
+// Two names are one if their numbers are.
+let {pub} by_number :
+  ∀ {a : type 0} (make : nat -> a) (number : a -> nat) ->
+    (∀ (n : nat) -> number (make n) = n) ->
+    ∀ (m n : nat) -> decision (m = n) -> decision (make m = make n) :=
+  | {a : type 0} (make : nat -> a) (number : a -> nat)
+    (back : ∀ (n : nat) -> number (make n) = n) (m n : nat) ->
+      elim (
+        | (d : decision (m = n)) -> decision (make m = make n)
+      ) (| (same : m = n) -> yes (cong make same)) (
+        | (other : m = n -> 1 ≤ 0) ->
+          no (
+            | (e : make m = make n) ->
+              other (trans (symm (back m)) (trans (cong number e) (back n)))
+          )
+      )
+
+let {pub} impossible : ∀ (claim : type 0) -> 1 ≤ 0 -> claim :=
+  | claim h -> elim (| (h : 1 ≤ 0) -> claim) h

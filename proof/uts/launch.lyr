@@ -5,14 +5,17 @@ let env.core.(
   universe.(type),
 )
 
-let env.std.proof.(path.(cong, symm), set.(decides, decision), truth.(carry))
-let env.model.(
-  all_succeed, as_asked, choose, correct_handoff, differ, event, every, execute,
-  fail_at, final_state, handed_off, holding, host_name_preserved, hostname, hostname_of,
-  launch, linux_state, missing, namespace_decided, namespace_id, no_host_write, nothing,
-  operation, outcome, put, set_hostname, sethostname, task_decided, task_id, trace,
-  unchanged, unshare, unshare_uts, uts_namespace, wait_start, written, wrote,
+let env.std.proof.(path.(cong, symm), truth.(carry))
+let env.linux.(
+  hostname, hostname_of, linux_state, namespace_decided, namespace_id, nothing,
+  nothing_is_no_write, task_decided, task_id, unused, written_to, wrote
 )
+let env.model.(
+  all_succeed, as_asked, correct_handoff, event, every, execute, fail_at, final_state,
+  handed_off, host_name_preserved, launch, no_host_write, operation, outcome,
+  set_hostname, sethostname, trace, unchanged, unshare, unshare_uts, wait_start
+)
+let env.maps.(differ, put_here, put_other)
 
 // What a launch starts from. The host stands for any task but the child.
 let {pub} setting : type 0 := (
@@ -22,8 +25,8 @@ let {pub} setting : type 0 := (
   requested : hostname,
   fresh     : namespace_id,
   distinct  : differ host child,
-  exists    : differ (hostname_of before host) missing,
-  new       : before.uts_namespaces fresh = missing
+  exists    : differ (before.namespaces (before.namespace_of host)) unused,
+  new       : before.namespaces fresh = unused
 )
 
 let {pub} launched : setting -> outcome -> trace :=
@@ -89,10 +92,7 @@ let failing : setting -> operation -> trace :=
 
 let quiet :
   ∀ (at : setting) -> differ nothing (wrote (at.before.namespace_of at.host)) :=
-  | at e -> carry is_write (symm e) refl
-
-let is_write : written -> type 0 :=
-  | w -> elim (| (w : written) -> type 0) (1 ≤ 0) (| (u : namespace_id) -> 0 = 0) w
+  | at -> nothing_is_no_write (at.before.namespace_of at.host)
 
 let write_misses :
   ∀ (at : setting) ->
@@ -100,11 +100,7 @@ let write_misses :
       wrote ((split at).namespace_of at.child)
     ) (wrote (at.before.namespace_of at.host)) :=
   opaque
-    | at e -> child_leaves_host at (cong (target at.fresh) e)
-
-let target : namespace_id -> written -> namespace_id :=
-  | other w ->
-    elim (| (w : written) -> namespace_id) other (| (u : namespace_id) -> u) w
+    | at e -> child_leaves_host at (cong (written_to at.fresh) e)
 
 // The state after each operation that changes it.
 let {pub} split : setting -> linux_state :=
@@ -122,31 +118,16 @@ let {pub} child_leaves_host :
           carry (| (u : namespace_id) -> u = at.fresh) e (write_target_after_split at)
         )
 
-let fresh_is_new :
+let {pub} fresh_is_new :
   ∀ (at : setting) -> differ (at.before.namespace_of at.host) at.fresh := opaque
     | at e ->
       at.exists (
-        carry (
-          | (u : namespace_id) -> at.before.uts_namespaces u = missing
-        ) (symm e) at.new
+        carry (| (u : namespace_id) -> at.before.namespaces u = unused) (symm e) at.new
       )
 
 let {pub} write_target_after_split :
   ∀ (at : setting) -> (split at).namespace_of at.child = at.fresh := opaque
     | at -> put_here task_decided at.before.namespace_of at.child at.fresh
-
-let put_here :
-  ∀ {key value : type 0} (decided : decides key) (entries : key -> value) (k : key)
-      (new : value) ->
-    put decided entries k new k = new := opaque
-      | {key value : type 0} (decided : decides key) (entries : key -> value) (k : key)
-        (new : value) ->
-          elim (
-            | (d : decision (k = k)) -> choose d new (entries k) = new
-          ) (| (same : k = k) -> refl) (
-            | (other : k = k -> 1 ≤ 0) ->
-              elim (| (h : 1 ≤ 0) -> entries k = new) (other refl)
-          ) (decided k k)
 
 let {pub} launch_preserves_host_name :
   ∀ (at : setting) (out : outcome) -> host_name_preserved (launched at out) at.host :=
@@ -164,10 +145,9 @@ let split_keeps_name :
   opaque
     | at ->
       carry (
-        | (u : namespace_id) ->
-          (split at).uts_namespaces u = hostname_of at.before at.host
+        | (u : namespace_id) -> (split at).hostnames u = hostname_of at.before at.host
       ) (symm (host_stays_put at)) (
-        put_other namespace_decided at.before.uts_namespaces at.fresh (
+        put_other namespace_decided at.before.hostnames at.fresh (
           hostname_of at.before at.child
         ) (at.before.namespace_of at.host) (fresh_is_new at)
       )
@@ -179,22 +159,12 @@ let {pub} host_stays_put :
         put_other
           task_decided at.before.namespace_of at.child at.fresh at.host at.distinct
 
-let put_other :
-  ∀ {key value : type 0} (decided : decides key) (entries : key -> value) (k : key)
-      (new : value) (x : key) ->
-    differ x k -> put decided entries k new x = entries x := opaque
-      | {key value : type 0} (decided : decides key) (entries : key -> value) (k : key)
-        (new : value) (x : key) (apart : differ x k) ->
-          elim (| (d : decision (x = k)) -> choose d new (entries x) = entries x) (
-            | (same : x = k) -> elim (| (h : 1 ≤ 0) -> new = entries x) (apart same)
-          ) (| (other : x = k -> 1 ≤ 0) -> refl) (decided x k)
-
 let {pub} host_preserved :
   ∀ (at : setting) ->
     hostname_of (renamed at) at.host = hostname_of at.before at.host := opaque
       | at ->
         carry (
-          | (u : uts_namespace) -> hostname_of (renamed at) at.host = u
+          | (u : hostname) -> hostname_of (renamed at) at.host = u
         ) (split_keeps_name at) (
           separate_write (split at) at.host at.child at.requested (still_apart at)
         )
@@ -207,9 +177,9 @@ let {pub} separate_write :
       = hostname_of before watcher :=
   opaque
     | before watcher caller new apart ->
-      put_other namespace_decided before.uts_namespaces (
-        before.namespace_of caller
-      ) (holding new) (before.namespace_of watcher) apart
+      put_other namespace_decided before.hostnames (before.namespace_of caller) new (
+        before.namespace_of watcher
+      ) apart
 
 let still_apart :
   ∀ (at : setting) ->
@@ -226,18 +196,16 @@ let still_apart :
 let {pub} shared_write_visible :
   ∀ (before : linux_state) (host child : task_id) (requested : hostname) ->
     before.namespace_of host = before.namespace_of child ->
-    hostname_of (set_hostname before child requested).state_after host
-      = holding requested :=
+    hostname_of (set_hostname before child requested).state_after host = requested :=
   opaque
     | before host child requested shared ->
       carry (
         | (u : namespace_id) ->
-          (set_hostname before child requested).state_after.uts_namespaces u
-            = holding requested
+          (set_hostname before child requested).state_after.hostnames u = requested
       ) (symm shared) (
-        put_here namespace_decided before.uts_namespaces (
+        put_here namespace_decided before.hostnames (
           before.namespace_of child
-        ) (holding requested)
+        ) requested
       )
 
 // P2.
@@ -256,11 +224,11 @@ let {pub} launch_hands_off_correctly :
         ) (stopped at) out
 
 let {pub} child_receives_name :
-  ∀ (at : setting) -> hostname_of (renamed at) at.child = holding at.requested := opaque
+  ∀ (at : setting) -> hostname_of (renamed at) at.child = at.requested := opaque
     | at ->
-      put_here namespace_decided (split at).uts_namespaces (
+      put_here namespace_decided (split at).hostnames (
         (split at).namespace_of at.child
-      ) (holding at.requested)
+      ) at.requested
 
 let stopped :
   ∀ (at : setting) (o : operation) ->

@@ -1,0 +1,599 @@
+// The first of two reasons why a group stays out of a namespace: it has no power over
+// it. reach.lyr has the other one. Both hold for every kind with the rule may_enter.
+let env.core.(
+  bool.(false, true),
+  proof.(elim, refl),
+  universe.(type),
+)
+let env.std.proof.(path.(cong, symm, trans), truth.(absurd, carry, either))
+let env.linux.(
+  absent, after, after_any_call, allowed, by_capability, by_creation, call, capable,
+  credential, descriptor, drop_admin, entering, file_at, from_parent, has_power,
+  has_power_over, hostname, initial, linux_state, made_by, may_enter, may_write_sysctl,
+  namespace, namespace_decided, namespace_file, namespace_id, nested, open_file,
+  owned_by, power_of_owner, receiving, renaming, ruling, split_files, split_namespace,
+  split_user, table_id, task_decided, task_id, unused, user_file, user_id,
+  user_namespace, user_namespace_id, userns_decided, without_admin, written
+)
+let env.outside.(moved_outside, owned_is_not_unused, stays_outside)
+let env.maps.(at_put, differ, impossible, put, put_here, put_other)
+
+// No task of the group has power over the owner of the namespace. What
+// descriptors the group has does not matter.
+let {pub} powerless : linux_state -> (task_id -> type 0) -> namespace_id -> type 0 :=
+  | now inside n -> (
+    owner   : user_namespace_id,
+    owned   : now.namespaces n = owned_by owner,
+    real    : exists now.user_namespaces owner,
+    sound   : sound now,
+    weak    : ∀ (t : task_id) -> inside t -> has_power now t owner -> 1 ≤ 0,
+    outside : stays_outside now inside n
+  )
+
+// Every parent exists, and every task is in a user namespace that exists.
+let {pub} sound : linux_state -> type 0 :=
+  | now -> (
+    parents : parents_exist now.user_namespaces,
+    homes   : ∀ (t : task_id) -> exists now.user_namespaces (now.credential_of t).within
+  )
+
+let {pub} exists :
+  (user_namespace_id -> user_namespace) -> user_namespace_id -> type 0 :=
+  | spaces u -> differ (spaces u) absent
+
+let {pub} parents_exist : (user_namespace_id -> user_namespace) -> type 0 :=
+  | spaces ->
+    ∀ (u p : user_namespace_id) (creator : user_id) ->
+      spaces u = nested (parent := p, creator := creator) -> exists spaces p
+
+// Any task may call here, also one that is not in the group.
+let {pub} powerless_lasts :
+  ∀ (now : linux_state) (inside : task_id -> type 0) (n : namespace_id) (who : task_id)
+      (c : call) ->
+    allowed now who c -> powerless now inside n ->
+    powerless (after now who c) inside n := opaque
+      | now inside n who c ok h ->
+        after_any_call now who (
+          | (later : linux_state) (w : written) -> powerless later inside n
+        ) (
+          | (fresh : namespace_id) (ok : allowed now who (split_namespace fresh)) ->
+            split_stays_powerless now inside n who fresh ok.free h
+        ) (
+          | (fresh : user_namespace_id) (free : now.user_namespaces fresh = absent) ->
+            new_user_stays_powerless now inside n who fresh free h
+        ) (| (fresh : table_id) -> copying_stays_powerless now inside n who fresh h) (
+          | (from : descriptor) (ok : may_enter now who (file_at now who from)) ->
+            entering_stays_powerless now inside n who (file_at now who from) ok h
+        ) (
+          | (m : (target : task_id, at : descriptor))
+            (ok : now.may_open who m.target = true) ->
+              receiving_stays_powerless now inside n who m.at (
+                namespace_file (now.namespace_of m.target)
+              ) h
+        ) (
+          | (u : user_namespace_id) (at : descriptor) ->
+            receiving_stays_powerless now inside n who at (user_file u) h
+        ) (
+          | (m : (from : descriptor, to : task_id, at : descriptor)) ->
+            receiving_stays_powerless now inside n m.to m.at (file_at now who m.from) h
+        ) (dropping_stays_powerless now inside n who h) (
+          | (new : hostname) (
+            right : either (
+              has_power_over now who (now.namespace_of who)
+            ) (may_write_sysctl now who)
+          ) -> renaming_stays_powerless now inside n who new h
+        ) c ok
+
+let split_stays_powerless :
+  ∀ (now : linux_state) (inside : task_id -> type 0) (n : namespace_id) (who : task_id)
+      (fresh : namespace_id) ->
+    now.namespaces fresh = unused -> powerless now inside n ->
+    powerless (after now who (split_namespace fresh)) inside n := opaque
+      | now inside n who fresh free h -> (
+        owner := h.owner,
+        owned := trans (
+          put_other namespace_decided now.namespaces fresh (
+            owned_by (now.credential_of who).within
+          ) n (used_is_not_free now.namespaces n fresh h.owner h.owned free)
+        ) h.owned,
+        real    := h.real,
+        sound   := (parents := h.sound.parents, homes := h.sound.homes),
+        weak    := h.weak,
+        outside := moved_outside now inside n who fresh (
+          | (t : task_id) (w : t = who) (i : inside t) (e : fresh = n) ->
+            used_is_not_free now.namespaces n fresh h.owner h.owned free (symm e)
+        ) h.outside
+      )
+
+let used_is_not_free :
+  ∀ (spaces : namespace_id -> namespace) (n fresh : namespace_id)
+      (owner : user_namespace_id) ->
+    spaces n = owned_by owner -> spaces fresh = unused -> differ n fresh := opaque
+      | spaces n fresh owner owned free e ->
+        owned_is_not_unused owner (trans (symm owned) (trans (cong spaces e) free))
+
+let new_user_stays_powerless :
+  ∀ (now : linux_state) (inside : task_id -> type 0) (n : namespace_id) (who : task_id)
+      (fresh : user_namespace_id) ->
+    now.user_namespaces fresh = absent -> powerless now inside n ->
+    powerless (after now who (split_user fresh)) inside n := opaque
+      | now inside n who fresh free h -> (
+        owner := h.owner,
+        owned := h.owned,
+        real  := still_exists now.user_namespaces fresh (
+          now.credential_of who
+        ) h.owner h.real,
+        sound := new_user_stays_sound now who fresh h.sound,
+        weak  :=
+          | (t : task_id) (i : inside t) ->
+            at_put task_decided (
+              | (cred : credential) ->
+                capable (
+                  put userns_decided now.user_namespaces fresh (
+                    made_by (now.credential_of who)
+                  )
+                ) cred h.owner ->
+                  1 ≤ 0
+            ) now.credential_of who (ruling (now.credential_of who) fresh) t (
+              | (e : t = who) ->
+                rules_nothing_above now.user_namespaces fresh (
+                  made_by (now.credential_of who)
+                ) (now.credential_of who) h.sound.parents free h.owner (
+                  older now.user_namespaces fresh h.owner free h.real
+                )
+            ) (
+              | (
+                power : capable (
+                  put userns_decided now.user_namespaces fresh (
+                    made_by (now.credential_of who)
+                  )
+                ) (now.credential_of t) h.owner
+              ) ->
+                h.weak t i (
+                  no_new_power now.user_namespaces fresh (
+                    made_by (now.credential_of who)
+                  ) (now.credential_of t) h.sound.parents free h.owner power (
+                    older now.user_namespaces fresh h.owner free h.real
+                  )
+                )
+            ),
+        outside := h.outside
+      )
+
+let older :
+  ∀ (spaces : user_namespace_id -> user_namespace) (fresh u : user_namespace_id) ->
+    spaces fresh = absent -> exists spaces u -> differ u fresh := opaque
+      | spaces fresh u free real e -> real (trans (cong spaces e) free)
+
+let still_exists :
+  ∀ (spaces : user_namespace_id -> user_namespace) (fresh : user_namespace_id)
+      (maker : credential) (u : user_namespace_id) ->
+    exists spaces u -> exists (put userns_decided spaces fresh (made_by maker)) u :=
+  opaque
+    | spaces fresh maker u real ->
+      at_put userns_decided (
+        | (x : user_namespace) -> differ x absent
+      ) spaces fresh (made_by maker) u (
+        | (e : u = fresh) -> nested_exists maker.within maker.user
+      ) real
+
+let {pub} nested_exists :
+  ∀ (p : user_namespace_id) (creator : user_id) ->
+    differ (nested (parent := p, creator := creator)) absent :=
+  | p creator e -> carry is_nested e refl
+
+let is_nested : user_namespace -> type 0 :=
+  | space ->
+    elim (| (space : user_namespace) -> type 0) (1 ≤ 0) (1 ≤ 0) (
+      | (m : (parent : user_namespace_id, creator : user_id)) -> 0 = 0
+    ) space
+
+let new_user_stays_sound :
+  ∀ (now : linux_state) (who : task_id) (fresh : user_namespace_id) ->
+    sound now -> sound (after now who (split_user fresh)) := opaque
+      | now who fresh h -> (
+        parents :=
+          | (u p : user_namespace_id) (creator : user_id) (
+            e : put userns_decided now.user_namespaces fresh (
+              made_by (now.credential_of who)
+            ) u = nested (parent := p, creator := creator)
+          ) ->
+            still_exists now.user_namespaces fresh (now.credential_of who) p (
+              at_put userns_decided (
+                | (x : user_namespace) ->
+                  x = nested (parent := p, creator := creator) ->
+                    exists now.user_namespaces p
+              ) now.user_namespaces fresh (made_by (now.credential_of who)) u (
+                | (new : u = fresh) (
+                  e : made_by (
+                    now.credential_of who
+                  ) = nested (parent := p, creator := creator)
+                ) ->
+                  carry (
+                    exists now.user_namespaces
+                  ) (cong (parent_or p) e) (h.homes who)
+              ) (h.parents u p creator) e
+            ),
+        homes :=
+          | (t : task_id) ->
+            at_put task_decided (
+              | (cred : credential) ->
+                exists (
+                  put userns_decided now.user_namespaces fresh (
+                    made_by (now.credential_of who)
+                  )
+                ) cred.within
+            ) now.credential_of who (ruling (now.credential_of who) fresh) t (
+              | (e : t = who) ->
+                carry (| (x : user_namespace) -> differ x absent) (
+                  symm (
+                    put_here userns_decided now.user_namespaces fresh (
+                      made_by (now.credential_of who)
+                    )
+                  )
+                ) (
+                  nested_exists (
+                    now.credential_of who
+                  ).within (now.credential_of who).user
+                )
+            ) (
+              still_exists now.user_namespaces fresh (
+                now.credential_of who
+              ) (now.credential_of t).within (h.homes t)
+            )
+      )
+
+let parent_or : user_namespace_id -> user_namespace -> user_namespace_id :=
+  | other space ->
+    elim (| (space : user_namespace) -> user_namespace_id) other other (
+      | (m : (parent : user_namespace_id, creator : user_id)) -> m.parent
+    ) space
+
+// A new user namespace gives nobody power over an older one.
+let no_new_power :
+  ∀ (spaces : user_namespace_id -> user_namespace) (fresh : user_namespace_id)
+      (made : user_namespace) (who : credential) ->
+    parents_exist spaces -> spaces fresh = absent ->
+    ∀ (u : user_namespace_id) ->
+    capable (put userns_decided spaces fresh made) who u -> differ u fresh ->
+    capable spaces who u := opaque
+      | spaces fresh made who parents free u power ->
+        elim (
+          | (u : user_namespace_id)
+            (h : capable (put userns_decided spaces fresh made) who u) ->
+              differ u fresh -> capable spaces who u
+        ) (
+          | {u : user_namespace_id} (m : (who.within = u, who.sys_admin = true))
+            (old : differ u fresh) -> by_capability m
+        ) (
+          | {u : user_namespace_id} (
+            e : put userns_decided spaces fresh made u = nested (
+              parent  := who.within,
+              creator := who.user
+            )
+          ) (old : differ u fresh) ->
+            by_creation (
+              trans (symm (put_other userns_decided spaces fresh made u old)) e
+            )
+        ) (
+          | {u p : user_namespace_id} {creator : user_id} (
+            m : (
+              put userns_decided spaces fresh made u
+                = nested (parent := p, creator := creator),
+              capable (put userns_decided spaces fresh made) who p
+            )
+          ) (above : differ p fresh -> capable spaces who p) (old : differ u fresh) ->
+            from_parent {spaces := spaces} {who := who} {u := u} {p := p} {
+              creator := creator
+            } (
+              trans (symm (put_other userns_decided spaces fresh made u old)) m.0,
+              above (
+                older spaces fresh p free (
+                  parents u p creator (
+                    trans (symm (put_other userns_decided spaces fresh made u old)) m.0
+                  )
+                )
+              )
+            )
+        ) power
+
+// Who makes a user namespace rules it, and nothing that was there before.
+let rules_nothing_above :
+  ∀ (spaces : user_namespace_id -> user_namespace) (fresh : user_namespace_id)
+      (made : user_namespace) (who : credential) ->
+    parents_exist spaces -> spaces fresh = absent ->
+    ∀ (u : user_namespace_id) ->
+    differ u fresh ->
+    capable (put userns_decided spaces fresh made) (ruling who fresh) u -> 1 ≤ 0 :=
+  opaque
+    | spaces fresh made who parents free u old power ->
+      elim (
+        | (u : user_namespace_id)
+          (h : capable (put userns_decided spaces fresh made) (ruling who fresh) u) ->
+            differ u fresh -> 1 ≤ 0
+      ) (
+        | {u : user_namespace_id} (m : (fresh = u, true = true))
+          (old : differ u fresh) -> old (symm m.0)
+      ) (
+        | {u : user_namespace_id} (
+          e : put userns_decided spaces fresh made u = nested (
+            parent  := fresh,
+            creator := who.user
+          )
+        ) (old : differ u fresh) ->
+          parents u fresh who.user (
+            trans (symm (put_other userns_decided spaces fresh made u old)) e
+          ) free
+      ) (
+        | {u p : user_namespace_id} {creator : user_id} (
+          m : (
+            put userns_decided spaces fresh made u
+              = nested (parent := p, creator := creator),
+            capable (put userns_decided spaces fresh made) (ruling who fresh) p
+          )
+        ) (above : differ p fresh -> 1 ≤ 0) (old : differ u fresh) ->
+          above (
+            older spaces fresh p free (
+              parents u p creator (
+                trans (symm (put_other userns_decided spaces fresh made u old)) m.0
+              )
+            )
+          )
+      ) power old
+
+let entering_stays_powerless :
+  ∀ (now : linux_state) (inside : task_id -> type 0) (n : namespace_id) (who : task_id)
+      (file : open_file) ->
+    may_enter now who file -> powerless now inside n ->
+    powerless (entering now who file) inside n := opaque
+      | now inside n who file ok h ->
+        elim (
+          | (file : open_file) ->
+            may_enter now who file -> powerless (entering now who file) inside n
+        ) (| (ok : 1 ≤ 0) -> h) (
+          | (m : namespace_id) (ok : may_enter now who (namespace_file m)) -> (
+            owner   := h.owner,
+            owned   := h.owned,
+            real    := h.real,
+            sound   := (parents := h.sound.parents, homes := h.sound.homes),
+            weak    := h.weak,
+            outside := moved_outside now inside n who m (
+              | (t : task_id) (e : t = who) (i : inside t) (same : m = n) ->
+                h.weak who (carry inside e i) (
+                  carry (power_of_owner now who) (
+                    trans (cong now.namespaces same) h.owned
+                  ) ok.over_target
+                )
+            ) h.outside
+          )
+        ) (
+          | (v : user_namespace_id) (ok : may_enter now who (user_file v)) -> (
+            owner := h.owner,
+            owned := h.owned,
+            real  := h.real,
+            sound := (
+              parents := h.sound.parents,
+              homes   :=
+                | (t : task_id) ->
+                  at_put task_decided (
+                    | (cred : credential) -> exists now.user_namespaces cred.within
+                  ) now.credential_of who (ruling (now.credential_of who) v) t (
+                    | (e : t = who) ->
+                      power_is_real now.user_namespaces (
+                        now.credential_of who
+                      ) (h.sound.homes who) v ok.power
+                  ) (h.sound.homes t)
+            ),
+            weak :=
+              | (t : task_id) (i : inside t) ->
+                at_put task_decided (
+                  | (cred : credential) ->
+                    capable now.user_namespaces cred h.owner -> 1 ≤ 0
+                ) now.credential_of who (ruling (now.credential_of who) v) t (
+                  | (e : t = who) (
+                    power : capable now.user_namespaces (
+                      ruling (now.credential_of who) v
+                    ) h.owner
+                  ) ->
+                    h.weak who (carry inside e i) (
+                      entering_adds_no_power now.user_namespaces (
+                        now.credential_of who
+                      ) v ok.power h.owner power
+                    )
+                ) (h.weak t i),
+            outside := h.outside
+          )
+        ) file ok
+
+let power_is_real :
+  ∀ (spaces : user_namespace_id -> user_namespace) (who : credential) ->
+    exists spaces who.within ->
+    ∀ (u : user_namespace_id) -> capable spaces who u -> exists spaces u := opaque
+      | spaces who home u power ->
+        elim (| (u : user_namespace_id) (h : capable spaces who u) -> exists spaces u) (
+          | {u : user_namespace_id} (m : (who.within = u, who.sys_admin = true)) ->
+            carry (exists spaces) m.0 home
+        ) (
+          | {u : user_namespace_id}
+            (e : spaces u = nested (parent := who.within, creator := who.user))
+            (gone : spaces u = absent) ->
+              nested_exists who.within who.user (trans (symm e) gone)
+        ) (
+          | {u p : user_namespace_id} {creator : user_id} (
+            m : (
+              spaces u = nested (parent := p, creator := creator),
+              capable spaces who p
+            )
+          ) (above : exists spaces p) (gone : spaces u = absent) ->
+            nested_exists p creator (trans (symm m.0) gone)
+        ) power
+
+// Entering a user namespace gives every capability in it. They reach what was in reach.
+let entering_adds_no_power :
+  ∀ (spaces : user_namespace_id -> user_namespace) (who : credential)
+      (v : user_namespace_id) ->
+    capable spaces who v ->
+    ∀ (u : user_namespace_id) ->
+    capable spaces (ruling who v) u -> capable spaces who u := opaque
+      | spaces who v over u power ->
+        elim (
+          | (u : user_namespace_id) (h : capable spaces (ruling who v) u) ->
+            capable spaces who u
+        ) (
+          | {u : user_namespace_id} (m : (v = u, true = true)) ->
+            carry (capable spaces who) m.0 over
+        ) (
+          | {u : user_namespace_id}
+            (e : spaces u = nested (parent := v, creator := who.user)) ->
+              from_parent {spaces := spaces} {who := who} {u := u} {p := v} {
+                creator := who.user
+              } (e, over)
+        ) (
+          | {u p : user_namespace_id} {creator : user_id} (
+            m : (
+              spaces u = nested (parent := p, creator := creator),
+              capable spaces (ruling who v) p
+            )
+          ) (above : capable spaces who p) ->
+            from_parent {spaces := spaces} {who := who} {u := u} {p := p} {
+              creator := creator
+            } (m.0, above)
+        ) power
+
+let copying_stays_powerless :
+  ∀ (now : linux_state) (inside : task_id -> type 0) (n : namespace_id) (who : task_id)
+      (fresh : table_id) ->
+    powerless now inside n -> powerless (after now who (split_files fresh)) inside n :=
+  opaque
+    | now inside n who fresh h -> (
+      owner   := h.owner,
+      owned   := h.owned,
+      real    := h.real,
+      sound   := (parents := h.sound.parents, homes := h.sound.homes),
+      weak    := h.weak,
+      outside := h.outside
+    )
+
+let renaming_stays_powerless :
+  ∀ (now : linux_state) (inside : task_id -> type 0) (n : namespace_id) (who : task_id)
+      (new : hostname) ->
+    powerless now inside n -> powerless (renaming now who new) inside n := opaque
+      | now inside n who new h -> (
+        owner   := h.owner,
+        owned   := h.owned,
+        real    := h.real,
+        sound   := (parents := h.sound.parents, homes := h.sound.homes),
+        weak    := h.weak,
+        outside := h.outside
+      )
+
+let receiving_stays_powerless :
+  ∀ (now : linux_state) (inside : task_id -> type 0) (n : namespace_id)
+      (receiver : task_id) (at : descriptor) (file : open_file) ->
+    powerless now inside n -> powerless (receiving now receiver at file) inside n :=
+  opaque
+    | now inside n receiver at file h -> (
+      owner   := h.owner,
+      owned   := h.owned,
+      real    := h.real,
+      sound   := (parents := h.sound.parents, homes := h.sound.homes),
+      weak    := h.weak,
+      outside := h.outside
+    )
+
+let dropping_stays_powerless :
+  ∀ (now : linux_state) (inside : task_id -> type 0) (n : namespace_id)
+      (who : task_id) ->
+    powerless now inside n -> powerless (after now who drop_admin) inside n := opaque
+      | now inside n who h -> (
+        owner := h.owner,
+        owned := h.owned,
+        real  := h.real,
+        sound := (
+          parents := h.sound.parents,
+          homes   :=
+            | (t : task_id) ->
+              at_put task_decided (
+                | (cred : credential) -> exists now.user_namespaces cred.within
+              ) now.credential_of who (
+                without_admin (now.credential_of who)
+              ) t (| (e : t = who) -> h.sound.homes who) (h.sound.homes t)
+        ),
+        weak :=
+          | (t : task_id) (i : inside t) ->
+            at_put task_decided (
+              | (cred : credential) -> capable now.user_namespaces cred h.owner -> 1 ≤ 0
+            ) now.credential_of who (without_admin (now.credential_of who)) t (
+              | (e : t = who) (
+                power : capable now.user_namespaces (
+                  without_admin (now.credential_of who)
+                ) h.owner
+              ) ->
+                h.weak who (carry inside e i) (
+                  dropping_adds_no_power now.user_namespaces (
+                    now.credential_of who
+                  ) h.owner power
+                )
+            ) (h.weak t i),
+        outside := h.outside
+      )
+
+let dropping_adds_no_power :
+  ∀ (spaces : user_namespace_id -> user_namespace) (who : credential)
+      (u : user_namespace_id) ->
+    capable spaces (without_admin who) u -> capable spaces who u := opaque
+      | spaces who u power ->
+        elim (
+          | (u : user_namespace_id) (h : capable spaces (without_admin who) u) ->
+            capable spaces who u
+        ) (
+          | {u : user_namespace_id} (m : (who.within = u, false = true)) ->
+            absurd (capable spaces who u) m.1
+        ) (
+          | {u : user_namespace_id}
+            (e : spaces u = nested (parent := who.within, creator := who.user)) ->
+              by_creation e
+        ) (
+          | {u p : user_namespace_id} {creator : user_id} (
+            m : (
+              spaces u = nested (parent := p, creator := creator),
+              capable spaces (without_admin who) p
+            )
+          ) (above : capable spaces who p) ->
+            from_parent {spaces := spaces} {who := who} {u := u} {p := p} {
+              creator := creator
+            } (m.0, above)
+        ) power
+
+// Over the first user namespace, only its own tasks with the capability have power.
+let {pub} power_over_initial :
+  ∀ (spaces : user_namespace_id -> user_namespace) (who : credential)
+      (u : user_namespace_id) ->
+    spaces u = initial -> capable spaces who u ->
+    (who.within = u, who.sys_admin = true) := opaque
+      | spaces who u first power ->
+        elim (
+          | (u : user_namespace_id) (h : capable spaces who u) ->
+            spaces u = initial -> (who.within = u, who.sys_admin = true)
+        ) (
+          | {u : user_namespace_id} (m : (who.within = u, who.sys_admin = true))
+            (first : spaces u = initial) -> m
+        ) (
+          | {u : user_namespace_id}
+            (e : spaces u = nested (parent := who.within, creator := who.user))
+            (first : spaces u = initial) ->
+              impossible (who.within = u, who.sys_admin = true) (
+                carry is_nested (trans (symm e) first) refl
+              )
+        ) (
+          | {u p : user_namespace_id} {creator : user_id} (
+            m : (
+              spaces u = nested (parent := p, creator := creator),
+              capable spaces who p
+            )
+          ) (above : spaces p = initial -> (who.within = p, who.sys_admin = true))
+            (first : spaces u = initial) ->
+              impossible (who.within = u, who.sys_admin = true) (
+                carry is_nested (trans (symm m.0) first) refl
+              )
+        ) power first

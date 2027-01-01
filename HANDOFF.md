@@ -65,13 +65,15 @@ delete --force ID      # 2 回目。コンテナはもう無いが、runc は 0 
 その後、検査器やランタイムより先に、形式モデルを固めることになった。題材は UTS namespace に絞っている。
 
 - モデルは `proof/uts/model.lyr` にある
-- `launch.lyr` に P1〜P3 の証明、`demo.lyr` に例がある。説明は [docs/uts-model.md](docs/uts-model.md) にある
+- `launch.lyr` に P1〜P3 の証明、`demo.lyr` に例がある
+- Linux の状態と操作は `linux.lyr` にまとめてある
+- 起動した後に隔離が保たれる条件と破れる条件は、`after_launch.lyr` にある。説明は [docs/uts-model.md](docs/uts-model.md) にある
 - 書き方は、Lyren の `.github/CONTRIBUTING.md` の「Make the shape visible」と「Read a file from top to bottom」に合わせている。`lyr fmt --check` と `lyr lint` で確かめる
 - `LYR=... bash proof/uts/check.sh` で、証明と、1 行ずつ壊したモデルを確かめられる
 
 ## 次にやること
 
-`docs/uts-model.md` の「次に決めること」に答えをもらう。その後、題材を mount と fd に広げる。
+`docs/uts-model.md` の「次に決めること」に答えをもらう。2 種類目の Namespace を何にするかが中心である。
 
 ## Lyren で分かったこと
 
@@ -81,7 +83,8 @@ delete --force ID      # 2 回目。コンテナはもう無いが、runc は 0 
 - `env.std.encoding.json` は x86-64 でも動き、`docs/probe/config.json` の中身を読めた。ソースに埋め込んで試したので、ファイルから読んで渡すところは未確認
 - `foreign` は aarch64 の Linux に対応していない
 - 型の名前とコンストラクタの名前は同じにできない
-- 証明用の方言では、等しさの判定に `env.std.proof.set.by_codes` を使うと、展開が重くて検査の上限（E39）に当たった。`proof/uts/model.lyr` の `task_decided` のように場合分けで書くと通る
+- 証明用の方言では、等しさの判定に `env.std.proof.set.by_codes` を使うと、展開が重くて検査の上限（E39）に当たった。`proof/uts/linux.lyr` の `task_decided` のように場合分けで書くと通る
+- 操作で場合分けする証明は、主張に「操作後の状態」が何度も出ると上限（E39）に当たる。主張を引数に取る補題（`linux.lyr` の `after_any_call`）で 1 回だけ場合分けすると通る。上限はファイルごとなので、ファイルを分けても下がる
 - 証明用の方言では、同じフォルダのファイルを `let env.ファイル名.(...)` で読み込める
 - 証明用の方言でコンストラクタに暗黙の引数を書くときは、型のパラメータから順に全部書く
 - `let {pub} t : type 0 := (| c i32)` と書くと、`c` は外から見えない

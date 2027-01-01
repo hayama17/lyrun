@@ -1,0 +1,80 @@
+// Runs of calls by many tasks, and what it takes to show a claim about every call of one.
+let env.core.(proof.(elim, refl), universe.(type))
+let env.linux.(
+  after, allowed, call, linux_state, namespace_id, task_id, unused, written_by, wrote
+)
+let env.outside.(stays_outside)
+let env.rename.(unwritten_keeps_name, write_needs)
+let env.maps.(differ)
+
+// Calls of any tasks in any order.
+let {pub} steps : type 0 := (
+  | done
+  | step (who : task_id, what : call, rest : steps)
+)
+
+// The claim holds at each call of a run that the callers make and the kernel allows.
+let {pub} along :
+  (task_id -> type 0) -> (linux_state -> task_id -> call -> type 0) -> steps ->
+    linux_state -> type 0 :=
+  | callers claim run ->
+    elim (| (run : steps) -> linux_state -> type 0) (| (now : linux_state) -> 0 = 0) (
+      | (m : (who : task_id, what : call, rest : steps)) (later : linux_state -> type 0)
+        (now : linux_state) ->
+          callers m.who -> allowed now m.who m.what ->
+            (here : claim now m.who m.what, later : later (after now m.who m.what))
+    ) run
+
+let {pub} anyone : task_id -> type 0 :=
+  | who -> 0 = 0
+
+// A call from the group leaves the name alone and does not even write the same name.
+let {pub} leaves :
+  (task_id -> type 0) -> namespace_id -> linux_state -> task_id -> call -> type 0 :=
+  | inside n now who c ->
+    inside who ->
+      (
+        unwritten : differ (written_by now who c) (wrote n),
+        same_name : (after now who c).hostnames n = now.hostnames n
+      )
+
+let {pub} by_invariant :
+  ∀ (callers : task_id -> type 0) (claim : linux_state -> task_id -> call -> type 0)
+      (kept : linux_state -> type 0) ->
+    (
+      ∀ (now : linux_state) (who : task_id) (c : call) ->
+        callers who -> allowed now who c -> kept now ->
+        (here : claim now who c, later : kept (after now who c))
+    ) ->
+    ∀ (run : steps) (now : linux_state) -> kept now -> along callers claim run now :=
+  opaque
+    | callers claim kept each run ->
+      elim (
+        | (run : steps) ->
+          ∀ (now : linux_state) -> kept now -> along callers claim run now
+      ) (| (now : linux_state) (h : kept now) -> refl) (
+        | (m : (who : task_id, what : call, rest : steps))
+          (later : ∀ (now : linux_state) -> kept now -> along callers claim m.rest now)
+          (now : linux_state) (h : kept now) (caller : callers m.who)
+          (ok : allowed now m.who m.what) -> (
+            here  := (each now m.who m.what caller ok h).here,
+            later := later (
+              after now m.who m.what
+            ) (each now m.who m.what caller ok h).later
+          )
+      ) run
+
+let {pub} leaves_from_outside :
+  ∀ (inside : task_id -> type 0) (n : namespace_id) (now : linux_state) (who : task_id)
+      (c : call) ->
+    allowed now who c -> differ (now.namespaces n) unused ->
+    stays_outside now inside n -> leaves inside n now who c := opaque
+      | inside n now who c ok used outside i -> (
+        unwritten :=
+          | (writes : written_by now who c = wrote n) ->
+            outside who i (write_needs now who c n ok writes).inside,
+        same_name := unwritten_keeps_name now who c n ok used (
+          | (writes : written_by now who c = wrote n) ->
+            outside who i (write_needs now who c n ok writes).inside
+        )
+      )

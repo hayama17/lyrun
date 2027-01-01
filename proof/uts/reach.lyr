@@ -1,0 +1,222 @@
+// The second reason why a group stays out of a namespace: nothing leads it there.
+let env.core.(
+  bool.(true),
+  proof.(elim, refl),
+  universe.(type),
+)
+let env.std.proof.(path.(cong, symm, trans), truth.(carry, either))
+let env.linux.(
+  absent, after, after_any_call, allowed, call, closed, descriptor, entering,
+  fd_decided, file_at, has_power_over, hostname, linux_state, may_enter,
+  may_write_sysctl, namespace, namespace_decided, namespace_file, namespace_id,
+  open_file, owned_by, receiving, split_namespace, table, table_decided, table_id,
+  task_decided, task_id, unused, user_file, user_namespace_id, written
+)
+let env.outside.(moved_outside, owned_is_not_unused, stays_outside)
+let env.maps.(at_put, differ, put, put_here)
+
+// The group has no descriptor of the namespace and no way to open one.
+// What capabilities the group has does not matter.
+let {pub} unreachable : linux_state -> (task_id -> type 0) -> namespace_id -> type 0 :=
+  | now inside n -> (
+    used    : differ (now.namespaces n) unused,
+    no_file :
+      ∀ (t : task_id) ->
+        inside t -> ∀ (at : descriptor) -> differ (file_at now t at) (namespace_file n),
+    no_view :
+      ∀ (t target : task_id) ->
+        inside t -> now.may_open t target = true -> differ (now.namespace_of target) n,
+    outside : stays_outside now inside n
+  )
+
+// Only tasks of the group call here. A helper outside could hand over a descriptor.
+let {pub} unreachable_lasts :
+  ∀ (now : linux_state) (inside : task_id -> type 0) (n : namespace_id) (who : task_id)
+      (c : call) ->
+    inside who -> allowed now who c -> unreachable now inside n ->
+    unreachable (after now who c) inside n := opaque
+      | now inside n who c member ok h ->
+        after_any_call now who (
+          | (later : linux_state) (w : written) -> unreachable later inside n
+        ) (
+          | (fresh : namespace_id) (ok : allowed now who (split_namespace fresh)) -> (
+            used := at_put namespace_decided (
+              | (x : namespace) -> differ x unused
+            ) now.namespaces fresh (owned_by (now.credential_of who).within) n (
+              | (e : n = fresh) -> owned_is_not_unused (now.credential_of who).within
+            ) h.used,
+            no_file := h.no_file,
+            no_view := moved_out_of_view now inside n who fresh (
+              | (e : fresh = n) -> h.used (trans (symm (cong now.namespaces e)) ok.free)
+            ) h.no_view,
+            outside := moved_outside now inside n who fresh (
+              | (t : task_id) (w : t = who) (i : inside t) (e : fresh = n) ->
+                h.used (trans (symm (cong now.namespaces e)) ok.free)
+            ) h.outside
+          )
+        ) (
+          | (fresh : user_namespace_id) (free : now.user_namespaces fresh = absent) -> h
+        ) (
+          | (fresh : table_id) -> (
+            used    := h.used,
+            no_file :=
+              | (t : task_id) (i : inside t) ->
+                at_put task_decided (
+                  | (x : table_id) ->
+                    ∀ (at : descriptor) ->
+                      differ (
+                        put table_decided now.files fresh (
+                          now.files (now.table_of who)
+                        ) x at
+                      ) (namespace_file n)
+                ) now.table_of who fresh t (
+                  | (e : t = who) ->
+                    carry (
+                      | (entries : descriptor -> open_file) ->
+                        ∀ (at : descriptor) -> differ (entries at) (namespace_file n)
+                    ) (
+                      symm (
+                        put_here table_decided now.files fresh (
+                          now.files (now.table_of who)
+                        )
+                      )
+                    ) (h.no_file who member)
+                ) (
+                  at_put table_decided (
+                    | (entries : descriptor -> open_file) ->
+                      ∀ (at : descriptor) -> differ (entries at) (namespace_file n)
+                  ) now.files fresh (now.files (now.table_of who)) (now.table_of t) (
+                    | (same : now.table_of t = fresh) -> h.no_file who member
+                  ) (h.no_file t i)
+                ),
+            no_view := h.no_view,
+            outside := h.outside
+          )
+        ) (
+          | (from : descriptor) (ok : may_enter now who (file_at now who from)) ->
+            entering_stays_unreachable now inside n who (file_at now who from) (
+              h.no_file who member from
+            ) h
+        ) (
+          | (m : (target : task_id, at : descriptor))
+            (ok : now.may_open who m.target = true) ->
+              receiving_stays_unreachable now inside n who m.at (
+                namespace_file (now.namespace_of m.target)
+              ) (
+                | (e : namespace_file (now.namespace_of m.target) = namespace_file n) ->
+                  h.no_view who m.target member ok (cong (target_or n) e)
+              ) h
+        ) (
+          | (u : user_namespace_id) (at : descriptor) ->
+            receiving_stays_unreachable now inside n who at (user_file u) (
+              user_is_no_namespace u n
+            ) h
+        ) (
+          | (m : (from : descriptor, to : task_id, at : descriptor)) ->
+            receiving_stays_unreachable now inside n m.to m.at (
+              file_at now who m.from
+            ) (h.no_file who member m.from) h
+        ) h (
+          | (new : hostname) (
+            right : either (
+              has_power_over now who (now.namespace_of who)
+            ) (may_write_sysctl now who)
+          ) -> h
+        ) c ok
+
+let moved_out_of_view :
+  ∀ (now : linux_state) (inside : task_id -> type 0) (n : namespace_id) (who : task_id)
+      (m : namespace_id) ->
+    differ m n ->
+    (
+      ∀ (t target : task_id) ->
+        inside t -> now.may_open t target = true -> differ (now.namespace_of target) n
+    ) ->
+    ∀ (t target : task_id) ->
+    inside t -> now.may_open t target = true ->
+    differ (put task_decided now.namespace_of who m target) n := opaque
+      | now inside n who m elsewhere no_view t target i view ->
+        at_put task_decided (
+          | (x : namespace_id) -> differ x n
+        ) now.namespace_of who m target (
+          | (e : target = who) -> elsewhere
+        ) (no_view t target i view)
+
+let entering_stays_unreachable :
+  ∀ (now : linux_state) (inside : task_id -> type 0) (n : namespace_id) (who : task_id)
+      (file : open_file) ->
+    differ file (namespace_file n) -> unreachable now inside n ->
+    unreachable (entering now who file) inside n := opaque
+      | now inside n who file other h ->
+        elim (
+          | (file : open_file) ->
+            differ file (namespace_file n) ->
+              unreachable (entering now who file) inside n
+        ) (| (other : differ closed (namespace_file n)) -> h) (
+          | (m : namespace_id)
+            (other : differ (namespace_file m) (namespace_file n)) -> (
+              used    := h.used,
+              no_file := h.no_file,
+              no_view := moved_out_of_view now inside n who m (
+                | (e : m = n) -> other (cong leads_to e)
+              ) h.no_view,
+              outside := moved_outside now inside n who m (
+                | (t : task_id) (w : t = who) (i : inside t) (e : m = n) ->
+                  other (cong leads_to e)
+              ) h.outside
+            )
+        ) (
+          | (v : user_namespace_id) (other : differ (user_file v) (namespace_file n)) ->
+            h
+        ) file other
+
+let leads_to : namespace_id -> open_file :=
+  | n -> namespace_file n
+
+let target_or : namespace_id -> open_file -> namespace_id :=
+  | other file ->
+    elim (
+      | (file : open_file) -> namespace_id
+    ) other (| (n : namespace_id) -> n) (| (u : user_namespace_id) -> other) file
+
+let user_is_no_namespace :
+  ∀ (u : user_namespace_id) (n : namespace_id) ->
+    differ (user_file u) (namespace_file n) :=
+  | u n e -> carry is_user_file e refl
+
+let is_user_file : open_file -> type 0 :=
+  | file ->
+    elim (| (file : open_file) -> type 0) (1 ≤ 0) (| (n : namespace_id) -> 1 ≤ 0) (
+      | (u : user_namespace_id) -> 0 = 0
+    ) file
+
+let receiving_stays_unreachable :
+  ∀ (now : linux_state) (inside : task_id -> type 0) (n : namespace_id)
+      (receiver : task_id) (at : descriptor) (file : open_file) ->
+    differ file (namespace_file n) -> unreachable now inside n ->
+    unreachable (receiving now receiver at file) inside n := opaque
+      | now inside n receiver at file other h -> (
+        used    := h.used,
+        no_file :=
+          | (t : task_id) (i : inside t) ->
+            at_put table_decided (
+              | (entries : descriptor -> open_file) ->
+                ∀ (x : descriptor) -> differ (entries x) (namespace_file n)
+            ) now.files (now.table_of receiver) (
+              put fd_decided (now.files (now.table_of receiver)) at file
+            ) (now.table_of t) (
+              | (same : now.table_of t = now.table_of receiver) (x : descriptor) ->
+                at_put fd_decided (
+                  | (f : open_file) -> differ f (namespace_file n)
+                ) (
+                  now.files (now.table_of receiver)
+                ) at file x (| (e : x = at) -> other) (
+                  carry (
+                    | (table : table_id) ->
+                      differ (now.files table x) (namespace_file n)
+                  ) same (h.no_file t i x)
+                )
+            ) (h.no_file t i),
+        no_view := h.no_view,
+        outside := h.outside
+      )

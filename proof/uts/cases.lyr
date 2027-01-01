@@ -1,0 +1,259 @@
+// The theorems of after_launch.lyr in states that exist, one for each way to be safe
+// and one for each way not to be.
+let env.core.(
+  bool.(bool, false, true),
+  num.(nat),
+  proof.(elim, refl),
+  universe.(type),
+)
+
+let env.std.proof.(path.(cong, symm), truth.(absurd, carry))
+let env.linux.(
+  after, allowed, by_capability, by_creation, capable, closed, credential, descriptor,
+  drop_admin, fd, has_power_over, hostname, initial, linux_state, namespace_decided,
+  namespace_file, namespace_id, nested, ns, open_file, opening, owned_by, rename, root,
+  setns, table_id, task_decided, task_id, unused, user, user_id, user_namespace,
+  user_namespace_id, userns, write_sysctl, written_by, wrote
+)
+let env.outside.(owned_is_not_unused)
+let env.power.(exists, nested_exists, power_over_initial, sound)
+let env.rename.(can_rename, view_and_power)
+let env.runs.(along, anyone, leaves, steps)
+let env.launch.(renamed, setting)
+let env.demo.(child, host, own_table, shared, tasks_differ)
+let env.after_launch.(
+  first_exists, launch_then_drop_isolates, launch_without_power_isolates,
+  launch_without_reach_isolates, old_descriptor_leads_back
+)
+let env.maps.(differ, put)
+
+// The host is in the first user namespace, and every other one is a child of that. Root
+// has its host namespace there. Each descriptor of the child is file.
+let world : credential -> open_file -> bool -> hostname -> linux_state :=
+  | who file view original -> (
+    namespaces := put namespace_decided (
+      put namespace_decided (| (n : namespace_id) -> unused) shared (owned_by first)
+    ) other (owned_by second),
+    user_namespaces := tree,
+    namespace_of    :=
+      | (t : task_id) -> shared,
+    credential_of := put task_decided (| (t : task_id) -> full root first) child who,
+    table_of      := own_table,
+    files         :=
+      | (t : table_id) (at : descriptor) -> file,
+    may_open :=
+      | (t target : task_id) -> view,
+    hostnames :=
+      | (n : namespace_id) -> original,
+    sysctl_writable :=
+      | (t : task_id) -> true
+  )
+
+let first : user_namespace_id := userns 0
+
+let second : user_namespace_id := userns 1
+
+// A namespace that belongs to the second user namespace.
+let other : namespace_id := ns 3
+
+let someone : user_id := user 1
+
+let full : user_id -> user_namespace_id -> credential :=
+  | who u -> (user := who, within := u, sys_admin := true)
+
+let weak : user_id -> user_namespace_id -> credential :=
+  | who u -> (user := who, within := u, sys_admin := false)
+
+let tree : user_namespace_id -> user_namespace := elim (
+  | (u : user_namespace_id) -> user_namespace
+) (
+  | (n : nat) ->
+    elim (| (n : nat) -> user_namespace) initial (
+      | (n : nat) (rest : user_namespace) ->
+        nested (parent := first, creator := someone)
+    ) n
+)
+
+let start : credential -> open_file -> bool -> hostname -> hostname -> setting :=
+  | who file view original requested -> (
+    before    := world who file view original,
+    host      := host,
+    child     := child,
+    requested := requested,
+    fresh     := ns 2,
+    distinct  := tasks_differ,
+    exists    := owned_is_not_unused first,
+    new       := refl
+  )
+
+let world_is_sound :
+  ∀ (who : credential) (file : open_file) (view : bool) (original : hostname) ->
+    sound (world who file view original) := opaque
+      | who file view original -> (
+        parents :=
+          | (u p : user_namespace_id) (creator : user_id)
+            (e : tree u = nested (parent := p, creator := creator)) -> all_exist p,
+        homes :=
+          | (t : task_id) ->
+            all_exist ((world who file view original).credential_of t).within
+      )
+
+let all_exist : ∀ (u : user_namespace_id) -> exists tree u := opaque
+  | u ->
+    elim (| (u : user_namespace_id) -> exists tree u) (
+      | (n : nat) ->
+        elim (| (n : nat) -> exists tree (userns n)) (first_exists tree first refl) (
+          | (n : nat) (rest : exists tree (userns n)) -> nested_exists first someone
+        ) n
+    ) u
+
+// Broken: root keeps the capability and sees the host, as without a PID namespace.
+let {pub} view_and_capability :
+  ∀ (original requested new : hostname) ->
+    can_rename (
+      after (
+        renamed (start (full root first) closed true original requested)
+      ) child (opening host (fd 3))
+    ) child (fd 3) shared new :=
+  opaque
+    | original requested new ->
+      (
+        view_and_power (
+          renamed (start (full root first) closed true original requested)
+        ) child host (fd 3) new refl (by_capability (refl, refl)) (
+          by_capability (refl, refl)
+        )
+      ).then
+
+// Broken: it sees no task, but a descriptor of the host was left open.
+let {pub} descriptor_and_capability :
+  ∀ (original requested new : hostname) ->
+    can_rename (
+      renamed (start (full root first) (namespace_file shared) false original requested)
+    ) child (fd 3) shared new :=
+  opaque
+    | original requested new ->
+      old_descriptor_leads_back (
+        start (full root first) (namespace_file shared) false original requested
+      ) (fd 3) new refl (by_capability (refl, refl)) (by_capability (refl, refl))
+
+// Safe: the same descriptor, and the capability is dropped.
+let {pub} descriptor_without_capability :
+  ∀ (original requested : hostname) (run : steps) ->
+    along anyone (leaves (| (t : task_id) -> t = child) shared) run (
+      after (
+        renamed (
+          start (full root first) (namespace_file shared) true original requested
+        )
+      ) child (drop_admin)
+    ) :=
+  opaque
+    | original requested run ->
+      launch_then_drop_isolates (
+        start (full root first) (namespace_file shared) true original requested
+      ) first run refl refl (
+        world_is_sound (full root first) (namespace_file shared) true original
+      )
+
+// Safe: the same descriptor and every capability, in a user namespace of its own.
+let {pub} descriptor_in_user_namespace :
+  ∀ (original requested : hostname) (run : steps) ->
+    along anyone (leaves (| (t : task_id) -> t = child) shared) run (
+      renamed (start (full root second) (namespace_file shared) true original requested)
+    ) :=
+  opaque
+    | original requested run ->
+      launch_without_power_isolates (
+        start (full root second) (namespace_file shared) true original requested
+      ) first run refl (first_exists tree first refl) (
+        world_is_sound (full root second) (namespace_file shared) true original
+      ) (
+        | (power : capable tree (full root second) first) ->
+          second_is_not_first (
+            power_over_initial tree (full root second) first refl power
+          ).0
+      )
+
+let second_is_not_first : differ second first :=
+  | e ->
+    carry (
+      | (u : user_namespace_id) ->
+        elim (| (space : user_namespace) -> type 0) (1 ≤ 0) (1 ≤ 0) (
+          | (m : (parent : user_namespace_id, creator : user_id)) -> 0 = 0
+        ) (tree u)
+    ) e refl
+
+// Safe while nobody else acts: every capability of the host, and nothing that leads
+// there.
+let {pub} capability_without_reach :
+  ∀ (original requested : hostname) (run : steps) ->
+    along (| (t : task_id) -> t = child) (
+      leaves (| (t : task_id) -> t = child) shared
+    ) run (renamed (start (full root first) closed false original requested)) :=
+  opaque
+    | original requested run ->
+      launch_without_reach_isolates (
+        start (full root first) closed false original requested
+      ) run (| (x : descriptor) -> closed_leads_nowhere shared) (
+        | (target : task_id) (view : false = true) ->
+          absurd (differ target child -> differ shared shared) view
+      )
+
+let closed_leads_nowhere : ∀ (n : namespace_id) -> differ closed (namespace_file n) :=
+  | n e ->
+    carry (
+      | (file : open_file) ->
+        elim (| (file : open_file) -> type 0) (0 = 0) (| (n : namespace_id) -> 1 ≤ 0) (
+          | (u : user_namespace_id) -> 1 ≤ 0
+        ) file
+    ) e refl
+
+// Broken without any capability: root that still shares the namespace has the sysctl.
+let {pub} sysctl_needs_no_capability :
+  ∀ (original new : hostname) ->
+    (
+      writes : allowed (
+        world (weak root first) closed false original
+      ) child (write_sysctl new),
+      to_host : written_by (
+        world (weak root first) closed false original
+      ) child (write_sysctl new) = wrote shared,
+      refused :
+        allowed (world (weak root first) closed false original) child (rename new) ->
+          1 ≤ 0
+    ) :=
+  opaque
+    | original new -> (
+      writes  := (is_root := refl, writable := refl),
+      to_host := refl,
+      refused :=
+        | (power : capable tree (weak root first) first) ->
+          absurd (1 ≤ 0) (power_over_initial tree (weak root first) first refl power).1
+    )
+
+// Between the theorems: power over the namespace is not enough without power at home.
+let {pub} creator_is_refused :
+  ∀ (original : hostname) ->
+    (
+      over_target : has_power_over (
+        world (weak someone first) (namespace_file other) false original
+      ) child other,
+      refused :
+        allowed (
+          world (weak someone first) (namespace_file other) false original
+        ) child (setns (fd 3)) ->
+          1 ≤ 0
+    ) :=
+  opaque
+    | original -> (
+      over_target := by_creation refl,
+      refused     :=
+        | (
+          ok : allowed (
+            world (weak someone first) (namespace_file other) false original
+          ) child (setns (fd 3))
+        ) ->
+          absurd (
+            1 ≤ 0
+          ) (power_over_initial tree (weak someone first) first refl ok.at_home).1
+    )

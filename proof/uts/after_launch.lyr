@@ -1,0 +1,283 @@
+// What the program can do to the host once the launch of model.lyr is over. The launch
+// itself is right in every case here. These are the conditions that its theorems miss.
+let env.core.(
+  bool.(false, true),
+  proof.(elim, refl),
+  universe.(type),
+)
+
+let env.std.proof.(path.(cong, symm, trans), set.(decision), truth.(absurd, carry))
+let env.linux.(
+  after, allowed, capable, credential, descriptor, drop_admin, file_at, has_power,
+  has_power_at_home, has_power_over, hostname, initial, namespace_decided,
+  namespace_file, namespace_id, opening, owned_by, power_of_owner, rename, sending,
+  split_namespace, task_decided, task_id, unused, user_id, user_namespace,
+  user_namespace_id, without_admin
+)
+let env.outside.(stays_outside)
+let env.power.(exists, power_over_initial, sound)
+let env.rename.(can_rename, descriptor_and_power, gift_and_power, view_and_power)
+let env.runs.(along, anyone, leaves, steps)
+let env.isolation.(isolated_by_power, isolated_by_reach)
+let env.launch.(child_leaves_host, fresh_is_new, renamed, setting, split)
+let env.maps.(at_put, differ, put, put_here, put_other)
+
+let {pub} host_namespace : setting -> namespace_id :=
+  | at -> at.before.namespace_of at.host
+
+let {pub} only_child : setting -> task_id -> type 0 :=
+  | at who -> who = at.child
+
+// The two calls of the launch need the capability at home and nothing else.
+let {pub} launch_is_allowed :
+  ∀ (at : setting) ->
+    has_power_at_home at.before at.child ->
+    (
+      splits  : allowed at.before at.child (split_namespace at.fresh),
+      renames : allowed (split at) at.child (rename at.requested)
+    ) :=
+  opaque
+    | at home -> (
+      splits  := (free := at.new, power := home),
+      renames := carry (has_power_over (split at) at.child) (
+        symm (put_here task_decided at.before.namespace_of at.child at.fresh)
+      ) (
+        carry (power_of_owner at.before at.child) (
+          symm (
+            put_here namespace_decided at.before.namespaces at.fresh (
+              owned_by (at.before.credential_of at.child).within
+            )
+          )
+        ) home
+      )
+    )
+
+let host_still_owned :
+  ∀ (at : setting) ->
+    (renamed at).namespaces (host_namespace at)
+      = at.before.namespaces (host_namespace at) :=
+  opaque
+    | at ->
+      put_other namespace_decided at.before.namespaces at.fresh (
+        owned_by (at.before.credential_of at.child).within
+      ) (host_namespace at) (fresh_is_new at)
+
+let child_is_outside :
+  ∀ (at : setting) -> stays_outside (renamed at) (only_child at) (host_namespace at) :=
+  opaque
+    | at t i ->
+      carry (
+        | (who : task_id) -> differ ((renamed at).namespace_of who) (host_namespace at)
+      ) (symm i) (child_leaves_host at)
+
+// The launch keeps descriptors and capabilities, so an old descriptor leads back.
+let {pub} old_descriptor_leads_back :
+  ∀ (at : setting) (from : descriptor) (new : hostname) ->
+    file_at at.before at.child from = namespace_file (host_namespace at) ->
+    has_power_over at.before at.child (host_namespace at) ->
+    has_power_at_home at.before at.child ->
+    can_rename (renamed at) at.child from (host_namespace at) new := opaque
+      | at from new leads power home ->
+        descriptor_and_power (renamed at) at.child from (host_namespace at) new leads (
+          carry (power_of_owner at.before at.child) (symm (host_still_owned at)) power
+        ) home
+
+// So does one that any other task sends later.
+let {pub} sent_descriptor_leads_back :
+  ∀ (at : setting) (helper : task_id) (from to : descriptor) (new : hostname) ->
+    file_at at.before helper from = namespace_file (host_namespace at) ->
+    has_power_over at.before at.child (host_namespace at) ->
+    has_power_at_home at.before at.child ->
+    can_rename (
+      after (renamed at) helper (sending from at.child to)
+    ) at.child to (host_namespace at) new :=
+  opaque
+    | at helper from to new leads power home ->
+      gift_and_power (renamed at) helper at.child from to (
+        host_namespace at
+      ) new leads (
+        carry (power_of_owner at.before at.child) (symm (host_still_owned at)) power
+      ) home
+
+// P2 speaks of the last state of the launch. Before the program starts, another task
+// with power can still change the name, unless nobody else acts.
+let {pub} stranger_renames_child :
+  ∀ (at : setting) (stranger : task_id) (free : descriptor) (new : hostname) ->
+    at.before.may_open stranger at.child = true ->
+    has_power at.before stranger (at.before.credential_of at.child).within ->
+    has_power_at_home at.before stranger ->
+    (
+      opens : allowed (renamed at) stranger (opening at.child free),
+      then  : can_rename (
+        after (renamed at) stranger (opening at.child free)
+      ) stranger free ((renamed at).namespace_of at.child) new
+    ) :=
+  opaque
+    | at stranger free new view power home ->
+      view_and_power (renamed at) stranger at.child free new view (
+        carry (has_power_over (renamed at) stranger) (
+          symm (put_here task_decided at.before.namespace_of at.child at.fresh)
+        ) (
+          carry (power_of_owner at.before stranger) (
+            symm (
+              put_here namespace_decided at.before.namespaces at.fresh (
+                owned_by (at.before.credential_of at.child).within
+              )
+            )
+          ) power
+        )
+      ) home
+
+// A child without power over the host, such as one in a user namespace of its own.
+let {pub} launch_without_power_isolates :
+  ∀ (at : setting) (owner : user_namespace_id) (run : steps) ->
+    at.before.namespaces (host_namespace at) = owned_by owner ->
+    exists at.before.user_namespaces owner -> sound at.before ->
+    (has_power at.before at.child owner -> 1 ≤ 0) ->
+    along anyone (leaves (only_child at) (host_namespace at)) run (renamed at) := opaque
+      | at owner run owned real good weak ->
+        isolated_by_power (only_child at) (host_namespace at) run (renamed at) (
+          owner := owner,
+          owned := trans (host_still_owned at) owned,
+          real  := real,
+          sound := (parents := good.parents, homes := good.homes),
+          weak  :=
+            | (t : task_id) (i : t = at.child) ->
+              carry (
+                | (who : task_id) -> has_power at.before who owner -> 1 ≤ 0
+              ) (symm i) weak,
+          outside := child_is_outside at
+        )
+
+// A child that drops the capability for good after the launch. The host is an ordinary
+// one: its namespace belongs to the first user namespace.
+let {pub} launch_then_drop_isolates :
+  ∀ (at : setting) (owner : user_namespace_id) (run : steps) ->
+    at.before.namespaces (host_namespace at) = owned_by owner ->
+    at.before.user_namespaces owner = initial -> sound at.before ->
+    along anyone (
+      leaves (only_child at) (host_namespace at)
+    ) run (after (renamed at) at.child (drop_admin)) :=
+  opaque
+    | at owner run owned first good ->
+      isolated_by_power (only_child at) (host_namespace at) run (
+        after (renamed at) at.child (drop_admin)
+      ) (
+        owner := owner,
+        owned := trans (host_still_owned at) owned,
+        real  := first_exists at.before.user_namespaces owner first,
+        sound := (parents := good.parents, homes := dropped_homes at good),
+        weak  :=
+          | (t : task_id) (i : t = at.child) ->
+            carry (
+              | (who : task_id) ->
+                capable at.before.user_namespaces (dropped at who) owner -> 1 ≤ 0
+            ) (symm i) (
+              carry (
+                | (cred : credential) ->
+                  capable at.before.user_namespaces cred owner -> 1 ≤ 0
+              ) (
+                symm (
+                  put_here task_decided at.before.credential_of at.child (
+                    without_admin (at.before.credential_of at.child)
+                  )
+                )
+              ) (
+                | (
+                  power : capable at.before.user_namespaces (
+                    without_admin (at.before.credential_of at.child)
+                  ) owner
+                ) ->
+                  absurd (
+                    1 ≤ 0
+                  ) (
+                    power_over_initial at.before.user_namespaces (
+                      without_admin (at.before.credential_of at.child)
+                    ) owner first power
+                  ).1
+              )
+            ),
+        outside := child_is_outside at
+      )
+
+let dropped : setting -> task_id -> credential :=
+  | at ->
+    put task_decided at.before.credential_of at.child (
+      without_admin (at.before.credential_of at.child)
+    )
+
+let dropped_homes :
+  ∀ (at : setting) ->
+    sound at.before ->
+    ∀ (t : task_id) -> exists at.before.user_namespaces (dropped at t).within := opaque
+      | at good t ->
+        at_put task_decided (
+          | (cred : credential) -> exists at.before.user_namespaces cred.within
+        ) at.before.credential_of at.child (
+          without_admin (at.before.credential_of at.child)
+        ) t (| (e : t = at.child) -> good.homes at.child) (good.homes t)
+
+let {pub} first_exists :
+  ∀ (spaces : user_namespace_id -> user_namespace) (u : user_namespace_id) ->
+    spaces u = initial -> exists spaces u := opaque
+      | spaces u first gone ->
+        carry (
+          | (space : user_namespace) ->
+            elim (| (space : user_namespace) -> type 0) (1 ≤ 0) (0 = 0) (
+              | (m : (parent : user_namespace_id, creator : user_id)) -> 0 = 0
+            ) space
+        ) (trans (symm first) gone) refl
+
+// A child with every capability, but with no descriptor of the host and no view of a
+// task that is still there. Nobody else acts.
+let {pub} launch_without_reach_isolates :
+  ∀ (at : setting) (run : steps) ->
+    (
+      ∀ (x : descriptor) ->
+        differ (file_at at.before at.child x) (namespace_file (host_namespace at))
+    ) ->
+    (
+      ∀ (target : task_id) ->
+        at.before.may_open at.child target = true -> differ target at.child ->
+        differ (at.before.namespace_of target) (host_namespace at)
+    ) ->
+    along (only_child at) (
+      leaves (only_child at) (host_namespace at)
+    ) run (renamed at) :=
+  opaque
+    | at run no_file no_view ->
+      isolated_by_reach (only_child at) (host_namespace at) run (renamed at) (
+        used :=
+          | (free : (renamed at).namespaces (host_namespace at) = unused) ->
+            at.exists (trans (symm (host_still_owned at)) free),
+        no_file :=
+          | (t : task_id) (i : t = at.child) ->
+            carry (
+              | (who : task_id) ->
+                ∀ (x : descriptor) ->
+                  differ (file_at at.before who x) (namespace_file (host_namespace at))
+            ) (symm i) no_file,
+        no_view :=
+          | (t target : task_id) (i : t = at.child)
+            (view : at.before.may_open t target = true) ->
+              elim (
+                | (d : decision (target = at.child)) ->
+                  differ ((renamed at).namespace_of target) (host_namespace at)
+              ) (| (e : target = at.child) -> child_is_outside at target e) (
+                | (other : target = at.child -> 1 ≤ 0) ->
+                  carry (| (m : namespace_id) -> differ m (host_namespace at)) (
+                    symm (
+                      put_other task_decided at.before.namespace_of at.child at.fresh (
+                        target
+                      ) other
+                    )
+                  ) (
+                    no_view target (
+                      carry (
+                        | (who : task_id) -> at.before.may_open who target = true
+                      ) i view
+                    ) other
+                  )
+              ) (task_decided target at.child),
+        outside := child_is_outside at
+      )

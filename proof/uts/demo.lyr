@@ -7,50 +7,73 @@ let env.core.(
 )
 
 let env.std.proof.(path.(cong), set.(decision), truth.(carry))
-let env.model.(
-  all_succeed, as_asked, choose, correct_handoff, differ, end, event, events, fail_at,
-  final_state, handed_off, holding, host_name_preserved, hostname, launch, linux_state,
-  missing, namespace_decided, namespace_id, no_host_write, put, set_hostname, task,
-  task_id, then, trace, unchanged, unshare, unshare_uts, uts, uts_namespace,
+let env.linux.(
+  closed, descriptor, hostname, initial, linux_state, namespace_decided, namespace_id,
+  ns, owned_by, root, table, table_id, task, task_id, unused, user_namespace_id, userns
 )
+let env.model.(
+  all_succeed, as_asked, correct_handoff, end, event, events, fail_at, final_state,
+  handed_off, host_name_preserved, launch, no_host_write, set_hostname, then, trace,
+  unchanged, unshare, unshare_uts
+)
+let env.outside.(is_owned)
+let env.power.(exists)
 let env.launch.(launch_hands_off_correctly, launch_never_writes_host, launched, setting)
+let env.maps.(choose, differ, put)
 
-let host : task_id := task 0
+let {pub} host : task_id := task 0
 
-let child : task_id := task 1
+let {pub} child : task_id := task 1
 
-let shared : namespace_id := uts 1
+let {pub} shared : namespace_id := ns 1
 
-let fresh : namespace_id := uts 2
+let fresh : namespace_id := ns 2
 
-// Both tasks are in one namespace.
-let {pub} initial : hostname -> linux_state :=
+// Both tasks are in one namespace, and root with every capability. They share no table.
+let {pub} beginning : hostname -> linux_state :=
   | original -> (
+    namespaces := put namespace_decided (
+      | (n : namespace_id) -> unused
+    ) shared (owned_by (userns 0)),
+    user_namespaces :=
+      | (u : user_namespace_id) -> initial,
     namespace_of :=
       | (who : task_id) -> shared,
-    uts_namespaces := put namespace_decided (
-      | (u : namespace_id) -> missing
-    ) shared (holding original)
+    credential_of :=
+      | (who : task_id) -> (user := root, within := userns 0, sys_admin := true),
+    table_of := own_table,
+    files    :=
+      | (t : table_id) (at : descriptor) -> closed,
+    may_open :=
+      | (who target : task_id) -> true,
+    hostnames :=
+      | (n : namespace_id) -> original,
+    sysctl_writable :=
+      | (who : task_id) -> true
   )
+
+let {pub} own_table : task_id -> table_id := elim (
+  | (who : task_id) -> table_id
+) (| (n : nat) -> table n)
 
 // A: split first.
 let {pub} normal : hostname -> hostname -> trace :=
   | original requested -> launched (demo original requested) all_succeed
 
-let demo : hostname -> hostname -> setting :=
+let {pub} demo : hostname -> hostname -> setting :=
   | original requested -> (
-    before    := initial original,
+    before    := beginning original,
     host      := host,
     child     := child,
     requested := requested,
     fresh     := fresh,
     distinct  := tasks_differ,
     exists    :=
-      | (e : holding original = missing) -> carry is_there e refl,
+      | (e : owned_by (userns 0) = unused) -> carry is_owned e refl,
     new := refl
   )
 
-let tasks_differ : differ host child :=
+let {pub} tasks_differ : differ host child :=
   | e -> carry is_host e refl
 
 let is_host : task_id -> type 0 :=
@@ -60,21 +83,19 @@ let is_host : task_id -> type 0 :=
         elim (| (n : nat) -> type 0) (0 = 0) (| (n : nat) (rest : type 0) -> 1 ≤ 0) n
     ) who
 
-let is_there : uts_namespace -> type 0 :=
-  | u -> elim (| (u : uts_namespace) -> type 0) (1 ≤ 0) (| (h : hostname) -> 0 = 0) u
-
 // B: write and restore before the split.
 let {pub} write_then_restore : hostname -> hostname -> hostname -> trace :=
   | original temporary requested -> (
-    initial_state := initial original,
+    initial_state := beginning original,
     events        := then (
-      set_hostname (initial original) child temporary,
+      set_hostname (beginning original) child temporary,
       then (restoring original temporary, launched_again original temporary requested)
     )
   )
 
 let changed : hostname -> hostname -> linux_state :=
-  | original temporary -> (set_hostname (initial original) child temporary).state_after
+  | original temporary ->
+    (set_hostname (beginning original) child temporary).state_after
 
 let restored : hostname -> hostname -> linux_state :=
   | original temporary -> (restoring original temporary).state_after
@@ -101,46 +122,49 @@ let {pub} equal_final_states :
       = final_state (write_then_restore original temporary requested) :=
   opaque
     | original temporary requested i -> (
-      namespace_of   := (final_state (normal original requested)).namespace_of,
-      uts_namespaces :=
-        | (u : namespace_id) -> names_agree original temporary requested u i
+      namespaces      := (final_state (normal original requested)).namespaces,
+      user_namespaces := (final_state (normal original requested)).user_namespaces,
+      namespace_of    := (final_state (normal original requested)).namespace_of,
+      credential_of   := (final_state (normal original requested)).credential_of,
+      table_of        := (final_state (normal original requested)).table_of,
+      files           := (final_state (normal original requested)).files,
+      may_open        := (final_state (normal original requested)).may_open,
+      hostnames       :=
+        | (n : namespace_id) -> names_agree original temporary requested n i,
+      sysctl_writable := (final_state (normal original requested)).sysctl_writable
     )
 
 let names_agree :
   ∀ (original temporary requested : hostname) (u : namespace_id) ->
-    (
-      final_state (normal original requested)
-    ).uts_namespaces u = (
-      final_state (write_then_restore original temporary requested)
-    ).uts_namespaces u :=
+    (final_state (normal original requested)).hostnames u
+      = (final_state (write_then_restore original temporary requested)).hostnames u :=
   opaque
     | original temporary requested u ->
-      both_give (holding original) (holding temporary) (holding requested) (
-        namespace_decided u fresh
-      ) (namespace_decided u shared)
+      both_give original temporary requested (namespace_decided u fresh) (
+        namespace_decided u shared
+      )
 
 // Writing one key again makes the values before it irrelevant.
 let both_give :
-  ∀ {a b : type 0} (original temporary requested : uts_namespace) (new : decision a)
+  ∀ {a b : type 0} (original temporary requested : hostname) (new : decision a)
       (old : decision b) ->
-    choose new requested (choose new original (choose old original missing))
+    choose new requested (choose new original (original))
       = choose new requested (choose new original (rewritten original temporary old)) :=
   opaque
-    | {a b : type 0} (original temporary requested : uts_namespace) (new : decision a)
+    | {a b : type 0} (original temporary requested : hostname) (new : decision a)
       (old : decision b) ->
         elim (
           | (old : decision b) ->
             choose new requested (
-              choose new original (choose old original missing)
+              choose new original (original)
             ) = choose new requested (
               choose new original (rewritten original temporary old)
             )
         ) (| (holds : b) -> refl) (| (fails : b -> 1 ≤ 0) -> refl) old
 
-let rewritten :
-  ∀ {b : type 0} -> uts_namespace -> uts_namespace -> decision b -> uts_namespace :=
-  | {b : type 0} (original temporary : uts_namespace) (old : decision b) ->
-    choose old original (choose old temporary (choose old original missing))
+let rewritten : ∀ {b : type 0} -> hostname -> hostname -> decision b -> hostname :=
+  | {b : type 0} (original temporary : hostname) (old : decision b) ->
+    choose old original (choose old temporary (original))
 
 // Any check that sees only the last state.
 let {pub} no_final_check_tells :
@@ -173,8 +197,8 @@ let {pub} b_hands_off_correctly :
 // The same name again: the host sees no change, and it is a write all the same.
 let same_value : hostname -> trace :=
   | original -> (
-    initial_state := initial original,
-    events        := then (set_hostname (initial original) child original, end)
+    initial_state := beginning original,
+    events        := then (set_hostname (beginning original) child original, end)
   )
 
 let {pub} same_value_is_not_seen :
@@ -188,9 +212,9 @@ let {pub} same_value_is_a_write :
 // After a refused unshare, going on writes to the host.
 let ignored_failure : hostname -> hostname -> trace :=
   | original requested -> (
-    initial_state := initial original,
+    initial_state := beginning original,
     events        := then (
-      unchanged unshare false (initial original),
+      unchanged unshare false (beginning original),
       then (going_on original requested, end)
     )
   )
@@ -211,9 +235,9 @@ let {pub} ignored_failure_writes_host :
 // The name first and the split second.
 let early_write : hostname -> hostname -> trace :=
   | original requested -> (
-    initial_state := initial original,
+    initial_state := beginning original,
     events        := then (
-      set_hostname (initial original) child requested,
+      set_hostname (beginning original) child requested,
       then (late_split original requested, end)
     )
   )
