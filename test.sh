@@ -22,6 +22,7 @@ refuse "proof fails if exec may skip confine" "error[E37]" "$LYR" check --depend
 
 cp runtime/steps.lyr "$work"
 pass "UTS proofs" bash proof/uts/check.sh
+pass "Linux model" bash proof/linux/check.sh
 
 misuse() {
   printf 'let env.core.ptr.(unsafe)\nlet env.steps.(%s)\n\nlet main :=\n  | () -> with unsafe\n%b\n' "$3" "$4" >"$work/case.lyr"

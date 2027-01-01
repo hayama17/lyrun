@@ -73,7 +73,9 @@ delete --force ID      # 2 回目。コンテナはもう無いが、runc は 0 
 
 ## 次にやること
 
-`docs/uts-model.md` の「次に決めること」に答えをもらう。2 種類目の Namespace を何にするかが中心である。
+Linux のモデルを作り直している。設計と、今どこまでできたかは [docs/linux-model.md](docs/linux-model.md) にある。
+
+Objects、State、`well_formed` まで書いた。レビューも済んでいる。次は Access Control と syscall の意味論を書く。
 
 ## Lyren で分かったこと
 
@@ -83,6 +85,7 @@ delete --force ID      # 2 回目。コンテナはもう無いが、runc は 0 
 - `env.std.encoding.json` は x86-64 でも動き、`docs/probe/config.json` の中身を読めた。ソースに埋め込んで試したので、ファイルから読んで渡すところは未確認
 - `foreign` は aarch64 の Linux に対応していない
 - 型の名前とコンストラクタの名前は同じにできない
+- `level` は予約語で、欄の名前に使えない
 - 証明用の方言では、等しさの判定に `env.std.proof.set.by_codes` を使うと、展開が重くて検査の上限（E39）に当たった。`proof/uts/linux.lyr` の `task_decided` のように場合分けで書くと通る
 - 操作で場合分けする証明は、主張に「操作後の状態」が何度も出ると上限（E39）に当たる。主張を引数に取る補題（`linux.lyr` の `after_any_call`）で 1 回だけ場合分けすると通る。上限はファイルごとなので、ファイルを分けても下がる
 - 証明用の方言では、同じフォルダのファイルを `let env.ファイル名.(...)` で読み込める

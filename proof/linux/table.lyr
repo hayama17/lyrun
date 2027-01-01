@@ -1,0 +1,101 @@
+// Tables from identities to objects. An identity without an object is not in use.
+let env.core.(
+  num.(nat),
+  proof.(elim, refl),
+  universe.(type),
+)
+
+let env.std.proof.(path.(cong, symm, trans), set.(decides, decision, no, yes))
+
+let {pub} option :=
+  | (a : type 0) : type 0 -> (
+    | none
+    | some a
+  )
+
+let {pub} is_there : ∀ {a : type 0} -> option a -> type 0 :=
+  | {a : type 0} (x : option a) ->
+    elim (| (x : option a) -> type 0) (1 ≤ 0) (| (value : a) -> 0 = 0) x
+
+// The claim holds for the object, if there is one.
+let {pub} if_there : ∀ {a : type 0} -> (a -> type 0) -> option a -> type 0 :=
+  | {a : type 0} (claim : a -> type 0) (x : option a) ->
+    elim (| (x : option a) -> type 0) (0 = 0) claim x
+
+let {pub} weaken :
+  ∀ {a : type 0} (p q : a -> type 0) ->
+    (∀ (value : a) -> p value -> q value) ->
+    ∀ (x : option a) -> if_there p x -> if_there q x := opaque
+      | {a : type 0} (p q : a -> type 0) (implies : ∀ (value : a) -> p value -> q value)
+        (x : option a) ->
+          elim (
+            | (x : option a) -> if_there p x -> if_there q x
+          ) (| (h : 0 = 0) -> h) implies x
+
+let {pub} whatever_is_there :
+  ∀ {a : type 0} (p : a -> type 0) ->
+    (∀ (value : a) -> p value) -> ∀ (x : option a) -> if_there p x := opaque
+      | {a : type 0} (p : a -> type 0) (all : ∀ (value : a) -> p value)
+        (x : option a) -> elim (| (x : option a) -> if_there p x) refl all x
+
+// The table with another entry for one identity.
+let {pub} put :
+  ∀ {key value : type 0} ->
+    decides key -> (key -> value) -> key -> value -> key -> value :=
+  | {key value : type 0} (decided : decides key) (entries : key -> value) (at : key)
+    (new : value) (x : key) ->
+      elim (| (d : decision (x = at)) -> value) (| (same : x = at) -> new) (
+        | (other : x = at -> 1 ≤ 0) -> entries x
+      ) (decided x at)
+
+// To show a claim about an entry, show it of the new value and of the old entry.
+let {pub} at_put :
+  ∀ {key value : type 0} (decided : decides key) (claim : value -> type 0)
+      (entries : key -> value) (k : key) (new : value) (x : key) ->
+    (x = k -> claim new) -> claim (entries x) -> claim (put decided entries k new x) :=
+  opaque
+    | {key value : type 0} (decided : decides key) (claim : value -> type 0)
+      (entries : key -> value) (k : key) (new : value) (x : key)
+      (if_new : x = k -> claim new) (if_old : claim (entries x)) ->
+        at_put_or_other decided claim entries k new x if_new (
+          | (other : x = k -> 1 ≤ 0) -> if_old
+        )
+
+// The same, where the old entry may be known to belong to another identity.
+let {pub} at_put_or_other :
+  ∀ {key value : type 0} (decided : decides key) (claim : value -> type 0)
+      (entries : key -> value) (k : key) (new : value) (x : key) ->
+    (x = k -> claim new) -> ((x = k -> 1 ≤ 0) -> claim (entries x)) ->
+    claim (put decided entries k new x) := opaque
+      | {key value : type 0} (decided : decides key) (claim : value -> type 0)
+        (entries : key -> value) (k : key) (new : value) (x : key)
+        (if_new : x = k -> claim new)
+        (if_old : (x = k -> 1 ≤ 0) -> claim (entries x)) ->
+          elim (
+            | (d : decision (x = k)) ->
+              claim (
+                elim (| (d : decision (x = k)) -> value) (| (same : x = k) -> new) (
+                  | (other : x = k -> 1 ≤ 0) -> entries x
+                ) d
+              )
+          ) if_new if_old (decided x k)
+
+// Two identities are one if their numbers are.
+let {pub} by_number :
+  ∀ {a : type 0} (make : nat -> a) (number : a -> nat) ->
+    (∀ (n : nat) -> number (make n) = n) ->
+    ∀ (m n : nat) -> decision (m = n) -> decision (make m = make n) :=
+  | {a : type 0} (make : nat -> a) (number : a -> nat)
+    (back : ∀ (n : nat) -> number (make n) = n) (m n : nat) ->
+      elim (
+        | (d : decision (m = n)) -> decision (make m = make n)
+      ) (| (same : m = n) -> yes (cong make same)) (
+        | (other : m = n -> 1 ≤ 0) ->
+          no (
+            | (e : make m = make n) ->
+              other (trans (symm (back m)) (trans (cong number e) (back n)))
+          )
+      )
+
+let {pub} impossible : ∀ (claim : type 0) -> 1 ≤ 0 -> claim :=
+  | claim h -> elim (| (h : 1 ≤ 0) -> claim) h

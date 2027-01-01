@@ -1,0 +1,684 @@
+// The smallest changes of a state, and that each one keeps it well formed. System calls
+// will be made of these. Nothing here asks whether a task may make the change.
+let env.core.(
+  num.(nat),
+  proof.(elim, refl),
+  universe.(type),
+)
+
+let env.std.proof.(path.(symm, trans), set.(decision), truth.(carry))
+
+let env.table.(at_put, if_there, impossible, is_there, none, option, put, some, weaken)
+let env.objects.(
+  descriptor, descriptor_entry, file_decided, file_table, file_table_id, files_decided,
+  file_target, kind, kind_decided, namespace, namespace_id, ns_decided, open_file,
+  open_file_id, task_decided, task_id, task_object, user_namespace, user_namespace_id,
+  userns_decided,
+)
+let env.state.(
+  linux_state, object, present, the_file_table, the_namespace, the_open_file, the_task,
+  the_user_namespace,
+)
+let env.well_formed.(
+  file_table_within, fits_below, has_no_parent, is_below, is_first, namespace_within,
+  open_file_within, refers_within, target_within, task_within, user_namespace_within,
+  well_formed,
+)
+
+// A new task, or a task with other credentials, namespaces or another file table.
+let {pub} put_task : linux_state -> task_id -> task_object -> linux_state :=
+  | now t new -> (
+    tasks           := put task_decided now.tasks t (some new),
+    namespaces      := now.namespaces,
+    user_namespaces := now.user_namespaces,
+    file_tables     := now.file_tables,
+    open_files      := now.open_files
+  )
+
+// The task has ended and was waited for. What it held stays in the tables.
+let {pub} remove_task : linux_state -> task_id -> linux_state :=
+  | now t -> (
+    tasks           := put task_decided now.tasks t none,
+    namespaces      := now.namespaces,
+    user_namespaces := now.user_namespaces,
+    file_tables     := now.file_tables,
+    open_files      := now.open_files
+  )
+
+let {pub} put_namespace :
+  linux_state -> ∀ (k : kind) -> namespace_id k -> namespace k -> linux_state :=
+  | now k n new -> (
+    tasks           := now.tasks,
+    namespaces      := put_of_kind now.namespaces k n new,
+    user_namespaces := now.user_namespaces,
+    file_tables     := now.file_tables,
+    open_files      := now.open_files
+  )
+
+let {pub} add_user_namespace :
+  linux_state -> user_namespace_id -> user_namespace -> linux_state :=
+  | now u new -> (
+    tasks           := now.tasks,
+    namespaces      := now.namespaces,
+    user_namespaces := put userns_decided now.user_namespaces u (some new),
+    file_tables     := now.file_tables,
+    open_files      := now.open_files
+  )
+
+let {pub} put_file_table : linux_state -> file_table_id -> file_table -> linux_state :=
+  | now f new -> (
+    tasks           := now.tasks,
+    namespaces      := now.namespaces,
+    user_namespaces := now.user_namespaces,
+    file_tables     := put files_decided now.file_tables f (some new),
+    open_files      := now.open_files
+  )
+
+let {pub} put_open_file : linux_state -> open_file_id -> open_file -> linux_state :=
+  | now f new -> (
+    tasks           := now.tasks,
+    namespaces      := now.namespaces,
+    user_namespaces := now.user_namespaces,
+    file_tables     := now.file_tables,
+    open_files      := put file_decided now.open_files f (some new)
+  )
+
+let {pub} put_task_fits :
+  ∀ (now : linux_state) (t : task_id) (new : task_object) ->
+    well_formed now -> task_within (present now) new ->
+    well_formed (put_task now t new) := opaque
+      | now t new h fits -> (
+        references := put_task_references now t new (
+          | (o : object) ->
+            still now (
+              present (put_task now t new)
+            ) (tasks_apart now t new) o (h.references o)
+        ) (
+          task_still (present now) (
+            present (put_task now t new)
+          ) (tasks_apart now t new) new fits
+        ),
+        depths    := h.depths,
+        one_first := h.one_first
+      )
+
+let put_task_references :
+  ∀ (now : linux_state) (t : task_id) (new : task_object) ->
+    (∀ (o : object) -> refers_within (present (put_task now t new)) now o) ->
+    task_within (present (put_task now t new)) new ->
+    ∀ (o : object) ->
+    refers_within (present (put_task now t new)) (put_task now t new) o := opaque
+      | now t new old fits ->
+        by_object (refers_within (present (put_task now t new)) (put_task now t new)) (
+          | (x : task_id) ->
+            at_put task_decided (
+              if_there (task_within (present (put_task now t new)))
+            ) now.tasks t (some new) x (| (same : x = t) -> fits) (old (the_task x))
+        ) (
+          | (m : (k : kind, n : namespace_id k)) -> old (the_namespace m)
+        ) (
+          | (u : user_namespace_id) -> old (the_user_namespace u)
+        ) (
+          | (f : file_table_id) -> old (the_file_table f)
+        ) (| (f : open_file_id) -> old (the_open_file f))
+
+let tasks_apart :
+  ∀ (now : linux_state) (t : task_id) (new : task_object) ->
+    covers (present now) (present (put_task now t new)) := opaque
+      | now t new -> (
+        namespaces :=
+          | (m : (k : kind, n : namespace_id k))
+            (there : present now (the_namespace m)) -> there,
+        user_namespaces :=
+          | (x : user_namespace_id) (there : present now (the_user_namespace x)) ->
+            there,
+        file_tables :=
+          | (x : file_table_id) (there : present now (the_file_table x)) -> there,
+        open_files :=
+          | (x : open_file_id) (there : present now (the_open_file x)) -> there
+      )
+
+// Nothing refers to a task, so its end leaves no broken reference.
+let {pub} remove_task_fits :
+  ∀ (now : linux_state) (t : task_id) ->
+    well_formed now -> well_formed (remove_task now t) := opaque
+      | now t h -> (
+        references := remove_task_references now t (
+          | (o : object) ->
+            still now (present (remove_task now t)) (
+              removal_keeps_objects now t
+            ) o (h.references o)
+        ),
+        depths    := h.depths,
+        one_first := h.one_first
+      )
+
+let remove_task_references :
+  ∀ (now : linux_state) (t : task_id) ->
+    (∀ (o : object) -> refers_within (present (remove_task now t)) now o) ->
+    ∀ (o : object) ->
+    refers_within (present (remove_task now t)) (remove_task now t) o := opaque
+      | now t old ->
+        by_object (refers_within (present (remove_task now t)) (remove_task now t)) (
+          | (x : task_id) ->
+            at_put task_decided (
+              if_there (task_within (present (remove_task now t)))
+            ) now.tasks t none x (| (same : x = t) -> refl) (old (the_task x))
+        ) (
+          | (m : (k : kind, n : namespace_id k)) -> old (the_namespace m)
+        ) (
+          | (u : user_namespace_id) -> old (the_user_namespace u)
+        ) (
+          | (f : file_table_id) -> old (the_file_table f)
+        ) (| (f : open_file_id) -> old (the_open_file f))
+
+let removal_keeps_objects :
+  ∀ (now : linux_state) (t : task_id) ->
+    covers (present now) (present (remove_task now t)) := opaque
+      | now t -> (
+        namespaces :=
+          | (m : (k : kind, n : namespace_id k))
+            (there : present now (the_namespace m)) -> there,
+        user_namespaces :=
+          | (x : user_namespace_id) (there : present now (the_user_namespace x)) ->
+            there,
+        file_tables :=
+          | (x : file_table_id) (there : present now (the_file_table x)) -> there,
+        open_files :=
+          | (x : open_file_id) (there : present now (the_open_file x)) -> there
+      )
+
+let {pub} put_namespace_fits :
+  ∀ (now : linux_state) (k : kind) (n : namespace_id k) (new : namespace k) ->
+    well_formed now -> present now (the_user_namespace new.owner) ->
+    well_formed (put_namespace now k n new) := opaque
+      | now k n new h owner -> (
+        references := put_namespace_references now k n new (
+          | (o : object) ->
+            still now (
+              present (put_namespace now k n new)
+            ) (more_namespaces now k n new) o (h.references o)
+        ) ((more_namespaces now k n new).user_namespaces new.owner owner),
+        depths    := h.depths,
+        one_first := h.one_first
+      )
+
+let put_namespace_references :
+  ∀ (now : linux_state) (k : kind) (n : namespace_id k) (new : namespace k) ->
+    (∀ (o : object) -> refers_within (present (put_namespace now k n new)) now o) ->
+    present (put_namespace now k n new) (the_user_namespace new.owner) ->
+    ∀ (o : object) ->
+    refers_within (present (put_namespace now k n new)) (put_namespace now k n new) o :=
+  opaque
+    | now k n new old owner ->
+      by_object (
+        refers_within (present (put_namespace now k n new)) (put_namespace now k n new)
+      ) (| (t : task_id) -> old (the_task t)) (
+        | (m : (k : kind, n : namespace_id k)) ->
+          at_put_of_kind (
+            | (j : kind) ->
+              if_there (namespace_within (present (put_namespace now k n new)) j)
+          ) now.namespaces k n new m.k m.n owner (old (the_namespace m))
+      ) (
+        | (u : user_namespace_id) -> old (the_user_namespace u)
+      ) (
+        | (f : file_table_id) -> old (the_file_table f)
+      ) (| (f : open_file_id) -> old (the_open_file f))
+
+let more_namespaces :
+  ∀ (now : linux_state) (k : kind) (n : namespace_id k) (new : namespace k) ->
+    covers (present now) (present (put_namespace now k n new)) := opaque
+      | now k n new -> (
+        namespaces :=
+          | (m : (k : kind, n : namespace_id k))
+            (there : present now (the_namespace m)) ->
+              at_put_of_kind (
+                | (j : kind) (y : option (namespace j)) -> is_there y
+              ) now.namespaces k n new m.k m.n refl there,
+        user_namespaces :=
+          | (x : user_namespace_id) (there : present now (the_user_namespace x)) ->
+            there,
+        file_tables :=
+          | (x : file_table_id) (there : present now (the_file_table x)) -> there,
+        open_files :=
+          | (x : open_file_id) (there : present now (the_open_file x)) -> there
+      )
+
+// Only for a new identity: under an old one, another depth would be wrong for its children.
+let {pub} add_user_namespace_fits :
+  ∀ (now : linux_state) (u : user_namespace_id) (new : user_namespace) ->
+    well_formed now -> (present now (the_user_namespace u) -> 1 ≤ 0) ->
+    fits_below now.user_namespaces new ->
+    (
+      has_no_parent new ->
+        ∀ (v : user_namespace_id) -> is_first (now.user_namespaces v) -> 1 ≤ 0
+    ) ->
+    well_formed (add_user_namespace now u new) := opaque
+      | now u new h absent fits only -> (
+        references := add_user_namespace_references now u new (
+          | (o : object) ->
+            still now (
+              present (add_user_namespace now u new)
+            ) (more_user_namespaces now u new) o (h.references o)
+        ) (
+          parent_within now.user_namespaces (
+            present (add_user_namespace now u new)
+          ) (more_user_namespaces now u new).user_namespaces new fits
+        ),
+        depths :=
+          | (x : user_namespace_id) ->
+            at_put userns_decided (
+              if_there (fits_below (add_user_namespace now u new).user_namespaces)
+            ) now.user_namespaces u (some new) x (
+              | (same : x = u) -> still_below now.user_namespaces u new absent new fits
+            ) (
+              weaken (fits_below now.user_namespaces) (
+                fits_below (add_user_namespace now u new).user_namespaces
+              ) (
+                still_below now.user_namespaces u new absent
+              ) (now.user_namespaces x) (h.depths x)
+            ),
+        one_first := still_one_first now.user_namespaces u new only h.one_first
+      )
+
+let still_one_first :
+  ∀ (spaces : user_namespace_id -> option user_namespace) (u : user_namespace_id)
+      (new : user_namespace) ->
+    (has_no_parent new -> ∀ (v : user_namespace_id) -> is_first (spaces v) -> 1 ≤ 0) ->
+    (
+      ∀ (v w : user_namespace_id) -> is_first (spaces v) -> is_first (spaces w) -> v = w
+    ) ->
+    ∀ (v w : user_namespace_id) ->
+    is_first (put userns_decided spaces u (some new) v) ->
+    is_first (put userns_decided spaces u (some new) w) -> v = w := opaque
+      | spaces u new only one v w ->
+        at_put userns_decided (
+          | (x : option user_namespace) ->
+            is_first x -> is_first (put userns_decided spaces u (some new) w) -> v = w
+        ) spaces u (some new) v (
+          | (v_new : v = u) (first : has_no_parent new) ->
+            at_put userns_decided (
+              | (y : option user_namespace) -> is_first y -> v = w
+            ) spaces u (some new) w (
+              | (w_new : w = u) (again : has_no_parent new) -> trans v_new (symm w_new)
+            ) (| (old : is_first (spaces w)) -> impossible (v = w) (only first w old))
+        ) (
+          | (v_old : is_first (spaces v)) ->
+            at_put userns_decided (
+              | (y : option user_namespace) -> is_first y -> v = w
+            ) spaces u (some new) w (
+              | (w_new : w = u) (first : has_no_parent new) ->
+                impossible (v = w) (only first v v_old)
+            ) (| (w_old : is_first (spaces w)) -> one v w v_old w_old)
+        )
+
+let add_user_namespace_references :
+  ∀ (now : linux_state) (u : user_namespace_id) (new : user_namespace) ->
+    (∀ (o : object) -> refers_within (present (add_user_namespace now u new)) now o) ->
+    user_namespace_within (present (add_user_namespace now u new)) new ->
+    ∀ (o : object) ->
+    refers_within (
+      present (add_user_namespace now u new)
+    ) (add_user_namespace now u new) o :=
+  opaque
+    | now u new old fits ->
+      by_object (
+        refers_within (
+          present (add_user_namespace now u new)
+        ) (add_user_namespace now u new)
+      ) (| (t : task_id) -> old (the_task t)) (
+        | (m : (k : kind, n : namespace_id k)) -> old (the_namespace m)
+      ) (
+        | (x : user_namespace_id) ->
+          at_put userns_decided (
+            if_there (user_namespace_within (present (add_user_namespace now u new)))
+          ) now.user_namespaces u (some new) x (| (same : x = u) -> fits) (
+            old (the_user_namespace x)
+          )
+      ) (
+        | (f : file_table_id) -> old (the_file_table f)
+      ) (| (f : open_file_id) -> old (the_open_file f))
+
+let more_user_namespaces :
+  ∀ (now : linux_state) (u : user_namespace_id) (new : user_namespace) ->
+    covers (present now) (present (add_user_namespace now u new)) := opaque
+      | now u new -> (
+        namespaces :=
+          | (m : (k : kind, n : namespace_id k))
+            (there : present now (the_namespace m)) -> there,
+        user_namespaces :=
+          | (x : user_namespace_id) (there : present now (the_user_namespace x)) ->
+            at_put userns_decided (
+              | (y : option user_namespace) -> is_there y
+            ) now.user_namespaces u (some new) x (| (same : x = u) -> refl) there,
+        file_tables :=
+          | (x : file_table_id) (there : present now (the_file_table x)) -> there,
+        open_files :=
+          | (x : open_file_id) (there : present now (the_open_file x)) -> there
+      )
+
+let {pub} put_file_table_fits :
+  ∀ (now : linux_state) (f : file_table_id) (new : file_table) ->
+    well_formed now -> file_table_within (present now) new ->
+    well_formed (put_file_table now f new) := opaque
+      | now f new h fits -> (
+        references := put_file_table_references now f new (
+          | (o : object) ->
+            still now (
+              present (put_file_table now f new)
+            ) (more_file_tables now f new) o (h.references o)
+        ) (
+          table_still (present now) (
+            present (put_file_table now f new)
+          ) (more_file_tables now f new) new fits
+        ),
+        depths    := h.depths,
+        one_first := h.one_first
+      )
+
+let put_file_table_references :
+  ∀ (now : linux_state) (f : file_table_id) (new : file_table) ->
+    (∀ (o : object) -> refers_within (present (put_file_table now f new)) now o) ->
+    file_table_within (present (put_file_table now f new)) new ->
+    ∀ (o : object) ->
+    refers_within (present (put_file_table now f new)) (put_file_table now f new) o :=
+  opaque
+    | now f new old fits ->
+      by_object (
+        refers_within (present (put_file_table now f new)) (put_file_table now f new)
+      ) (| (t : task_id) -> old (the_task t)) (
+        | (m : (k : kind, n : namespace_id k)) -> old (the_namespace m)
+      ) (| (u : user_namespace_id) -> old (the_user_namespace u)) (
+        | (x : file_table_id) ->
+          at_put files_decided (
+            if_there (file_table_within (present (put_file_table now f new)))
+          ) now.file_tables f (some new) x (
+            | (same : x = f) -> fits
+          ) (old (the_file_table x))
+      ) (| (f : open_file_id) -> old (the_open_file f))
+
+let more_file_tables :
+  ∀ (now : linux_state) (f : file_table_id) (new : file_table) ->
+    covers (present now) (present (put_file_table now f new)) := opaque
+      | now f new -> (
+        namespaces :=
+          | (m : (k : kind, n : namespace_id k))
+            (there : present now (the_namespace m)) -> there,
+        user_namespaces :=
+          | (x : user_namespace_id) (there : present now (the_user_namespace x)) ->
+            there,
+        file_tables :=
+          | (x : file_table_id) (there : present now (the_file_table x)) ->
+            at_put files_decided (
+              | (y : option file_table) -> is_there y
+            ) now.file_tables f (some new) x (| (same : x = f) -> refl) there,
+        open_files :=
+          | (x : open_file_id) (there : present now (the_open_file x)) -> there
+      )
+
+let {pub} put_open_file_fits :
+  ∀ (now : linux_state) (f : open_file_id) (new : open_file) ->
+    well_formed now -> open_file_within (present now) new ->
+    well_formed (put_open_file now f new) := opaque
+      | now f new h fits -> (
+        references := put_open_file_references now f new (
+          | (o : object) ->
+            still now (
+              present (put_open_file now f new)
+            ) (more_open_files now f new) o (h.references o)
+        ) (
+          target_still (present now) (
+            present (put_open_file now f new)
+          ) (more_open_files now f new) new.target fits
+        ),
+        depths    := h.depths,
+        one_first := h.one_first
+      )
+
+let put_open_file_references :
+  ∀ (now : linux_state) (f : open_file_id) (new : open_file) ->
+    (∀ (o : object) -> refers_within (present (put_open_file now f new)) now o) ->
+    open_file_within (present (put_open_file now f new)) new ->
+    ∀ (o : object) ->
+    refers_within (present (put_open_file now f new)) (put_open_file now f new) o :=
+  opaque
+    | now f new old fits ->
+      by_object (
+        refers_within (present (put_open_file now f new)) (put_open_file now f new)
+      ) (| (t : task_id) -> old (the_task t)) (
+        | (m : (k : kind, n : namespace_id k)) -> old (the_namespace m)
+      ) (
+        | (u : user_namespace_id) -> old (the_user_namespace u)
+      ) (| (f : file_table_id) -> old (the_file_table f)) (
+        | (x : open_file_id) ->
+          at_put file_decided (
+            if_there (open_file_within (present (put_open_file now f new)))
+          ) now.open_files f (some new) x (
+            | (same : x = f) -> fits
+          ) (old (the_open_file x))
+      )
+
+let more_open_files :
+  ∀ (now : linux_state) (f : open_file_id) (new : open_file) ->
+    covers (present now) (present (put_open_file now f new)) := opaque
+      | now f new -> (
+        namespaces :=
+          | (m : (k : kind, n : namespace_id k))
+            (there : present now (the_namespace m)) -> there,
+        user_namespaces :=
+          | (x : user_namespace_id) (there : present now (the_user_namespace x)) ->
+            there,
+        file_tables :=
+          | (x : file_table_id) (there : present now (the_file_table x)) -> there,
+        open_files :=
+          | (x : open_file_id) (there : present now (the_open_file x)) ->
+            at_put file_decided (
+              | (y : option open_file) -> is_there y
+            ) now.open_files f (some new) x (| (same : x = f) -> refl) there
+      )
+
+let {pub} by_object :
+  ∀ (claim : object -> type 0) ->
+    (∀ (t : task_id) -> claim (the_task t)) ->
+    (∀ (m : (k : kind, n : namespace_id k)) -> claim (the_namespace m)) ->
+    (∀ (u : user_namespace_id) -> claim (the_user_namespace u)) ->
+    (∀ (f : file_table_id) -> claim (the_file_table f)) ->
+    (∀ (f : open_file_id) -> claim (the_open_file f)) -> ∀ (o : object) -> claim o :=
+  opaque
+    | claim tasks namespaces users tables files o ->
+      elim (| (o : object) -> claim o) tasks namespaces users tables files o
+
+// Everything that can be referred to and is in the one set is in the other.
+let covers : (object -> type 0) -> (object -> type 0) -> type 0 :=
+  | set larger -> (
+    namespaces :
+      ∀ (m : (k : kind, n : namespace_id k)) ->
+        set (the_namespace m) -> larger (the_namespace m),
+    user_namespaces :
+      ∀ (u : user_namespace_id) ->
+        set (the_user_namespace u) -> larger (the_user_namespace u),
+    file_tables :
+      ∀ (f : file_table_id) -> set (the_file_table f) -> larger (the_file_table f),
+    open_files :
+      ∀ (f : open_file_id) -> set (the_open_file f) -> larger (the_open_file f)
+  )
+
+let still :
+  ∀ (now : linux_state) (later : object -> type 0) ->
+    covers (present now) later ->
+    ∀ (o : object) -> refers_within (present now) now o -> refers_within later now o :=
+  opaque
+    | now later more ->
+      by_object (
+        | (o : object) -> refers_within (present now) now o -> refers_within later now o
+      ) (
+        | (t : task_id) ->
+          weaken (task_within (present now)) (task_within later) (
+            task_still (present now) later more
+          ) (now.tasks t)
+      ) (
+        | (m : (k : kind, n : namespace_id k)) ->
+          weaken (namespace_within (present now) m.k) (namespace_within later m.k) (
+            | (o : namespace m.k) -> more.user_namespaces o.owner
+          ) (now.namespaces m.k m.n)
+      ) (
+        | (u : user_namespace_id) ->
+          weaken (user_namespace_within (present now)) (user_namespace_within later) (
+            | (o : user_namespace) ->
+              weaken (
+                | (p : user_namespace_id) -> present now (the_user_namespace p)
+              ) (
+                | (p : user_namespace_id) -> later (the_user_namespace p)
+              ) more.user_namespaces o.parent
+          ) (now.user_namespaces u)
+      ) (
+        | (f : file_table_id) ->
+          weaken (file_table_within (present now)) (file_table_within later) (
+            table_still (present now) later more
+          ) (now.file_tables f)
+      ) (
+        | (f : open_file_id) ->
+          weaken (open_file_within (present now)) (open_file_within later) (
+            | (o : open_file) -> target_still (present now) later more o.target
+          ) (now.open_files f)
+      )
+
+let task_still :
+  ∀ (set later : object -> type 0) ->
+    covers set later ->
+    ∀ (o : task_object) -> task_within set o -> task_within later o := opaque
+      | set later more o h -> (
+        namespaces :=
+          | (k : kind) ->
+            more.namespaces (k := k, n := o.namespaces k) (h.namespaces k),
+        user_namespace := more.user_namespaces o.credential.within h.user_namespace,
+        file_table     := more.file_tables o.file_table h.file_table
+      )
+
+let table_still :
+  ∀ (set later : object -> type 0) ->
+    covers set later ->
+    ∀ (o : file_table) -> file_table_within set o -> file_table_within later o := opaque
+      | set later more o h d ->
+        weaken (| (e : descriptor_entry) -> set (the_open_file e.file)) (
+          | (e : descriptor_entry) -> later (the_open_file e.file)
+        ) (| (e : descriptor_entry) -> more.open_files e.file) (o d) (h d)
+
+let target_still :
+  ∀ (set later : object -> type 0) ->
+    covers set later ->
+    ∀ (target : file_target) ->
+    target_within set target -> target_within later target := opaque
+      | set later more target ->
+        elim (
+          | (target : file_target) ->
+            target_within set target -> target_within later target
+        ) more.namespaces more.user_namespaces (| (h : 0 = 0) -> h) target
+
+let parent_within :
+  ∀ (spaces : user_namespace_id -> option user_namespace) (set : object -> type 0) ->
+    (∀ (u : user_namespace_id) -> is_there (spaces u) -> set (the_user_namespace u)) ->
+    ∀ (o : user_namespace) -> fits_below spaces o -> user_namespace_within set o :=
+  opaque
+    | spaces set known o ->
+      elim (
+        | (p : option user_namespace_id) ->
+          elim (| (p : option user_namespace_id) -> type 0) (o.depth = 0) (
+            | (p : user_namespace_id) -> is_below o.depth (spaces p)
+          ) p ->
+            if_there (| (p : user_namespace_id) -> set (the_user_namespace p)) p
+      ) (| (h : o.depth = 0) -> refl) (
+        | (p : user_namespace_id) (h : is_below o.depth (spaces p)) ->
+          known p (below_something o.depth (spaces p) h)
+      ) o.parent
+
+let below_something :
+  ∀ (depth : nat) (parent : option user_namespace) ->
+    is_below depth parent -> is_there parent := opaque
+      | depth parent ->
+        elim (
+          | (parent : option user_namespace) -> is_below depth parent -> is_there parent
+        ) (| (h : 1 ≤ 0) -> h) (
+          | (p : user_namespace) (h : depth = p.depth + 1) -> refl
+        ) parent
+
+let still_below :
+  ∀ (spaces : user_namespace_id -> option user_namespace) (u : user_namespace_id)
+      (new : user_namespace) ->
+    (is_there (spaces u) -> 1 ≤ 0) ->
+    ∀ (o : user_namespace) ->
+    fits_below spaces o -> fits_below (put userns_decided spaces u (some new)) o :=
+  opaque
+    | spaces u new absent o ->
+      elim (
+        | (p : option user_namespace_id) ->
+          elim (| (p : option user_namespace_id) -> type 0) (o.depth = 0) (
+            | (p : user_namespace_id) -> is_below o.depth (spaces p)
+          ) p ->
+            elim (| (p : option user_namespace_id) -> type 0) (o.depth = 0) (
+              | (p : user_namespace_id) ->
+                is_below o.depth (put userns_decided spaces u (some new) p)
+            ) p
+      ) (| (h : o.depth = 0) -> h) (
+        | (p : user_namespace_id) (h : is_below o.depth (spaces p)) ->
+          at_put userns_decided (is_below o.depth) spaces u (some new) p (
+            | (same : p = u) ->
+              impossible (is_below o.depth (some new)) (
+                absent (
+                  carry (
+                    | (x : user_namespace_id) -> is_there (spaces x)
+                  ) same (below_something o.depth (spaces p) h)
+                )
+              )
+          ) h
+      ) o.parent
+
+// The tables of all kinds with one new entry.
+let put_of_kind :
+  (∀ (k : kind) -> namespace_id k -> option (namespace k)) ->
+    ∀ (j : kind) ->
+    namespace_id j -> namespace j ->
+    ∀ (k : kind) -> namespace_id k -> option (namespace k) :=
+  | tables j n new k ->
+    elim (| (d : decision (j = k)) -> namespace_id k -> option (namespace k)) (
+      | (same : j = k) -> as_kind same (put (ns_decided j) (tables j) n (some new))
+    ) (| (other : j = k -> 1 ≤ 0) -> tables k) (kind_decided j k)
+
+let as_kind :
+  ∀ {j k : kind} ->
+    j = k -> (namespace_id j -> option (namespace j)) -> namespace_id k ->
+    option (namespace k) :=
+  | {j k : kind} (same : j = k) (table : namespace_id j -> option (namespace j)) ->
+    elim (| (z : kind) (q : j = z) -> namespace_id z -> option (namespace z)) table same
+
+let at_put_of_kind :
+  ∀ (claim : ∀ (k : kind) -> option (namespace k) -> type 0)
+      (tables : ∀ (k : kind) -> namespace_id k -> option (namespace k)) (j : kind)
+      (n : namespace_id j) (new : namespace j) (k : kind) (x : namespace_id k) ->
+    claim j (some new) -> claim k (tables k x) ->
+    claim k (put_of_kind tables j n new k x) := opaque
+      | claim tables j n new k x if_new if_old ->
+        elim (
+          | (d : decision (j = k)) ->
+            claim k (
+              elim (
+                | (d : decision (j = k)) -> namespace_id k -> option (namespace k)
+              ) (
+                | (same : j = k) ->
+                  as_kind same (put (ns_decided j) (tables j) n (some new))
+              ) (| (other : j = k -> 1 ≤ 0) -> tables k) d x
+            )
+        ) (
+          | (same : j = k) ->
+            elim (
+              | (z : kind) (q : j = z) ->
+                ∀ (x : namespace_id z) ->
+                  claim z (tables z x) ->
+                  claim z (as_kind q (put (ns_decided j) (tables j) n (some new)) x)
+            ) (
+              | (x : namespace_id j) (old : claim j (tables j x)) ->
+                at_put (ns_decided j) (claim j) (tables j) n (some new) x (
+                  | (here : x = n) -> if_new
+                ) old
+            ) same x if_old
+        ) (| (other : j = k -> 1 ≤ 0) -> if_old) (kind_decided j k)

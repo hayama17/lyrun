@@ -1,0 +1,119 @@
+// The state of Linux: which objects exist, and how they refer to each other.
+let env.core.(proof.(elim), universe.(type))
+
+let env.table.(if_there, is_there, option, some)
+let env.objects.(
+  credential, descriptor, descriptor_entry, file_table, file_table_id, file_target,
+  kind, namespace, namespace_file, namespace_id, open_file, open_file_id, task_id,
+  task_object, user_namespace, user_namespace_file, user_namespace_id,
+)
+
+// An object stays in its table when nothing refers to it any more. alive tells the two
+// apart, so an identity is never used again.
+let {pub} linux_state : type 0 := (
+  tasks           : task_id -> option task_object,
+  namespaces      : ∀ (k : kind) -> namespace_id k -> option (namespace k),
+  user_namespaces : user_namespace_id -> option user_namespace,
+  file_tables     : file_table_id -> option file_table,
+  open_files      : open_file_id -> option open_file
+)
+
+let {pub} object : type 0 := (
+  | the_task           task_id
+  | the_namespace      (k : kind, n : namespace_id k)
+  | the_user_namespace user_namespace_id
+  | the_file_table     file_table_id
+  | the_open_file      open_file_id
+)
+
+let {pub} present : linux_state -> object -> type 0 :=
+  | now o ->
+    elim (| (o : object) -> type 0) (| (t : task_id) -> is_there (now.tasks t)) (
+      | (m : (k : kind, n : namespace_id k)) -> is_there (now.namespaces m.k m.n)
+    ) (
+      | (u : user_namespace_id) -> is_there (now.user_namespaces u)
+    ) (
+      | (f : file_table_id) -> is_there (now.file_tables f)
+    ) (| (f : open_file_id) -> is_there (now.open_files f)) o
+
+// Every reference that one object can hold to another one.
+let {pub} refers :=
+  | (now : linux_state) : (object -> object -> type 0) -> (
+    | task_in_namespace {
+      t : task_id
+    } {
+      o : task_object
+    } {
+      k : kind
+    } (
+      now.tasks t = some o
+    ) : refers now (the_task t) (the_namespace (k := k, n := o.namespaces k))
+    | task_in_user_namespace {
+      t : task_id
+    } {
+      o : task_object
+    } (
+      now.tasks t = some o
+    ) : refers now (the_task t) (the_user_namespace o.credential.within)
+    | task_has_file_table    {
+      t : task_id
+    } {
+      o : task_object
+    } (now.tasks t = some o) : refers now (the_task t) (the_file_table o.file_table)
+    | descriptor_names_file  {
+      f : file_table_id
+    } {
+      o : file_table
+    } {
+      d : descriptor
+    } {
+      e : descriptor_entry
+    } (
+      now.file_tables f = some o,
+      o d = some e
+    ) : refers now (the_file_table f) (the_open_file e.file)
+    | file_opens_namespace   {
+      f : open_file_id
+    } {
+      o : open_file
+    } {
+      m : (k : kind, n : namespace_id k)
+    } (
+      now.open_files f = some o,
+      o.target = namespace_file m
+    ) : refers now (the_open_file f) (the_namespace m)
+    | file_opens_user_namespace {
+      f : open_file_id
+    } {
+      o : open_file
+    } {
+      u : user_namespace_id
+    } (
+      now.open_files f = some o,
+      o.target = user_namespace_file u
+    ) : refers now (the_open_file f) (the_user_namespace u)
+    | namespace_has_owner {
+      k : kind
+    } {
+      n : namespace_id k
+    } {
+      o : namespace k
+    } (
+      now.namespaces k n = some o
+    ) : refers now (the_namespace (k := k, n := n)) (the_user_namespace o.owner)
+    | user_namespace_has_parent {
+      u p : user_namespace_id
+    } {
+      o : user_namespace
+    } (
+      now.user_namespaces u = some o,
+      o.parent = some p
+    ) : refers now (the_user_namespace u) (the_user_namespace p)
+  )
+
+// What a running task holds, directly or through other objects. Linux frees the rest.
+let {pub} alive :=
+  | (now : linux_state) : (object -> type 0) -> (
+    | running {t : task_id} (is_there (now.tasks t)) : alive now (the_task t)
+    | held    {a b : object} (alive now a, refers now a b) : alive now b
+  )
