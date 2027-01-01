@@ -1,0 +1,237 @@
+// The user namespaces stay one tree: no call moves one, and a new one goes below a parent.
+let env.core.(
+  num.(nat),
+  proof.(elim, refl),
+  universe.(type),
+)
+
+let env.std.(proof.path.(symm), proof.truth.(carry, first))
+
+let env.package.(
+  model.objects.(
+    file_table, file_table_id, kind, namespace, namespace_id, open_file, open_file_id,
+    task_id, task_object, user_id, user_namespace, user_namespace_id, userns_decided
+  ),
+  model.operations.(apply, apply_all, operation, operations),
+  model.state.(linux_state, unused),
+  model.table.(if_there, impossible, is_there, option, put, some),
+  model.well_formed.(fits_below, has_no_parent, is_below, is_first, well_formed),
+  proofs.operations.(after_all, after_any, every),
+  proofs.table.(at_put, weaken),
+)
+
+let {pub} one_tree_after :
+  ∀ (now later : linux_state) (ops : operations) ->
+    apply_all now ops = later -> every (new_space_fits now) ops -> well_formed now ->
+    (
+      depths :
+        ∀ (u : user_namespace_id) ->
+          if_there (fits_below later.user_namespaces) (later.user_namespaces u),
+      one_first :
+        ∀ (u v : user_namespace_id) ->
+          is_first (later.user_namespaces u) -> is_first (later.user_namespaces v) ->
+          u = v
+    ) :=
+  opaque
+    | now later ops same fits h ->
+      one_tree now.user_namespaces later.user_namespaces h.one_first (
+        carry (
+          | (later : linux_state) -> grown now.user_namespaces later.user_namespaces
+        ) same (
+          still_grown now ops now fits (
+            kept :=
+              | (u : user_namespace_id) (there : is_there (now.user_namespaces u)) ->
+                refl,
+            below := h.depths,
+            first :=
+              | (u : user_namespace_id) (f : is_first (now.user_namespaces u)) -> f
+          )
+        )
+      )
+
+// What later has beyond now is below something in now.
+let grown :
+  (user_namespace_id -> option user_namespace) ->
+    (user_namespace_id -> option user_namespace) -> type 0 :=
+  | now later -> (
+    kept  : ∀ (u : user_namespace_id) -> is_there (now u) -> later u = now u,
+    below : ∀ (u : user_namespace_id) -> if_there (fits_below now) (later u),
+    first : ∀ (u : user_namespace_id) -> is_first (later u) -> is_first (now u)
+  )
+
+let still_grown :
+  ∀ (start : linux_state) (ops : operations) (now : linux_state) ->
+    every (new_space_fits start) ops ->
+    grown start.user_namespaces now.user_namespaces ->
+    grown start.user_namespaces (apply_all now ops).user_namespaces := opaque
+      | start ops now ->
+        after_all (
+          | (ops : operations) (now later : linux_state) ->
+            every (new_space_fits start) ops ->
+              grown start.user_namespaces now.user_namespaces ->
+              grown start.user_namespaces later.user_namespaces
+        ) (
+          | (now : linux_state) (fits : 0 = 0)
+            (h : grown start.user_namespaces now.user_namespaces) -> h
+        ) (one_still_grown start) (
+          | (m : (operations, operations)) (now middle later : linux_state) (
+            before :
+              every (new_space_fits start) m.0 ->
+                grown start.user_namespaces now.user_namespaces ->
+                grown start.user_namespaces middle.user_namespaces
+          ) (
+            after :
+              every (new_space_fits start) m.1 ->
+                grown start.user_namespaces middle.user_namespaces ->
+                grown start.user_namespaces later.user_namespaces
+          ) (
+            fits : (every (new_space_fits start) m.0, every (new_space_fits start) m.1)
+          ) (h : grown start.user_namespaces now.user_namespaces) ->
+            after fits.1 (before fits.0 h)
+        ) ops now
+
+let one_still_grown :
+  ∀ (start : linux_state) (op : operation) (now : linux_state) ->
+    new_space_fits start op -> grown start.user_namespaces now.user_namespaces ->
+    grown start.user_namespaces (apply now op).user_namespaces := opaque
+      | start op now ->
+        after_any (
+          | (op : operation) (later : linux_state) ->
+            new_space_fits start op ->
+              grown start.user_namespaces now.user_namespaces ->
+              grown start.user_namespaces later.user_namespaces
+        ) now (
+          | (m : (t : task_id, o : task_object)) (fits : 0 = 0)
+            (h : grown start.user_namespaces now.user_namespaces) -> h
+        ) (
+          | (m : (t : task_id, o : task_object)) (fits : 0 = 0)
+            (h : grown start.user_namespaces now.user_namespaces) -> h
+        ) (
+          | (t : task_id) (fits : 0 = 0)
+            (h : grown start.user_namespaces now.user_namespaces) -> h
+        ) (
+          | (m : (k : kind, n : namespace_id k, o : namespace k)) (fits : 0 = 0)
+            (h : grown start.user_namespaces now.user_namespaces) -> h
+        ) (
+          | (m : (k : kind, n : namespace_id k, o : namespace k)) (fits : 0 = 0)
+            (h : grown start.user_namespaces now.user_namespaces) -> h
+        ) (
+          | (m : (u : user_namespace_id, o : user_namespace)) (
+            fits : (
+              unused : is_there (start.user_namespaces m.u) -> 1 ≤ 0,
+              fits   : fits_below start.user_namespaces m.o,
+              below  : has_no_parent m.o -> 1 ≤ 0
+            )
+          ) ->
+            one_more_below
+              start.user_namespaces now.user_namespaces m.u m.o fits.unused fits.fits
+              fits.below
+        ) (
+          | (m : (f : file_table_id, o : file_table)) (fits : 0 = 0)
+            (h : grown start.user_namespaces now.user_namespaces) -> h
+        ) (
+          | (m : (f : file_table_id, o : file_table)) (fits : 0 = 0)
+            (h : grown start.user_namespaces now.user_namespaces) -> h
+        ) (
+          | (m : (f : open_file_id, o : open_file)) (fits : 0 = 0)
+            (h : grown start.user_namespaces now.user_namespaces) -> h
+        ) op
+
+let one_more_below :
+  ∀ (start now : user_namespace_id -> option user_namespace) (u : user_namespace_id)
+      (o : user_namespace) ->
+    (is_there (start u) -> 1 ≤ 0) -> fits_below start o -> (has_no_parent o -> 1 ≤ 0) ->
+    grown start now -> grown start (put userns_decided now u (some o)) := opaque
+      | start now u o new fits has_parent h -> (
+        kept :=
+          | (x : user_namespace_id) (there : is_there (start x)) ->
+            at_put userns_decided (
+              | (e : option user_namespace) -> e = start x
+            ) now u (some o) x (
+              | (same : x = u) ->
+                impossible (some o = start x) (
+                  new (
+                    carry (| (x : user_namespace_id) -> is_there (start x)) same there
+                  )
+                )
+            ) (h.kept x there),
+        below :=
+          | (x : user_namespace_id) ->
+            at_put userns_decided (
+              if_there (fits_below start)
+            ) now u (some o) x (| (same : x = u) -> fits) (h.below x),
+        first :=
+          | (x : user_namespace_id) ->
+            at_put userns_decided (
+              | (e : option user_namespace) -> is_first e -> is_first (start x)
+            ) now u (some o) x (
+              | (same : x = u) (none_above : is_first (some o)) ->
+                impossible (is_first (start x)) (has_parent none_above)
+            ) (h.first x)
+      )
+
+let one_tree :
+  ∀ (now later : user_namespace_id -> option user_namespace) ->
+    (∀ (u v : user_namespace_id) -> is_first (now u) -> is_first (now v) -> u = v) ->
+    grown now later ->
+    (
+      depths    : ∀ (u : user_namespace_id) -> if_there (fits_below later) (later u),
+      one_first :
+        ∀ (u v : user_namespace_id) -> is_first (later u) -> is_first (later v) -> u = v
+    ) :=
+  opaque
+    | now later one h -> (
+      depths :=
+        | (u : user_namespace_id) ->
+          weaken (fits_below now) (fits_below later) (
+            | (o : user_namespace) ->
+              below_in_both now later h.kept o.creator o.depth o.parent
+          ) (later u) (h.below u),
+      one_first :=
+        | (u v : user_namespace_id) (f : is_first (later u)) (g : is_first (later v)) ->
+          one u v (h.first u f) (h.first v g)
+    )
+
+let below_in_both :
+  ∀ (now later : user_namespace_id -> option user_namespace) ->
+    (∀ (u : user_namespace_id) -> is_there (now u) -> later u = now u) ->
+    ∀ (creator : user_id) (depth : nat) (parent : option user_namespace_id) ->
+    fits_below now (parent := parent, creator := creator, depth := depth) ->
+    fits_below later (parent := parent, creator := creator, depth := depth) := opaque
+      | now later kept creator depth parent ->
+        elim (
+          | (parent : option user_namespace_id) ->
+            fits_below now (parent := parent, creator := creator, depth := depth) ->
+              fits_below later (parent := parent, creator := creator, depth := depth)
+        ) (| (h : depth = 0) -> h) (
+          | (p : user_namespace_id) (h : is_below depth (now p)) ->
+            carry (is_below depth) (symm (kept p (below_is_there depth (now p) h))) h
+        ) parent
+
+let below_is_there :
+  ∀ (depth : nat) (parent : option user_namespace) ->
+    is_below depth parent -> is_there parent := opaque
+      | depth parent ->
+        elim (
+          | (parent : option user_namespace) -> is_below depth parent -> is_there parent
+        ) (| (h : 1 ≤ 0) -> h) (
+          | (p : user_namespace) (h : depth = p.depth + 1) -> refl
+        ) parent
+
+// A new user namespace is one below a parent that was there before the call. It cannot be
+// below one that the same call makes, as a call makes at most one.
+let {pub} new_space_fits : linux_state -> operation -> type 0 :=
+  | now op ->
+    elim (| (op : operation) -> type 0) (
+      | (m : (t : task_id, o : task_object)) -> 0 = 0
+    ) (| (m : (t : task_id, o : task_object)) -> 0 = 0) (| (t : task_id) -> 0 = 0) (
+      | (m : (k : kind, n : namespace_id k, o : namespace k)) -> 0 = 0
+    ) (| (m : (k : kind, n : namespace_id k, o : namespace k)) -> 0 = 0) (
+      | (m : (u : user_namespace_id, o : user_namespace)) -> (
+        unused : is_there (now.user_namespaces m.u) -> 1 ≤ 0,
+        fits   : fits_below now.user_namespaces m.o,
+        below  : has_no_parent m.o -> 1 ≤ 0
+      )
+    ) (| (m : (f : file_table_id, o : file_table)) -> 0 = 0) (
+      | (m : (f : file_table_id, o : file_table)) -> 0 = 0
+    ) (| (m : (f : open_file_id, o : open_file)) -> 0 = 0) op

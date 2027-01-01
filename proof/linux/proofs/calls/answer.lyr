@@ -1,0 +1,31 @@
+// Every answer to a running task keeps to the bounds of bounds.lyr.
+let env.core.universe.(type)
+
+let env.package.(
+  model.environment.(environment),
+  model.objects.(active, task_id, task_object),
+  model.state.(linux_state,  object),
+  model.syscalls.(answer_to, syscall),
+  model.table.(some),
+  proofs.calls.bounds.(bounds, sealed),
+  proofs.calls.caller_cases.(
+    capset_case, close_case, exit_case, open_case, sethostname_case, write_case
+  ),
+  proofs.calls.each_call.(for_each_call),
+  proofs.calls.task_cases.(clone_case, setns_case, unshare_case),
+)
+
+let {pub} answer_is_bounded :
+  ∀ (set : object -> type 0) (world : environment) (now : linux_state) (t : task_id)
+      (call : syscall) ->
+    ∀ (o : task_object) ->
+    now.tasks t = some (active o) ->
+    sealed (bounds set now) (answer_to world now t o call) := opaque
+      | set world now t call o found ->
+        for_each_call (sealed (bounds set now)) world now t o (
+          clone_case set world now t o found
+        ) (unshare_case set world now t o found) (setns_case set world now t o found) (
+          sethostname_case set world now t o found
+        ) (write_case set world now t o found) (open_case set world now t o found) (
+          close_case set world now t o found
+        ) (capset_case set world now t o found) (exit_case set world now t o found) call

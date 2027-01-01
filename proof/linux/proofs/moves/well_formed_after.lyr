@@ -1,0 +1,33 @@
+// A move keeps a well formed state well formed.
+let env.package.(
+  model.history.(moves),
+  model.operations.(apply_all),
+  model.state.(linux_state, present),
+  model.syscalls.(result),
+  model.well_formed.(well_formed),
+  proofs.calls.bounds.(bounds, keeps_the_tree, sealed),
+  proofs.moves.any_move.(by_bounds),
+  proofs.moves.references_after.(leads_somewhere),
+  proofs.spaces.(one_tree_after),
+)
+
+let {pub} still_well_formed :
+  ∀ (now later : linux_state) ->
+    moves now later -> well_formed now -> well_formed later := opaque
+      | now later move h ->
+        by_bounds (well_formed later) (present later) now later (
+          | (r : result) (same : apply_all now r.work = later)
+            (kept : sealed (bounds (present later) now) r) -> (
+              references := leads_somewhere now later r same h kept,
+              depths     := (
+                one_tree_after now later r.work same (
+                  keeps_the_tree (present later) now r kept h
+                ) h
+              ).depths,
+              one_first := (
+                one_tree_after now later r.work same (
+                  keeps_the_tree (present later) now r kept h
+                ) h
+              ).one_first
+            )
+        ) move

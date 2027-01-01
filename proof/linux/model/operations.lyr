@@ -1,0 +1,65 @@
+// What a system call does, as a list of operations. The state afterwards is what they make
+// of the state before.
+let env.core.(proof.(elim), universe.(type))
+
+let env.package.(
+  model.objects.(
+    file_table, file_table_id, kind, namespace, namespace_id, open_file, open_file_id,
+    task_id, task_object, user_namespace, user_namespace_id
+  ),
+  model.state.(linux_state),
+  model.updates.(
+    add_user_namespace, end_task, put_file_table, put_namespace, put_open_file, put_task
+  ),
+)
+
+// Creating and writing make the same change to a table. They are apart because only the
+// first one needs an identity that was never used.
+let {pub} operation : type 0 := (
+  | start_task            (t : task_id, o : task_object)
+  | change_task           (t : task_id, o : task_object)
+  | finish_task           task_id
+  | create_namespace      (k : kind, n : namespace_id k, o : namespace k)
+  | write_namespace       (k : kind, n : namespace_id k, o : namespace k)
+  | create_user_namespace (u : user_namespace_id, o : user_namespace)
+  | create_file_table     (f : file_table_id, o : file_table)
+  | write_file_table      (f : file_table_id, o : file_table)
+  | create_open_file      (f : open_file_id,  o : open_file)
+)
+
+// Operations in order.
+let {pub} operations : type 0 := (
+  | nothing
+  | one  operation
+  | both (operations, operations)
+)
+
+let {pub} apply : linux_state -> operation -> linux_state :=
+  | now op ->
+    elim (| (op : operation) -> linux_state) (
+      | (m : (t : task_id, o : task_object)) -> put_task now m.t m.o
+    ) (
+      | (m : (t : task_id, o : task_object)) -> put_task now m.t m.o
+    ) (| (t : task_id) -> end_task now t) (
+      | (m : (k : kind, n : namespace_id k, o : namespace k)) ->
+        put_namespace now m.k m.n m.o
+    ) (
+      | (m : (k : kind, n : namespace_id k, o : namespace k)) ->
+        put_namespace now m.k m.n m.o
+    ) (
+      | (m : (u : user_namespace_id, o : user_namespace)) ->
+        add_user_namespace now m.u m.o
+    ) (| (m : (f : file_table_id, o : file_table)) -> put_file_table now m.f m.o) (
+      | (m : (f : file_table_id, o : file_table)) -> put_file_table now m.f m.o
+    ) (| (m : (f : open_file_id, o : open_file)) -> put_open_file now m.f m.o) op
+
+let {pub} apply_all : linux_state -> operations -> linux_state :=
+  | now ops ->
+    elim (
+      | (ops : operations) -> linux_state -> linux_state
+    ) (| (now : linux_state) -> now) (
+      | (op : operation) (now : linux_state) -> apply now op
+    ) (
+      | (m : (operations, operations)) (before after : linux_state -> linux_state)
+        (now : linux_state) -> after (before now)
+    ) ops now

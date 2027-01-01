@@ -1,88 +1,35 @@
-// The smallest changes of a state, and that each one keeps it well formed. System calls
-// will be made of these. Nothing here asks whether a task may make the change.
+// The smallest changes keep a state well formed, each under its own condition.
 let env.core.(
   num.(nat),
   proof.(elim, refl),
   universe.(type),
 )
 
-let env.std.proof.(path.(symm, trans), set.(decision), truth.(carry))
+let env.std.(proof.path.(symm, trans), proof.truth.(carry))
 
-let env.table.(at_put, if_there, impossible, is_there, none, option, put, some, weaken)
-let env.objects.(
-  active, finished, descriptor, descriptor_entry, file_decided, file_table,
-  file_table_id, files_decided, file_target, kind, kind_decided, namespace,
-  namespace_id, ns_decided, open_file, open_file_id, task_decided, task_id, task_life,
-  task_object, user_namespace, user_namespace_id, userns_decided,
+let env.package.(
+  model.objects.(
+    active, descriptor_entry, file_decided, file_table, file_table_id, file_target,
+    files_decided, finished, kind, namespace, namespace_id, open_file, open_file_id,
+    task_decided, task_id, task_life, task_object, user_namespace, user_namespace_id,
+    userns_decided
+  ),
+  model.state.(
+    linux_state, object, present, the_file_table, the_namespace, the_open_file,
+    the_task, the_user_namespace
+  ),
+  model.table.(if_there, impossible, is_there, option, put, some),
+  model.updates.(
+    add_user_namespace, end_task, put_file_table, put_namespace, put_open_file, put_task
+  ),
+  model.well_formed.(
+    file_table_within, fits_below, has_no_parent, is_below, is_first, life_within,
+    namespace_within, open_file_within, refers_within, target_within, task_within,
+    user_namespace_within, well_formed
+  ),
+  proofs.references.(by_object),
+  proofs.table.(at_put, at_put_of_kind, weaken),
 )
-let env.state.(
-  linux_state, object, present, the_file_table, the_namespace, the_open_file, the_task,
-  the_user_namespace,
-)
-let env.well_formed.(
-  file_table_within, fits_below, has_no_parent, is_below, is_first, namespace_within,
-  open_file_within, life_within, refers_within, target_within, task_within,
-  user_namespace_within, well_formed,
-)
-
-// A new task, or a task with other credentials, namespaces or another file table.
-let {pub} put_task : linux_state -> task_id -> task_object -> linux_state :=
-  | now t new -> (
-    tasks           := put task_decided now.tasks t (some (active new)),
-    namespaces      := now.namespaces,
-    user_namespaces := now.user_namespaces,
-    file_tables     := now.file_tables,
-    open_files      := now.open_files
-  )
-
-// The task has ended and was waited for. What it held stays in the tables, and its identity
-// stays used.
-let {pub} end_task : linux_state -> task_id -> linux_state :=
-  | now t -> (
-    tasks           := put task_decided now.tasks t (some finished),
-    namespaces      := now.namespaces,
-    user_namespaces := now.user_namespaces,
-    file_tables     := now.file_tables,
-    open_files      := now.open_files
-  )
-
-let {pub} put_namespace :
-  linux_state -> ∀ (k : kind) -> namespace_id k -> namespace k -> linux_state :=
-  | now k n new -> (
-    tasks           := now.tasks,
-    namespaces      := put_of_kind now.namespaces k n new,
-    user_namespaces := now.user_namespaces,
-    file_tables     := now.file_tables,
-    open_files      := now.open_files
-  )
-
-let {pub} add_user_namespace :
-  linux_state -> user_namespace_id -> user_namespace -> linux_state :=
-  | now u new -> (
-    tasks           := now.tasks,
-    namespaces      := now.namespaces,
-    user_namespaces := put userns_decided now.user_namespaces u (some new),
-    file_tables     := now.file_tables,
-    open_files      := now.open_files
-  )
-
-let {pub} put_file_table : linux_state -> file_table_id -> file_table -> linux_state :=
-  | now f new -> (
-    tasks           := now.tasks,
-    namespaces      := now.namespaces,
-    user_namespaces := now.user_namespaces,
-    file_tables     := put files_decided now.file_tables f (some new),
-    open_files      := now.open_files
-  )
-
-let {pub} put_open_file : linux_state -> open_file_id -> open_file -> linux_state :=
-  | now f new -> (
-    tasks           := now.tasks,
-    namespaces      := now.namespaces,
-    user_namespaces := now.user_namespaces,
-    file_tables     := now.file_tables,
-    open_files      := put file_decided now.open_files f (some new)
-  )
 
 let {pub} put_task_fits :
   ∀ (now : linux_state) (t : task_id) (new : task_object) ->
@@ -480,19 +427,8 @@ let more_open_files :
             ) now.open_files f (some new) x (| (same : x = f) -> refl) there
       )
 
-let {pub} by_object :
-  ∀ (claim : object -> type 0) ->
-    (∀ (t : task_id) -> claim (the_task t)) ->
-    (∀ (m : (k : kind, n : namespace_id k)) -> claim (the_namespace m)) ->
-    (∀ (u : user_namespace_id) -> claim (the_user_namespace u)) ->
-    (∀ (f : file_table_id) -> claim (the_file_table f)) ->
-    (∀ (f : open_file_id) -> claim (the_open_file f)) -> ∀ (o : object) -> claim o :=
-  opaque
-    | claim tasks namespaces users tables files o ->
-      elim (| (o : object) -> claim o) tasks namespaces users tables files o
-
 // Everything that can be referred to and is in the one set is in the other.
-let covers : (object -> type 0) -> (object -> type 0) -> type 0 :=
+let {pub} covers : (object -> type 0) -> (object -> type 0) -> type 0 :=
   | set larger -> (
     namespaces :
       ∀ (m : (k : kind, n : namespace_id k)) ->
@@ -506,7 +442,7 @@ let covers : (object -> type 0) -> (object -> type 0) -> type 0 :=
       ∀ (f : open_file_id) -> set (the_open_file f) -> larger (the_open_file f)
   )
 
-let still :
+let {pub} still :
   ∀ (now : linux_state) (later : object -> type 0) ->
     covers (present now) later ->
     ∀ (o : object) -> refers_within (present now) now o -> refers_within later now o :=
@@ -644,53 +580,3 @@ let still_below :
               )
           ) h
       ) o.parent
-
-// The tables of all kinds with one new entry.
-let put_of_kind :
-  (∀ (k : kind) -> namespace_id k -> option (namespace k)) ->
-    ∀ (j : kind) ->
-    namespace_id j -> namespace j ->
-    ∀ (k : kind) -> namespace_id k -> option (namespace k) :=
-  | tables j n new k ->
-    elim (| (d : decision (j = k)) -> namespace_id k -> option (namespace k)) (
-      | (same : j = k) -> as_kind same (put (ns_decided j) (tables j) n (some new))
-    ) (| (other : j = k -> 1 ≤ 0) -> tables k) (kind_decided j k)
-
-let as_kind :
-  ∀ {j k : kind} ->
-    j = k -> (namespace_id j -> option (namespace j)) -> namespace_id k ->
-    option (namespace k) :=
-  | {j k : kind} (same : j = k) (table : namespace_id j -> option (namespace j)) ->
-    elim (| (z : kind) (q : j = z) -> namespace_id z -> option (namespace z)) table same
-
-let at_put_of_kind :
-  ∀ (claim : ∀ (k : kind) -> option (namespace k) -> type 0)
-      (tables : ∀ (k : kind) -> namespace_id k -> option (namespace k)) (j : kind)
-      (n : namespace_id j) (new : namespace j) (k : kind) (x : namespace_id k) ->
-    claim j (some new) -> claim k (tables k x) ->
-    claim k (put_of_kind tables j n new k x) := opaque
-      | claim tables j n new k x if_new if_old ->
-        elim (
-          | (d : decision (j = k)) ->
-            claim k (
-              elim (
-                | (d : decision (j = k)) -> namespace_id k -> option (namespace k)
-              ) (
-                | (same : j = k) ->
-                  as_kind same (put (ns_decided j) (tables j) n (some new))
-              ) (| (other : j = k -> 1 ≤ 0) -> tables k) d x
-            )
-        ) (
-          | (same : j = k) ->
-            elim (
-              | (z : kind) (q : j = z) ->
-                ∀ (x : namespace_id z) ->
-                  claim z (tables z x) ->
-                  claim z (as_kind q (put (ns_decided j) (tables j) n (some new)) x)
-            ) (
-              | (x : namespace_id j) (old : claim j (tables j x)) ->
-                at_put (ns_decided j) (claim j) (tables j) n (some new) x (
-                  | (here : x = n) -> if_new
-                ) old
-            ) same x if_old
-        ) (| (other : j = k -> 1 ≤ 0) -> if_old) (kind_decided j k)

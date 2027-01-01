@@ -1,0 +1,24 @@
+// No identity is used twice.
+let env.package.(
+  model.environment.(environment),
+  model.history.(reachable),
+  model.objects.(task_id),
+  model.state.(linux_state, object, present, unused),
+  model.syscalls.(step, syscall),
+  proofs.calls.new_only.(a_call_makes_new),
+  proofs.operations.(creates_within, every),
+  proofs.used.(creates_in_more),
+  theorems.lasting.(still_used),
+)
+
+// An identity that was ever used is never given to a new object.
+let {pub} made_only_once :
+  ∀ (start now : linux_state) ->
+    reachable start now ->
+    ∀ (world : environment) (t : task_id) (call : syscall) ->
+    every (creates_within (unused start)) (step world now t call).work := opaque
+      | start now past world t call ->
+        creates_in_more (unused now) (unused start) (
+          | (o : object) (new : unused now o) (there : present start o) ->
+            new (still_used start now o past there)
+        ) (step world now t call).work (a_call_makes_new world now t call)

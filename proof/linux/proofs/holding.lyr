@@ -1,0 +1,273 @@
+// Operations can only lead from objects to others that were reachable, or to new ones.
+let env.core.(proof.(refl), universe.(type))
+
+let env.std.(proof.path.(symm), proof.truth.(carry))
+
+let env.package.(
+  model.objects.(
+    active, file_decided, file_table, file_table_id, files_decided, finished, kind,
+    namespace, namespace_id, open_file, open_file_id, task_decided, task_id, task_life,
+    task_object, user_namespace, user_namespace_id, userns_decided
+  ),
+  model.operations.(apply, apply_all, operation, operations),
+  model.state.(
+    is_active, linux_state, object, the_file_table, the_namespace, the_open_file,
+    the_task, the_user_namespace
+  ),
+  model.table.(if_there, impossible, option, some),
+  model.updates.(
+    add_user_namespace, end_task, put_file_table, put_namespace, put_open_file, put_task
+  ),
+  model.well_formed.(
+    file_table_within, life_within, namespace_within, open_file_within, refers_within,
+    task_within, user_namespace_within
+  ),
+  proofs.operations.(after_all, after_any, creates_within, every, refers_only_to),
+  proofs.references.(by_object),
+  proofs.table.(at_put, at_put_of_kind),
+  proofs.used.(with_life),
+)
+
+// The set holds whatever its members refer to, and every running task.
+let {pub} holds_together : (object -> type 0) -> linux_state -> type 0 :=
+  | set now -> (
+    closed : closed set now,
+    tasks  : ∀ (t : task_id) -> is_active (now.tasks t) -> set (the_task t)
+  )
+
+let {pub} closed : (object -> type 0) -> linux_state -> type 0 :=
+  | set now -> ∀ (o : object) -> set o -> refers_within set now o
+
+// If all that the operations create or refer to is in the set, then nothing outside of it
+// can be reached afterwards either.
+let {pub} nothing_gets_out :
+  ∀ (set : object -> type 0) (ops : operations) (now : linux_state) ->
+    every (creates_within set) ops -> every (refers_only_to set) ops ->
+    holds_together set now -> holds_together set (apply_all now ops) := opaque
+      | set ops now ->
+        after_all (
+          | (ops : operations) (now later : linux_state) ->
+            every (creates_within set) ops -> every (refers_only_to set) ops ->
+              holds_together set now -> holds_together set later
+        ) (
+          | (now : linux_state) (made refs : 0 = 0) (h : holds_together set now) -> h
+        ) (one_gets_nothing_out set) (
+          | (m : (operations, operations)) (now middle later : linux_state) (
+            first :
+              every (creates_within set) m.0 -> every (refers_only_to set) m.0 ->
+                holds_together set now -> holds_together set middle
+          ) (
+            second :
+              every (creates_within set) m.1 -> every (refers_only_to set) m.1 ->
+                holds_together set middle -> holds_together set later
+          ) (made : (every (creates_within set) m.0, every (creates_within set) m.1))
+            (refs : (every (refers_only_to set) m.0, every (refers_only_to set) m.1))
+            (h : holds_together set now) -> second made.1 refs.1 (first made.0 refs.0 h)
+        ) ops now
+
+let one_gets_nothing_out :
+  ∀ (set : object -> type 0) (op : operation) (now : linux_state) ->
+    creates_within set op -> refers_only_to set op -> holds_together set now ->
+    holds_together set (apply now op) := opaque
+      | set op now ->
+        after_any (
+          | (op : operation) (later : linux_state) ->
+            creates_within set op -> refers_only_to set op -> holds_together set now ->
+              holds_together set later
+        ) now (
+          | (m : (t : task_id, o : task_object)) (made : set (the_task m.t)) ->
+            keep_task set now m.t m.o made
+        ) (
+          | (m : (t : task_id, o : task_object)) (made : 0 = 0)
+            (refs : (set (the_task m.t), task_within set m.o)) ->
+              keep_task set now m.t m.o refs.0 refs.1
+        ) (| (t : task_id) (made refs : 0 = 0) -> keep_rest set now t) (
+          | (m : (k : kind, n : namespace_id k, o : namespace k))
+            (made : set (the_namespace (k := m.k, n := m.n))) ->
+              keep_namespace set now m.k m.n m.o
+        ) (
+          | (m : (k : kind, n : namespace_id k, o : namespace k)) (made : 0 = 0) ->
+            keep_namespace set now m.k m.n m.o
+        ) (
+          | (m : (u : user_namespace_id, o : user_namespace))
+            (made : set (the_user_namespace m.u)) -> keep_user_namespace set now m.u m.o
+        ) (
+          | (m : (f : file_table_id, o : file_table))
+            (made : set (the_file_table m.f)) -> keep_file_table set now m.f m.o
+        ) (
+          | (m : (f : file_table_id, o : file_table)) (made : 0 = 0) ->
+            keep_file_table set now m.f m.o
+        ) (
+          | (m : (f : open_file_id, o : open_file)) (made : set (the_open_file m.f)) ->
+            keep_open_file set now m.f m.o
+        ) op
+
+let keep_task :
+  ∀ (set : object -> type 0) (now : linux_state) (t : task_id) (o : task_object) ->
+    set (the_task t) -> task_within set o -> holds_together set now ->
+    holds_together set (put_task now t o) := opaque
+      | set now t o inside fits h -> (
+        closed := closed_task set now t (active o) fits h.closed,
+        tasks  := tasks_task set now t (active o) (| (runs : 0 = 0) -> inside) h.tasks
+      )
+
+let keep_rest :
+  ∀ (set : object -> type 0) (now : linux_state) (t : task_id) ->
+    holds_together set now -> holds_together set (end_task now t) := opaque
+      | set now t h -> (
+        closed := closed_task set now t finished refl h.closed,
+        tasks  := tasks_task set now t finished (impossible (set (the_task t))) h.tasks
+      )
+
+let keep_namespace :
+  ∀ (set : object -> type 0) (now : linux_state) (k : kind) (n : namespace_id k)
+      (o : namespace k) ->
+    namespace_within set k o -> holds_together set now ->
+    holds_together set (put_namespace now k n o) := opaque
+      | set now k n o fits h -> (
+        closed := closed_ns set now k n o fits h.closed,
+        tasks  := h.tasks
+      )
+
+let keep_user_namespace :
+  ∀ (set : object -> type 0) (now : linux_state) (u : user_namespace_id)
+      (o : user_namespace) ->
+    user_namespace_within set o -> holds_together set now ->
+    holds_together set (add_user_namespace now u o) := opaque
+      | set now u o fits h -> (
+        closed := closed_user set now u o fits h.closed,
+        tasks  := h.tasks
+      )
+
+let keep_file_table :
+  ∀ (set : object -> type 0) (now : linux_state) (f : file_table_id) (o : file_table) ->
+    file_table_within set o -> holds_together set now ->
+    holds_together set (put_file_table now f o) := opaque
+      | set now f o fits h -> (
+        closed := closed_table set now f o fits h.closed,
+        tasks  := h.tasks
+      )
+
+let keep_open_file :
+  ∀ (set : object -> type 0) (now : linux_state) (f : open_file_id) (o : open_file) ->
+    open_file_within set o -> holds_together set now ->
+    holds_together set (put_open_file now f o) := opaque
+      | set now f o fits h -> (
+        closed := closed_file set now f o fits h.closed,
+        tasks  := h.tasks
+      )
+
+let tasks_task :
+  ∀ (set : object -> type 0) (now : linux_state) (t : task_id) (life : task_life) ->
+    (is_active (some life) -> set (the_task t)) ->
+    (∀ (x : task_id) -> is_active (now.tasks x) -> set (the_task x)) ->
+    ∀ (x : task_id) -> is_active ((with_life now t life).tasks x) -> set (the_task x) :=
+  opaque
+    | set now t life new old x ->
+      at_put task_decided (
+        | (entry : option task_life) -> is_active entry -> set (the_task x)
+      ) now.tasks t (some life) x (
+        | (same : x = t) (runs : is_active (some life)) ->
+          carry (| (x : task_id) -> set (the_task x)) (symm same) (new runs)
+      ) (old x)
+
+let closed_task :
+  ∀ (set : object -> type 0) (now : linux_state) (t : task_id) (life : task_life) ->
+    life_within set life -> closed set now -> closed set (with_life now t life) :=
+  opaque
+    | set now t life fits old ->
+      by_object (
+        | (o : object) -> set o -> refers_within set (with_life now t life) o
+      ) (
+        | (x : task_id) (inside : set (the_task x)) ->
+          at_put task_decided (
+            if_there (life_within set)
+          ) now.tasks t (some life) x (
+            | (same : x = t) -> fits
+          ) (old (the_task x) inside)
+      ) (
+        | (m : (k : kind, n : namespace_id k)) -> old (the_namespace m)
+      ) (
+        | (x : user_namespace_id) -> old (the_user_namespace x)
+      ) (
+        | (x : file_table_id) -> old (the_file_table x)
+      ) (| (x : open_file_id) -> old (the_open_file x))
+
+let closed_ns :
+  ∀ (set : object -> type 0) (now : linux_state) (k : kind) (n : namespace_id k)
+      (new : namespace k) ->
+    namespace_within set k new -> closed set now ->
+    closed set (put_namespace now k n new) := opaque
+      | set now k n new fits old ->
+        by_object (
+          | (o : object) -> set o -> refers_within set (put_namespace now k n new) o
+        ) (| (x : task_id) -> old (the_task x)) (
+          | (m : (k : kind, n : namespace_id k)) (inside : set (the_namespace m)) ->
+            at_put_of_kind (
+              | (j : kind) -> if_there (namespace_within set j)
+            ) now.namespaces k n new m.k m.n fits (old (the_namespace m) inside)
+        ) (
+          | (x : user_namespace_id) -> old (the_user_namespace x)
+        ) (
+          | (x : file_table_id) -> old (the_file_table x)
+        ) (| (x : open_file_id) -> old (the_open_file x))
+
+let closed_user :
+  ∀ (set : object -> type 0) (now : linux_state) (u : user_namespace_id)
+      (new : user_namespace) ->
+    user_namespace_within set new -> closed set now ->
+    closed set (add_user_namespace now u new) := opaque
+      | set now u new fits old ->
+        by_object (
+          | (o : object) -> set o -> refers_within set (add_user_namespace now u new) o
+        ) (| (x : task_id) -> old (the_task x)) (
+          | (m : (k : kind, n : namespace_id k)) -> old (the_namespace m)
+        ) (
+          | (x : user_namespace_id) (inside : set (the_user_namespace x)) ->
+            at_put userns_decided (
+              if_there (user_namespace_within set)
+            ) now.user_namespaces u (some new) x (| (same : x = u) -> fits) (
+              old (the_user_namespace x) inside
+            )
+        ) (
+          | (x : file_table_id) -> old (the_file_table x)
+        ) (| (x : open_file_id) -> old (the_open_file x))
+
+let closed_table :
+  ∀ (set : object -> type 0) (now : linux_state) (f : file_table_id)
+      (new : file_table) ->
+    file_table_within set new -> closed set now ->
+    closed set (put_file_table now f new) := opaque
+      | set now f new fits old ->
+        by_object (
+          | (o : object) -> set o -> refers_within set (put_file_table now f new) o
+        ) (| (x : task_id) -> old (the_task x)) (
+          | (m : (k : kind, n : namespace_id k)) -> old (the_namespace m)
+        ) (| (x : user_namespace_id) -> old (the_user_namespace x)) (
+          | (x : file_table_id) (inside : set (the_file_table x)) ->
+            at_put files_decided (
+              if_there (file_table_within set)
+            ) now.file_tables f (some new) x (| (same : x = f) -> fits) (
+              old (the_file_table x) inside
+            )
+        ) (| (x : open_file_id) -> old (the_open_file x))
+
+let closed_file :
+  ∀ (set : object -> type 0) (now : linux_state) (f : open_file_id) (new : open_file) ->
+    open_file_within set new -> closed set now ->
+    closed set (put_open_file now f new) := opaque
+      | set now f new fits old ->
+        by_object (
+          | (o : object) -> set o -> refers_within set (put_open_file now f new) o
+        ) (| (x : task_id) -> old (the_task x)) (
+          | (m : (k : kind, n : namespace_id k)) -> old (the_namespace m)
+        ) (
+          | (x : user_namespace_id) -> old (the_user_namespace x)
+        ) (| (x : file_table_id) -> old (the_file_table x)) (
+          | (x : open_file_id) (inside : set (the_open_file x)) ->
+            at_put file_decided (
+              if_there (open_file_within set)
+            ) now.open_files f (some new) x (| (same : x = f) -> fits) (
+              old (the_open_file x) inside
+            )
+        )

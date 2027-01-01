@@ -1,0 +1,138 @@
+// How to show a claim about a list of operations.
+let env.core.(proof.(elim), universe.(type))
+
+let env.package.(
+  model.objects.(
+    file_table, file_table_id, kind, namespace, namespace_id, open_file, open_file_id,
+    task_id, task_object, user_namespace, user_namespace_id
+  ),
+  model.operations.(
+    apply, apply_all, both, change_task, create_file_table, create_namespace,
+    create_open_file, create_user_namespace, finish_task, nothing, one, operation,
+    operations, start_task, write_file_table, write_namespace
+  ),
+  model.state.(
+    linux_state, object, the_file_table, the_namespace, the_open_file, the_task,
+    the_user_namespace
+  ),
+  model.updates.(
+    add_user_namespace, end_task, put_file_table, put_namespace, put_open_file, put_task
+  ),
+  model.well_formed.(
+    file_table_within, namespace_within, open_file_within, task_within,
+    user_namespace_within
+  ),
+)
+
+let {pub} every : (operation -> type 0) -> operations -> type 0 :=
+  | claim ops ->
+    elim (| (ops : operations) -> type 0) (0 = 0) claim (
+      | (m : (operations, operations)) (before after : type 0) -> (before, after)
+    ) ops
+
+// The identity that the operation begins to use, if any, is in the set.
+let {pub} creates_within : (object -> type 0) -> operation -> type 0 :=
+  | set op ->
+    elim (| (op : operation) -> type 0) (
+      | (m : (t : task_id, o : task_object)) -> set (the_task m.t)
+    ) (| (m : (t : task_id, o : task_object)) -> 0 = 0) (| (t : task_id) -> 0 = 0) (
+      | (m : (k : kind, n : namespace_id k, o : namespace k)) ->
+        set (the_namespace (k := m.k, n := m.n))
+    ) (| (m : (k : kind, n : namespace_id k, o : namespace k)) -> 0 = 0) (
+      | (m : (u : user_namespace_id, o : user_namespace)) ->
+        set (the_user_namespace m.u)
+    ) (
+      | (m : (f : file_table_id, o : file_table)) -> set (the_file_table m.f)
+    ) (| (m : (f : file_table_id, o : file_table)) -> 0 = 0) (
+      | (m : (f : open_file_id, o : open_file)) -> set (the_open_file m.f)
+    ) op
+
+// Every reference that the operation puts into an object leads into the set.
+let {pub} refers_only_to : (object -> type 0) -> operation -> type 0 :=
+  | set op ->
+    elim (| (op : operation) -> type 0) (
+      | (m : (t : task_id, o : task_object)) -> task_within set m.o
+    ) (
+      | (m : (t : task_id, o : task_object)) -> (
+        set (the_task m.t),
+        task_within set m.o
+      )
+    ) (| (t : task_id) -> 0 = 0) (
+      | (m : (k : kind, n : namespace_id k, o : namespace k)) ->
+        namespace_within set m.k m.o
+    ) (
+      | (m : (k : kind, n : namespace_id k, o : namespace k)) ->
+        namespace_within set m.k m.o
+    ) (
+      | (m : (u : user_namespace_id, o : user_namespace)) ->
+        user_namespace_within set m.o
+    ) (| (m : (f : file_table_id, o : file_table)) -> file_table_within set m.o) (
+      | (m : (f : file_table_id, o : file_table)) -> file_table_within set m.o
+    ) (| (m : (f : open_file_id, o : open_file)) -> open_file_within set m.o) op
+
+// To show a claim about the state after any operation, show it for each kind.
+let {pub} after_any :
+  ∀ (claim : operation -> linux_state -> type 0) (now : linux_state) ->
+    (
+      ∀ (m : (t : task_id, o : task_object)) ->
+        claim (start_task m) (put_task now m.t m.o)
+    ) ->
+    (
+      ∀ (m : (t : task_id, o : task_object)) ->
+        claim (change_task m) (put_task now m.t m.o)
+    ) ->
+    (∀ (t : task_id) -> claim (finish_task t) (end_task now t)) ->
+    (
+      ∀ (m : (k : kind, n : namespace_id k, o : namespace k)) ->
+        claim (create_namespace m) (put_namespace now m.k m.n m.o)
+    ) ->
+    (
+      ∀ (m : (k : kind, n : namespace_id k, o : namespace k)) ->
+        claim (write_namespace m) (put_namespace now m.k m.n m.o)
+    ) ->
+    (
+      ∀ (m : (u : user_namespace_id, o : user_namespace)) ->
+        claim (create_user_namespace m) (add_user_namespace now m.u m.o)
+    ) ->
+    (
+      ∀ (m : (f : file_table_id, o : file_table)) ->
+        claim (create_file_table m) (put_file_table now m.f m.o)
+    ) ->
+    (
+      ∀ (m : (f : file_table_id, o : file_table)) ->
+        claim (write_file_table m) (put_file_table now m.f m.o)
+    ) ->
+    (
+      ∀ (m : (f : open_file_id, o : open_file)) ->
+        claim (create_open_file m) (put_open_file now m.f m.o)
+    ) ->
+    ∀ (op : operation) -> claim op (apply now op) := opaque
+      | claim now start change finish create write space copy table open op ->
+        elim (
+          | (op : operation) -> claim op (apply now op)
+        ) start change finish create write space copy table open op
+
+// The same for a list: nothing changes nothing, and claims about two halves make one.
+let {pub} after_all :
+  ∀ (claim : operations -> linux_state -> linux_state -> type 0) ->
+    (∀ (now : linux_state) -> claim nothing now now) ->
+    (∀ (op : operation) (now : linux_state) -> claim (one op) now (apply now op)) ->
+    (
+      ∀ (m : (operations, operations)) (now middle later : linux_state) ->
+        claim m.0 now middle -> claim m.1 middle later -> claim (both m) now later
+    ) ->
+    ∀ (ops : operations) (now : linux_state) -> claim ops now (apply_all now ops) :=
+  opaque
+    | claim none_done one_done two_done ops ->
+      elim (
+        | (ops : operations) ->
+          ∀ (now : linux_state) -> claim ops now (apply_all now ops)
+      ) none_done one_done (
+        | (m : (operations, operations))
+          (first : ∀ (now : linux_state) -> claim m.0 now (apply_all now m.0))
+          (second : ∀ (now : linux_state) -> claim m.1 now (apply_all now m.1))
+          (now : linux_state) ->
+            two_done m now (apply_all now m.0) (
+              apply_all (apply_all now m.0) m.1
+            ) (first now) (second (apply_all now m.0))
+      ) ops

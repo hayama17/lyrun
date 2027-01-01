@@ -1,0 +1,60 @@
+// What the soundness of a call says about the state after it.
+let env.core.(proof.(elim, refl), universe.(type))
+
+let env.package.(
+  model.operations.(apply_all),
+  model.state.(linux_state, object,  unused),
+  model.syscalls.(errno,    refused, result),
+  model.well_formed.(well_formed),
+  proofs.holding.(holds_together),
+  proofs.operations.(creates_within, every),
+  proofs.spaces.(new_space_fits),
+)
+
+let {pub} bounds : (object -> type 0) -> linux_state -> result -> type 0 :=
+  | set now r -> (
+    unused : every (creates_within (unused now)) r.work,
+    spaces : well_formed now -> every (new_space_fits now) r.work,
+    stays  :
+      every (creates_within set) r.work -> holds_together set now ->
+        holds_together set (apply_all now r.work)
+  )
+
+// The checker compares two sealed claims without unfolding them, and step is too large to
+// unfold.
+let {pub} sealed :=
+  | (claim : result -> type 0) (r : result) : type 0 -> (
+    | seal (claim r)
+  )
+
+let unseal : ∀ (claim : result -> type 0) (r : result) -> sealed claim r -> claim r :=
+  opaque
+    | claim r h -> elim (| (h : sealed claim r) -> claim r) (| (h : claim r) -> h) h
+
+let {pub} stays :
+  ∀ (set : object -> type 0) (now : linux_state) (r : result) ->
+    sealed (bounds set now) r -> every (creates_within set) r.work ->
+    holds_together set now -> holds_together set (apply_all now r.work) := opaque
+      | set now r h -> (unseal (bounds set now) r h).stays
+
+let {pub} makes_new :
+  ∀ (set : object -> type 0) (now : linux_state) (r : result) ->
+    sealed (bounds set now) r -> every (creates_within (unused now)) r.work := opaque
+      | set now r h -> (unseal (bounds set now) r h).unused
+
+let {pub} keeps_the_tree :
+  ∀ (set : object -> type 0) (now : linux_state) (r : result) ->
+    sealed (bounds set now) r -> well_formed now -> every (new_space_fits now) r.work :=
+  opaque
+    | set now r h -> (unseal (bounds set now) r h).spaces
+
+let {pub} nothing_is_bounded :
+  ∀ (set : object -> type 0) (now : linux_state) (why : errno) ->
+    sealed (bounds set now) (refused why) := opaque
+      | set now why -> seal (
+        unused := refl,
+        spaces :=
+          | (h : well_formed now) -> refl,
+        stays :=
+          | (made : 0 = 0) (h : holds_together set now) -> h
+      )

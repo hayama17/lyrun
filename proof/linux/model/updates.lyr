@@ -1,0 +1,92 @@
+// The smallest changes of a state. None of them asks whether a task may make it.
+let env.core.proof.(elim)
+
+let env.std.proof.set.(decision)
+
+let env.package.(
+  model.objects.(
+    active, file_decided, file_table, file_table_id, files_decided, finished, kind,
+    kind_decided, namespace, namespace_id, ns_decided, open_file, open_file_id,
+    task_decided, task_id, task_object, user_namespace, user_namespace_id,
+    userns_decided
+  ),
+  model.state.(linux_state),
+  model.table.(option, put, some),
+)
+
+// A new task, or a task with other credentials, namespaces or another file table.
+let {pub} put_task : linux_state -> task_id -> task_object -> linux_state :=
+  | now t new -> (
+    tasks           := put task_decided now.tasks t (some (active new)),
+    namespaces      := now.namespaces,
+    user_namespaces := now.user_namespaces,
+    file_tables     := now.file_tables,
+    open_files      := now.open_files
+  )
+
+// The task has ended and was waited for. What it held stays in the tables, and its identity
+// stays used.
+let {pub} end_task : linux_state -> task_id -> linux_state :=
+  | now t -> (
+    tasks           := put task_decided now.tasks t (some finished),
+    namespaces      := now.namespaces,
+    user_namespaces := now.user_namespaces,
+    file_tables     := now.file_tables,
+    open_files      := now.open_files
+  )
+
+let {pub} put_namespace :
+  linux_state -> ∀ (k : kind) -> namespace_id k -> namespace k -> linux_state :=
+  | now k n new -> (
+    tasks           := now.tasks,
+    namespaces      := put_of_kind now.namespaces k n new,
+    user_namespaces := now.user_namespaces,
+    file_tables     := now.file_tables,
+    open_files      := now.open_files
+  )
+
+let {pub} add_user_namespace :
+  linux_state -> user_namespace_id -> user_namespace -> linux_state :=
+  | now u new -> (
+    tasks           := now.tasks,
+    namespaces      := now.namespaces,
+    user_namespaces := put userns_decided now.user_namespaces u (some new),
+    file_tables     := now.file_tables,
+    open_files      := now.open_files
+  )
+
+let {pub} put_file_table : linux_state -> file_table_id -> file_table -> linux_state :=
+  | now f new -> (
+    tasks           := now.tasks,
+    namespaces      := now.namespaces,
+    user_namespaces := now.user_namespaces,
+    file_tables     := put files_decided now.file_tables f (some new),
+    open_files      := now.open_files
+  )
+
+let {pub} put_open_file : linux_state -> open_file_id -> open_file -> linux_state :=
+  | now f new -> (
+    tasks           := now.tasks,
+    namespaces      := now.namespaces,
+    user_namespaces := now.user_namespaces,
+    file_tables     := now.file_tables,
+    open_files      := put file_decided now.open_files f (some new)
+  )
+
+// The tables of all kinds with one new entry.
+let {pub} put_of_kind :
+  (∀ (k : kind) -> namespace_id k -> option (namespace k)) ->
+    ∀ (j : kind) ->
+    namespace_id j -> namespace j ->
+    ∀ (k : kind) -> namespace_id k -> option (namespace k) :=
+  | tables j n new k ->
+    elim (| (d : decision (j = k)) -> namespace_id k -> option (namespace k)) (
+      | (same : j = k) -> as_kind same (put (ns_decided j) (tables j) n (some new))
+    ) (| (other : j = k -> 1 ≤ 0) -> tables k) (kind_decided j k)
+
+let {pub} as_kind :
+  ∀ {j k : kind} ->
+    j = k -> (namespace_id j -> option (namespace j)) -> namespace_id k ->
+    option (namespace k) :=
+  | {j k : kind} (same : j = k) (table : namespace_id j -> option (namespace j)) ->
+    elim (| (z : kind) (q : j = z) -> namespace_id z -> option (namespace z)) table same

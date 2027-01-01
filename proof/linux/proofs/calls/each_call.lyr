@@ -1,0 +1,75 @@
+// How to show a claim about every call.
+let env.core.(
+  bool.(bool),
+  proof.(elim),
+  universe.(type),
+)
+
+let env.package.(
+  model.access.(may_set_hostname, may_write_hostname_file),
+  model.environment.(environment),
+  model.objects.(active, capability, descriptor, hostname, task_id, task_object),
+  model.operations.(change_task, finish_task, one, start_task),
+  model.state.(linux_state),
+  model.syscalls.(
+    answer_to, done, eacces, enter, eperm, esrch, flags, if_running, let_go, limit,
+    look, refused, relocate, rename, result, running_object, syscall, which_namespace
+  ),
+  model.table.(some),
+  proofs.calls.rules.(by_find, runs_as),
+)
+
+// To show a claim about the result of any call, show it for each call.
+let {pub} for_each_call :
+  ∀ (claim : result -> type 0) (world : environment) (now : linux_state) (t : task_id)
+      (o : task_object) ->
+    (
+      ∀ (f : flags) ->
+        claim (
+          relocate world now t o f (
+            | (new : task_object) -> start_task (t := world.offered.task, o := new)
+          )
+        )
+    ) ->
+    (
+      ∀ (f : flags) ->
+        claim (
+          relocate world now t o f (
+            | (new : task_object) -> change_task (t := t, o := new)
+          )
+        )
+    ) ->
+    (∀ (d : descriptor) -> claim (enter world now t o d)) ->
+    (∀ (new : hostname) -> claim (rename now o new eperm (may_set_hostname now o))) ->
+    (
+      ∀ (new : hostname) ->
+        claim (rename now o new eacces (may_write_hostname_file world t o.credential))
+    ) ->
+    (
+      ∀ (m : (target : task_id, which : which_namespace)) ->
+        claim (look world now t o m.target m.which)
+    ) ->
+    (∀ (d : descriptor) -> claim (let_go now o d)) ->
+    (
+      ∀ (m : (permitted : capability -> bool, effective : capability -> bool)) ->
+        claim (limit t o m.permitted m.effective)
+    ) ->
+    claim (done (one (finish_task t))) ->
+    ∀ (call : syscall) -> claim (answer_to world now t o call) := opaque
+      | claim world now t o clones unshares enters names writes opens closes limits
+        exits call ->
+          elim (
+            | (call : syscall) -> claim (answer_to world now t o call)
+          ) clones unshares enters names writes opens closes limits exits call
+
+let {pub} by_running :
+  ∀ (claim : result -> type 0) (now : linux_state) (t : task_id)
+      (go : task_object -> result) ->
+    claim (refused esrch) ->
+    (∀ (o : task_object) -> now.tasks t = some (active o) -> claim (go o)) ->
+    claim (if_running now t go) := opaque
+      | claim now t go if_not if_runs ->
+        by_find claim (running_object now t) esrch go if_not (
+          | (o : task_object) (there : running_object now t = some o) ->
+            if_runs o (runs_as now t o there)
+        )

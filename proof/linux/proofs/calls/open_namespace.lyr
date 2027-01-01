@@ -1,0 +1,170 @@
+// Opening /proc/PID/ns is sound if the set holds the task that is looked at. No other call
+// gives the caller something that it had no way to before.
+let env.core.(
+  bool.(false, true),
+  proof.(elim, refl),
+  universe.(type),
+)
+
+let env.std.(proof.path.(symm), proof.truth.(carry))
+
+let env.package.(
+  model.access.(may_open_namespaces),
+  model.environment.(environment),
+  model.objects.(
+    active, descriptor, descriptor_entry, fd_decided, file_table, task_id, task_object
+  ),
+  model.state.(is_active, linux_state, object, the_open_file, the_task, unused),
+  model.syscalls.(
+    ask, done, eacces, ebadf, emfile, enoent, enomem, find, is_free, look, namespace_of,
+    offers_unused, opening, running_object, which_namespace
+  ),
+  model.table.(if_there, some),
+  model.well_formed.(target_within, task_within, well_formed),
+  proofs.calls.offer.(offer_is_unused),
+  proofs.calls.rules.(
+    by_ask, by_find, from_file_table, from_task, refusal_is_sound, runs_as, sound
+  ),
+  proofs.holding.(closed),
+  proofs.table.(at_put),
+)
+
+let {pub} look_is_sound :
+  ∀ (set : object -> type 0) (world : environment) (now : linux_state) (t : task_id)
+      (o : task_object) (target : task_id) (which : which_namespace) ->
+    now.tasks t = some (active o) ->
+    sound set now t (
+      is_active (now.tasks target) -> set (the_task target)
+    ) (look world now t o target which) :=
+  opaque
+    | set world now t o target which found ->
+      by_find (
+        sound set now t (is_active (now.tasks target) -> set (the_task target))
+      ) (running_object now target) enoent (
+        | (whom : task_object) ->
+          find (now.file_tables o.file_table) ebadf (
+            | (table : file_table) ->
+              ask (may_open_namespaces world now t target) eacces (
+                ask (offers_unused world now) enomem (
+                  ask (
+                    is_free (table world.offered.descriptor)
+                  ) emfile (done (opening world o whom which table))
+                )
+              )
+          )
+      ) (
+        refusal_is_sound set now t (
+          is_active (now.tasks target) -> set (the_task target)
+        ) enoent
+      ) (
+        | (whom : task_object) (there : running_object now target = some whom) ->
+          by_find (
+            sound set now t (is_active (now.tasks target) -> set (the_task target))
+          ) (now.file_tables o.file_table) ebadf (
+            | (table : file_table) ->
+              ask (may_open_namespaces world now t target) eacces (
+                ask (offers_unused world now) enomem (
+                  ask (
+                    is_free (table world.offered.descriptor)
+                  ) emfile (done (opening world o whom which table))
+                )
+              )
+          ) (
+            refusal_is_sound set now t (
+              is_active (now.tasks target) -> set (the_task target)
+            ) ebadf
+          ) (
+            | (table : file_table) (held : now.file_tables o.file_table = some table) ->
+              by_ask (
+                sound set now t (is_active (now.tasks target) -> set (the_task target))
+              ) (may_open_namespaces world now t target) eacces (
+                ask (offers_unused world now) enomem (
+                  ask (
+                    is_free (table world.offered.descriptor)
+                  ) emfile (done (opening world o whom which table))
+                )
+              ) (
+                refusal_is_sound set now t (
+                  is_active (now.tasks target) -> set (the_task target)
+                ) eacces
+              ) (
+                | (ok : may_open_namespaces world now t target = true) ->
+                  by_ask (
+                    sound set now t (
+                      is_active (now.tasks target) -> set (the_task target)
+                    )
+                  ) (offers_unused world now) enomem (
+                    ask (
+                      is_free (table world.offered.descriptor)
+                    ) emfile (done (opening world o whom which table))
+                  ) (
+                    refusal_is_sound set now t (
+                      is_active (now.tasks target) -> set (the_task target)
+                    ) enomem
+                  ) (
+                    | (new : offers_unused world now = true) ->
+                      by_ask (
+                        sound set now t (
+                          is_active (now.tasks target) -> set (the_task target)
+                        )
+                      ) (
+                        is_free (table world.offered.descriptor)
+                      ) emfile (done (opening world o whom which table)) (
+                        refusal_is_sound set now t (
+                          is_active (now.tasks target) -> set (the_task target)
+                        ) emfile
+                      ) (
+                        | (room : is_free (table world.offered.descriptor) = true) ->
+                          opening_is_sound set world now t o target whom which table found (
+                            runs_as now target whom there
+                          ) held (offer_is_unused world now new).open_file
+                      )
+                  )
+              )
+          )
+      )
+
+let opening_is_sound :
+  ∀ (set : object -> type 0) (world : environment) (now : linux_state) (t : task_id)
+      (o : task_object) (target : task_id) (whom : task_object)
+      (which : which_namespace) (table : file_table) ->
+    now.tasks t = some (active o) -> now.tasks target = some (active whom) ->
+    now.file_tables o.file_table = some table ->
+    unused now (the_open_file world.offered.open_file) ->
+    sound set now t (
+      is_active (now.tasks target) -> set (the_task target)
+    ) (done (opening world o whom which table)) :=
+  opaque
+    | set world now t o target whom which table found there held new -> (
+      unused := (new, refl),
+      refers :=
+        | (shut : closed set now) (caller : set (the_task t))
+          (seen : is_active (now.tasks target) -> set (the_task target))
+          (made : (set (the_open_file world.offered.open_file), 0 = 0)) -> (
+            named_is_in set whom which (
+              from_task set now target whom there shut (
+                seen (carry is_active (symm there) refl)
+              )
+            ),
+            | (x : descriptor) ->
+              at_put fd_decided (
+                if_there (| (e : descriptor_entry) -> set (the_open_file e.file))
+              ) table world.offered.descriptor (
+                some (file := world.offered.open_file, close_on_exec := false)
+              ) x (| (same : x = world.offered.descriptor) -> made.0) (
+                from_file_table set now o.file_table table held shut (
+                  from_task set now t o found shut caller
+                ).file_table x
+              )
+          ),
+      spaces :=
+        | (h : well_formed now) -> (refl, refl)
+    )
+
+let named_is_in :
+  ∀ (set : object -> type 0) (o : task_object) (which : which_namespace) ->
+    task_within set o -> target_within set (namespace_of o which) := opaque
+      | set o which fits ->
+        elim (
+          | (which : which_namespace) -> target_within set (namespace_of o which)
+        ) (fits.namespaces) fits.user_namespace which

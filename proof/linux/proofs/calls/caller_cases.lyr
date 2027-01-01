@@ -1,0 +1,98 @@
+// What bounds.lyr asks, for the calls that make no task and no namespace.
+let env.core.(
+  bool.(bool),
+  proof.(refl),
+  universe.(type),
+)
+
+let env.std.(proof.path.(symm), proof.truth.(carry))
+
+let env.package.(
+  model.access.(may_set_hostname, may_write_hostname_file),
+  model.environment.(environment),
+  model.objects.(active, capability, descriptor, hostname, task_id, task_object),
+  model.operations.(finish_task, one),
+  model.state.(is_active, linux_state, object, the_task),
+  model.syscalls.(done, eacces, eperm, let_go, limit, look, rename, which_namespace),
+  model.table.(some),
+  proofs.calls.bounded.(bounded_if_same, bounded_if_sound),
+  proofs.calls.bounds.(bounds, sealed),
+  proofs.calls.caller.(
+    closing_is_sound, exit_is_sound, limit_is_sound, rename_is_sound
+  ),
+  proofs.calls.open_namespace.(look_is_sound),
+  proofs.holding.(holds_together),
+)
+
+let {pub} sethostname_case :
+  ∀ (set : object -> type 0) (world : environment) (now : linux_state) (t : task_id)
+      (o : task_object) ->
+    now.tasks t = some (active o) ->
+    ∀ (new : hostname) ->
+    sealed (bounds set now) (rename now o new eperm (may_set_hostname now o)) := opaque
+      | set world now t o found new ->
+        bounded_if_same set now t o (
+          rename now o new eperm (may_set_hostname now o)
+        ) found (rename_is_sound set now t o new eperm (may_set_hostname now o) found)
+
+let {pub} write_case :
+  ∀ (set : object -> type 0) (world : environment) (now : linux_state) (t : task_id)
+      (o : task_object) ->
+    now.tasks t = some (active o) ->
+    ∀ (new : hostname) ->
+    sealed (bounds set now) (
+      rename now o new eacces (may_write_hostname_file world t o.credential)
+    ) :=
+  opaque
+    | set world now t o found new ->
+      bounded_if_same set now t o (
+        rename now o new eacces (may_write_hostname_file world t o.credential)
+      ) found (
+        rename_is_sound set now t o new eacces (
+          may_write_hostname_file world t o.credential
+        ) found
+      )
+
+let {pub} open_case :
+  ∀ (set : object -> type 0) (world : environment) (now : linux_state) (t : task_id)
+      (o : task_object) ->
+    now.tasks t = some (active o) ->
+    ∀ (m : (target : task_id, which : which_namespace)) ->
+    sealed (bounds set now) (look world now t o m.target m.which) := opaque
+      | set world now t o found m ->
+        bounded_if_sound set now t (
+          is_active (now.tasks m.target) -> set (the_task m.target)
+        ) (look world now t o m.target m.which) (carry is_active (symm found) refl) (
+          | (h : holds_together set now) -> h.tasks m.target
+        ) (look_is_sound set world now t o m.target m.which found)
+
+let {pub} close_case :
+  ∀ (set : object -> type 0) (world : environment) (now : linux_state) (t : task_id)
+      (o : task_object) ->
+    now.tasks t = some (active o) ->
+    ∀ (d : descriptor) -> sealed (bounds set now) (let_go now o d) := opaque
+      | set world now t o found d ->
+        bounded_if_same set now t o (let_go now o d) found (
+          closing_is_sound set now t o d found
+        )
+
+let {pub} capset_case :
+  ∀ (set : object -> type 0) (world : environment) (now : linux_state) (t : task_id)
+      (o : task_object) ->
+    now.tasks t = some (active o) ->
+    ∀ (m : (permitted : capability -> bool, effective : capability -> bool)) ->
+    sealed (bounds set now) (limit t o m.permitted m.effective) := opaque
+      | set world now t o found m ->
+        bounded_if_same set now t o (limit t o m.permitted m.effective) found (
+          limit_is_sound set now t o m.permitted m.effective found
+        )
+
+let {pub} exit_case :
+  ∀ (set : object -> type 0) (world : environment) (now : linux_state) (t : task_id)
+      (o : task_object) ->
+    now.tasks t = some (active o) ->
+    sealed (bounds set now) (done (one (finish_task t))) := opaque
+      | set world now t o found ->
+        bounded_if_same set now t o (
+          done (one (finish_task t))
+        ) found (exit_is_sound set now t)

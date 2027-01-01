@@ -1,0 +1,39 @@
+// What is there stays there, and what is gone stays gone.
+let env.std.(proof.path.(symm), proof.truth.(carry))
+
+let env.package.(
+  model.history.(moves),
+  model.operations.(apply_all),
+  model.state.(alive, linux_state, object, present, unused),
+  model.syscalls.(result),
+  proofs.calls.bounds.(bounds, sealed),
+  proofs.moves.any_move.(by_bounds),
+  proofs.moves.no_revival.(lived_before, living_or_new),
+  proofs.used.(used_stays_used),
+)
+
+let {pub} used_after :
+  ∀ (now later : linux_state) ->
+    moves now later -> ∀ (o : object) -> present now o -> present later o := opaque
+      | now later move o there ->
+        by_bounds (present later o) (unused now) now later (
+          | (r : result) (same : apply_all now r.work = later)
+            (h : sealed (bounds (unused now) now) r) ->
+              carry (
+                | (later : linux_state) -> present later o
+              ) same (used_stays_used r.work now o there)
+        ) move
+
+// An object that is there and lives after a move lived before it.
+let {pub} not_revived :
+  ∀ (now later : linux_state) ->
+    moves now later ->
+    ∀ (o : object) -> present now o -> alive later o -> alive now o := opaque
+      | now later move o there lives ->
+        by_bounds (alive now o) (living_or_new now) now later (
+          | (r : result) (same : apply_all now r.work = later)
+            (h : sealed (bounds (living_or_new now) now) r) ->
+              lived_before now r h o there (
+                carry (| (later : linux_state) -> alive later o) (symm same) lives
+              )
+        ) move

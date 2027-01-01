@@ -1,0 +1,3 @@
+let env.std.build.(full, package)
+
+let {pub} linux := package (dialect := full,)

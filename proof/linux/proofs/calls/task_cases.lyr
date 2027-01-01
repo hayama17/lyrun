@@ -1,0 +1,59 @@
+// What bounds.lyr asks, for clone, unshare and setns.
+let env.core.universe.(type)
+
+let env.package.(
+  model.environment.(environment),
+  model.objects.(active, descriptor, task_id, task_object),
+  model.operations.(change_task, start_task),
+  model.state.(linux_state, object),
+  model.syscalls.(enter, flags, relocate),
+  model.table.(some),
+  proofs.calls.bounded.(bounded_if_same),
+  proofs.calls.bounds.(bounds, sealed),
+  proofs.calls.clone_unshare.(clone_is_sound, unshare_is_sound),
+  proofs.calls.setns.(entering_is_sound),
+)
+
+let {pub} clone_case :
+  ∀ (set : object -> type 0) (world : environment) (now : linux_state) (t : task_id)
+      (o : task_object) ->
+    now.tasks t = some (active o) ->
+    ∀ (f : flags) ->
+    sealed (bounds set now) (
+      relocate world now t o f (
+        | (new : task_object) -> start_task (t := world.offered.task, o := new)
+      )
+    ) :=
+  opaque
+    | set world now t o found f ->
+      bounded_if_same set now t o (
+        relocate world now t o f (
+          | (new : task_object) -> start_task (t := world.offered.task, o := new)
+        )
+      ) found (clone_is_sound set world now t o f found)
+
+let {pub} unshare_case :
+  ∀ (set : object -> type 0) (world : environment) (now : linux_state) (t : task_id)
+      (o : task_object) ->
+    now.tasks t = some (active o) ->
+    ∀ (f : flags) ->
+    sealed (bounds set now) (
+      relocate world now t o f (| (new : task_object) -> change_task (t := t, o := new))
+    ) :=
+  opaque
+    | set world now t o found f ->
+      bounded_if_same set now t o (
+        relocate world now t o f (
+          | (new : task_object) -> change_task (t := t, o := new)
+        )
+      ) found (unshare_is_sound set world now t o f found)
+
+let {pub} setns_case :
+  ∀ (set : object -> type 0) (world : environment) (now : linux_state) (t : task_id)
+      (o : task_object) ->
+    now.tasks t = some (active o) ->
+    ∀ (d : descriptor) -> sealed (bounds set now) (enter world now t o d) := opaque
+      | set world now t o found d ->
+        bounded_if_same set now t o (enter world now t o d) found (
+          entering_is_sound set world now t o d found
+        )

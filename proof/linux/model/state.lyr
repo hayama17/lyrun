@@ -1,12 +1,13 @@
 // The state of Linux: which objects exist, and how they refer to each other.
 let env.core.(proof.(elim), universe.(type))
 
-let env.table.(if_there, is_there, option, some)
-let env.objects.(
-  active, credential, descriptor, descriptor_entry, file_table, file_table_id,
-  file_target, kind, namespace, namespace_file, namespace_id, open_file, open_file_id,
-  task_id, task_life, task_object, user_namespace, user_namespace_file,
-  user_namespace_id,
+let env.package.(
+  model.objects.(
+    active, descriptor, descriptor_entry, file_table, file_table_id, kind, namespace,
+    namespace_file, namespace_id, open_file, open_file_id, task_id, task_life,
+    task_object, user_namespace, user_namespace_file, user_namespace_id
+  ),
+  model.table.(is_there, option, some),
 )
 
 // An object stays in its table when nothing refers to it any more, and alive tells the two
@@ -129,3 +130,6 @@ let {pub} alive :=
     | running {t : task_id} (is_active (now.tasks t)) : alive now (the_task t)
     | held    {a b : object} (alive now a, refers now a b) : alive now b
   )
+
+let {pub} unused : linux_state -> object -> type 0 :=
+  | now o -> present now o -> 1 ≤ 0

@@ -1,0 +1,55 @@
+// A sound call keeps to the bounds.
+let env.core.(proof.(refl), universe.(type))
+
+let env.std.(proof.path.(symm), proof.truth.(carry))
+
+let env.package.(
+  model.objects.(active, task_id, task_object),
+  model.operations.(apply_all, operations),
+  model.state.(is_active, linux_state, object, the_task),
+  model.syscalls.(result),
+  model.table.(some),
+  proofs.calls.bounds.(bounds, seal, sealed),
+  proofs.calls.rules.(sound),
+  proofs.holding.(closed, holds_together, nothing_gets_out),
+  proofs.operations.(creates_within, every, refers_only_to),
+)
+
+// seen is what the call needs to have in the set besides the caller.
+let {pub} bounded_if_sound :
+  ∀ (set : object -> type 0) (now : linux_state) (t : task_id) (seen : type 0)
+      (r : result) ->
+    is_active (now.tasks t) -> (holds_together set now -> seen) ->
+    sound set now t seen r -> sealed (bounds set now) r := opaque
+      | set now t seen r runs sees rule ->
+        seal (
+          unused := rule.unused,
+          spaces := rule.spaces,
+          stays  := stays_if_sound set now t seen r.work runs sees rule.refers
+        )
+
+let stays_if_sound :
+  ∀ (set : object -> type 0) (now : linux_state) (t : task_id) (seen : type 0)
+      (ops : operations) ->
+    is_active (now.tasks t) -> (holds_together set now -> seen) ->
+    (
+      closed set now -> set (the_task t) -> seen -> every (creates_within set) ops ->
+        every (refers_only_to set) ops
+    ) ->
+    every (creates_within set) ops -> holds_together set now ->
+    holds_together set (apply_all now ops) := opaque
+      | set now t seen ops runs sees refers made h ->
+        nothing_gets_out set ops now made (
+          refers h.closed (h.tasks t runs) (sees h) made
+        ) h
+
+// Most calls look at nothing but the caller.
+let {pub} bounded_if_same :
+  ∀ (set : object -> type 0) (now : linux_state) (t : task_id) (o : task_object)
+      (r : result) ->
+    now.tasks t = some (active o) -> sound set now t (0 = 0) r ->
+    sealed (bounds set now) r := opaque
+      | set now t o r found h ->
+        bounded_if_sound set now t (0 = 0) r (carry is_active (symm found) refl) (
+          | (h : holds_together set now) -> refl
+        ) h

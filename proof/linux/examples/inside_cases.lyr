@@ -1,17 +1,15 @@
 // How the user 7 gets into the user namespace, and what it may do there, in the state of
-// access_example.lyr.
-let env.core.(
-  bool.(false, true),
-  proof.(refl),
-  universe.(type),
-)
+// access_state.lyr.
+let env.core.(bool.(false, true), proof.(refl))
 
-let env.access.(may_enter_namespace, may_enter_user_namespace, may_set_hostname)
-let env.access_example.(
-  nobody_special, open_world, holding, its_uts, moved_in, with_its_uts
+let env.package.(
+  examples.access_state.(
+    holding, its_uts, moved_in, nobody_special, open_world, with_its_uts
+  ),
+  model.access.(may_enter_namespace, may_enter_user_namespace, may_set_hostname),
+  model.objects.(ns, sys_admin, task, user, userns, uts),
+  model.table.(some),
 )
-let env.objects.(ns, sys_admin, task, user, userns, uts)
-let env.table.(some)
 
 // The user namespace is open to its maker.
 let {pub} user_namespace_is_open :

@@ -1,0 +1,69 @@
+// What lasts through a whole history, whatever the environments of its calls are.
+let env.core.(proof.(elim), universe.(type))
+
+let env.std.proof.truth.(carry)
+
+let env.package.(
+  model.history.(chain, moves, reachable),
+  model.state.(alive, linux_state, object, present),
+  model.well_formed.(well_formed),
+  proofs.moves.still_there.(not_revived, used_after),
+  proofs.moves.well_formed_after.(still_well_formed),
+)
+
+// No history breaks a reference.
+let {pub} always_well_formed :
+  ∀ (start later : linux_state) ->
+    well_formed start -> reachable start later -> well_formed later := opaque
+      | start later h past ->
+        by_links moves well_formed start still_well_formed h later past
+
+// What is there and not alive never comes to life again. So an object that is alive at two
+// moments was alive in between.
+let {pub} gone_for_good :
+  ∀ (start later : linux_state) (o : object) ->
+    reachable start later -> present start o -> alive later o -> alive start o := opaque
+      | start later o past there -> (
+        by_links moves (not_back start o) start (still_not_back start o) (
+          there := there,
+          back  :=
+            | (h : alive start o) -> h
+        ) later past
+      ).back
+
+let {pub} still_used :
+  ∀ (start later : linux_state) (o : object) ->
+    reachable start later -> present start o -> present later o := opaque
+      | start later o past there ->
+        by_links moves (| (now : linux_state) -> present now o) start (
+          | (now later : linux_state) (move : moves now later) (h : present now o) ->
+            used_after now later move o h
+        ) there later past
+
+// What holds at the start and survives each link holds at the end.
+let {pub} by_links :
+  ∀ (link : linux_state -> linux_state -> type 0) (claim : linux_state -> type 0)
+      (start : linux_state) ->
+    (∀ (now later : linux_state) -> link now later -> claim now -> claim later) ->
+    claim start -> ∀ (later : linux_state) -> chain link start later -> claim later :=
+  opaque
+    | link claim start survives first later past ->
+      elim (
+        | (later : linux_state) (past : chain link start later) -> claim later
+      ) (| {now : linux_state} (same : start = now) -> carry claim same first) (
+        | {now later : linux_state} (m : (chain link start now, link now later))
+          (known : claim now) -> survives now later m.1 known
+      ) past
+
+let not_back : linux_state -> object -> linux_state -> type 0 :=
+  | start o now -> (there : present now o, back : alive now o -> alive start o)
+
+let still_not_back :
+  ∀ (start : linux_state) (o : object) (now later : linux_state) ->
+    moves now later -> not_back start o now -> not_back start o later := opaque
+      | start o now later move h -> (
+        there := used_after now later move o h.there,
+        back  :=
+          | (lives : alive later o) ->
+            h.back (not_revived now later move o h.there lives)
+      )

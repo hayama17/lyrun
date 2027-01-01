@@ -8,9 +8,9 @@ let env.core.(
   universe.(type),
 )
 
-let env.std.proof.(set.(decides, decision, nat_decided, no, yes), truth.(carry))
+let env.std.(proof.set.(decides, decision, nat_decided, no, yes), proof.truth.(carry))
 
-let env.table.(by_number, option)
+let env.package.model.table.(by_number, option,)
 
 // Identities. They are never shown to a program: a PID and a descriptor are names.
 let {pub} task_id : type 0 := (

@@ -1,26 +1,22 @@
 // A state to try the checks in: Linux after boot, and a user without power who has made a
-// user namespace and a UTS namespace in it. namespace_cases.lyr and root_cases.lyr have the
+// user namespace and a UTS namespace in it. outside_cases.lyr and root_cases.lyr have the
 // answers.
-let env.core.(
-  bool.(bool, false, true),
-  proof.(elim, refl),
-  universe.(type),
-)
+let env.core.(bool.(false, true), proof.(elim, refl))
 
-let env.capable.(made)
-let env.environment.(environment)
-let env.example.(booted, booted_is_well_formed, first_namespaces)
-let env.objects.(
-  capability, credential, files, kind, name, namespace, network, ns, task, task_id,
-  task_object, user, user_id, user_namespace_id, userns, uts,
+let env.package.(
+  examples.booted.(booted, booted_is_well_formed, first_namespaces),
+  model.capable.(made),
+  model.environment.(environment),
+  model.objects.(
+    capability, credential, fd, file, files, kind, name, namespace, network, ns, task,
+    task_id, task_object, user, user_id, user_namespace_id, userns, uts
+  ),
+  model.state.(linux_state, present),
+  model.table.(is_there),
+  model.updates.(add_user_namespace, put_namespace, put_task),
+  model.well_formed.(is_first, task_within, well_formed),
+  proofs.updates.(add_user_namespace_fits, put_namespace_fits, put_task_fits),
 )
-let env.state.(linux_state, present)
-let env.table.(is_there)
-let env.updates.(
-  add_user_namespace, add_user_namespace_fits, put_namespace, put_namespace_fits,
-  put_task, put_task_fits,
-)
-let env.well_formed.(is_first, task_within, well_formed)
 
 // Task 1 is the user 7. Task 2 is the user 0 and has given up every capability. Task 3 is
 // like task 2.
@@ -73,7 +69,16 @@ let {pub} open_world : environment := (
   is_alone :=
     | (t : task_id) -> true,
   can_make_user_namespace :=
-    | (t : task_id) -> true
+    | (t : task_id) -> true,
+  offered := (
+    task       := task 1,
+    namespaces :=
+      | (k : kind) -> ns 1,
+    user_namespace := userns 1,
+    file_table     := files 1,
+    open_file      := file 1,
+    descriptor     := fd 1
+  )
 )
 
 let {pub} populated_is_well_formed : well_formed populated := with_a_task (

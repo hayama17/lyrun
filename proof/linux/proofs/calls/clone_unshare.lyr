@@ -1,0 +1,60 @@
+// clone and unshare are sound: the new task, or the caller, gets what was made for it and
+// keeps the rest.
+let env.core.(proof.(refl), universe.(type))
+
+let env.package.(
+  model.environment.(environment),
+  model.objects.(active, task_id, task_object),
+  model.operations.(change_task, start_task),
+  model.state.(linux_state, object, the_task),
+  model.syscalls.(flags, relocate),
+  model.table.(some),
+  model.well_formed.(task_within),
+  proofs.calls.offer.(all_unused),
+  proofs.calls.relocate.(relocate_is_sound),
+  proofs.calls.rules.(sound),
+)
+
+let {pub} clone_is_sound :
+  ∀ (set : object -> type 0) (world : environment) (now : linux_state) (t : task_id)
+      (o : task_object) (f : flags) ->
+    now.tasks t = some (active o) ->
+    sound set now t (0 = 0) (
+      relocate world now t o f (
+        | (new : task_object) -> start_task (t := world.offered.task, o := new)
+      )
+    ) :=
+  opaque
+    | set world now t o f found ->
+      relocate_is_sound set world now t o f (
+        | (new : task_object) -> start_task (t := world.offered.task, o := new)
+      ) found (
+        | (free : all_unused world now) (new : task_object) -> (
+          unused := free.task,
+          refers :=
+            | (caller : set (the_task t)) (made : set (the_task world.offered.task))
+              (fits : task_within set new) -> fits,
+          spaces := refl
+        )
+      )
+
+let {pub} unshare_is_sound :
+  ∀ (set : object -> type 0) (world : environment) (now : linux_state) (t : task_id)
+      (o : task_object) (f : flags) ->
+    now.tasks t = some (active o) ->
+    sound set now t (0 = 0) (
+      relocate world now t o f (| (new : task_object) -> change_task (t := t, o := new))
+    ) :=
+  opaque
+    | set world now t o f found ->
+      relocate_is_sound set world now t o f (
+        | (new : task_object) -> change_task (t := t, o := new)
+      ) found (
+        | (free : all_unused world now) (new : task_object) -> (
+          unused := refl,
+          refers :=
+            | (caller : set (the_task t)) (made : 0 = 0)
+              (fits : task_within set new) -> (caller, fits),
+          spaces := refl
+        )
+      )

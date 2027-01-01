@@ -1,5 +1,4 @@
-// Who has a capability over a user namespace. capable gives the reasons, is_capable
-// computes the answer as the kernel does, and the two agree.
+// What the capabilities over user namespaces come down to.
 let env.core.(
   bool.(bool, false, true),
   num.(nat),
@@ -7,114 +6,28 @@ let env.core.(
   universe.(type),
 )
 
-let env.std.proof.(
-  numbers.(at_least, at_most),
-  path.(cong, symm, trans),
-  set.(decision, no, yes),
-  truth.(absurd, carry, either, left, right),
+let env.std.(
+  proof.numbers.(at_least, at_most),
+  proof.path.(cong, symm, trans),
+  proof.set.(decision, yes),
+  proof.truth.(absurd, carry, either, left, right),
 )
 
-let env.table.(if_there, impossible, none, option, put_here, some)
-let env.objects.(
-  capability, credential, user_decided, user_id, user_namespace, user_namespace_id,
-  userns_decided,
+let env.package.(
+  model.capable.(
+    above, as_creator, capable, climb, depth_of, from_above, here_or, is_capable, made,
+    made_or, own, through
+  ),
+  model.objects.(
+    capability, credential, user_decided, user_id, user_namespace, user_namespace_id,
+    userns_decided
+  ),
+  model.state.(linux_state),
+  model.table.(if_there, impossible, none, option, some),
+  model.updates.(add_user_namespace),
+  model.well_formed.(fits_below, is_below, well_formed),
+  proofs.table.(put_here),
 )
-let env.state.(linux_state)
-let env.updates.(add_user_namespace)
-let env.well_formed.(fits_below, is_below, well_formed)
-
-// A capability counts only where the task is, and below it. The user who made a namespace
-// has every capability over it, but only from the place where it was made.
-let {pub} capable :=
-  | (now : linux_state) (who : credential) (c : capability)
-    : (user_namespace_id -> type 0) -> (
-      | own (who.effective c = true) : capable now who c who.within
-      | as_creator {
-        u : user_namespace_id
-      } {
-        o : user_namespace
-      } (
-        now.user_namespaces u = some o,
-        o.parent = some who.within,
-        o.creator = who.user
-      ) : capable now who c u
-      | from_above {
-        u p : user_namespace_id
-      } {
-        o : user_namespace
-      } (
-        capable now who c p,
-        now.user_namespaces u = some o,
-        o.parent = some p
-      ) : capable now who c u
-    )
-
-// The loop of cap_capable. It goes up from u, and the depth of u says how far that can be.
-let {pub} is_capable :
-  linux_state -> credential -> capability -> user_namespace_id -> bool :=
-  | now who c u -> climb now.user_namespaces who c (depth_of now.user_namespaces u) u
-
-let {pub} depth_of :
-  (user_namespace_id -> option user_namespace) -> user_namespace_id -> nat :=
-  | spaces u ->
-    elim (
-      | (o : option user_namespace) -> nat
-    ) 0 (| (o : user_namespace) -> o.depth) (spaces u)
-
-let climb :
-  (user_namespace_id -> option user_namespace) -> credential -> capability -> nat ->
-    user_namespace_id -> bool :=
-  | spaces who c steps ->
-    elim (| (steps : nat) -> user_namespace_id -> bool) (
-      | (u : user_namespace_id) -> here_or who c false (userns_decided u who.within)
-    ) (
-      | (steps : nat) (higher : user_namespace_id -> bool) (u : user_namespace_id) ->
-        here_or who c (above who higher (spaces u)) (userns_decided u who.within)
-    ) steps
-
-let here_or :
-  ∀ (who : credential) ->
-    capability -> bool ->
-    ∀ {u : user_namespace_id} -> decision (u = who.within) -> bool :=
-  | (who : credential) (c : capability) (otherwise : bool) {u : user_namespace_id}
-    (d : decision (u = who.within)) ->
-      elim (| (d : decision (u = who.within)) -> bool) (
-        | (same : u = who.within) -> who.effective c
-      ) (| (other : u = who.within -> 1 ≤ 0) -> otherwise) d
-
-let above :
-  credential -> (user_namespace_id -> bool) -> option user_namespace -> bool :=
-  | who higher space ->
-    elim (| (space : option user_namespace) -> bool) false (
-      | (o : user_namespace) -> through who higher o.creator o.parent
-    ) space
-
-let through :
-  credential -> (user_namespace_id -> bool) -> user_id -> option user_namespace_id ->
-    bool :=
-  | who higher creator parent ->
-    elim (| (parent : option user_namespace_id) -> bool) false (
-      | (p : user_namespace_id) ->
-        made_or who creator (higher p) (userns_decided p who.within) (
-          user_decided creator who.user
-        )
-    ) parent
-
-let made_or :
-  ∀ (who : credential) (creator : user_id) ->
-    bool ->
-    ∀ {p : user_namespace_id} ->
-    decision (p = who.within) -> decision (creator = who.user) -> bool :=
-  | (who : credential) (creator : user_id) (otherwise : bool) {p : user_namespace_id}
-    (d : decision (p = who.within)) (e : decision (creator = who.user)) ->
-      elim (| (d : decision (p = who.within)) -> bool) (
-        | (here : p = who.within) ->
-          elim (
-            | (e : decision (creator = who.user)) -> bool
-          ) (| (made : creator = who.user) -> true) (
-            | (other : creator = who.user -> 1 ≤ 0) -> otherwise
-          ) e
-      ) (| (other : p = who.within -> 1 ≤ 0) -> otherwise) d
 
 // Where the task is, only its own set counts.
 let {pub} at_home :
@@ -184,9 +97,6 @@ let {pub} maker_is_capable :
           refl,
           refl
         )
-
-let {pub} made : credential -> nat -> user_namespace :=
-  | who depth -> (parent := some who.within, creator := who.user, depth := depth)
 
 // A computed yes has a reason, in any state.
 let {pub} has_reason :

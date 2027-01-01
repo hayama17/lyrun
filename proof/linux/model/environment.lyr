@@ -2,7 +2,10 @@
 // answers, since a call can change them: mounting /proc changes what a task sees there.
 let env.core.(bool.(bool), universe.(type))
 
-let env.objects.(task_id)
+let env.package.model.objects.(
+  descriptor, file_table_id, kind, namespace_id, open_file_id, task_id,
+  user_namespace_id,
+)
 
 let {pub} environment : type 0 := (
   // The second task has an entry in a /proc that the first one can reach, and neither its
@@ -13,5 +16,17 @@ let {pub} environment : type 0 := (
   // The task has one thread and shares its root and working directory with nobody.
   is_alone : task_id -> bool,
   // The task is not in a chroot, its user has a number where it is, and no limit is hit.
-  can_make_user_namespace : task_id -> bool
+  can_make_user_namespace : task_id -> bool,
+  offered                 : offer
+)
+
+// What the kernel would pick for new objects. Nothing is assumed of it: a call that gets a
+// used one fails as if the kernel had no room.
+let {pub} offer : type 0 := (
+  task           : task_id,
+  namespaces     : ∀ (k : kind) -> namespace_id k,
+  user_namespace : user_namespace_id,
+  file_table     : file_table_id,
+  open_file      : open_file_id,
+  descriptor     : descriptor
 )

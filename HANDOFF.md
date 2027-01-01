@@ -75,7 +75,12 @@ delete --force ID      # 2 回目。コンテナはもう無いが、runc は 0 
 
 Linux のモデルを作り直している。設計と、今どこまでできたかは [docs/linux-model.md](docs/linux-model.md) にある。
 
-Objects、State、`well_formed`、Access Control まで書いた。次は syscall の意味論を書く。
+Objects、State、`well_formed`、Access Control、Operational Semantics まで書いた。
+
+次は Runtime と Properties を書く。最初に決めるのは次の 2 つである。
+
+- コンテナの Task が届く範囲を、どう定義するか。`proofs/holding.lyr` の `holds_together` は、動いている Task をすべて含む集合しか扱えない
+- ソケットで fd を送る操作を、先に足すか
 
 ## Lyren で分かったこと
 
@@ -90,7 +95,11 @@ Objects、State、`well_formed`、Access Control まで書いた。次は syscal
 - 3 つ組の 2 番目と 3 番目は `m.1.0` と `m.1.1` で取り出す
 - 証明用の方言では、等しさの判定に `env.std.proof.set.by_codes` を使うと、展開が重くて検査の上限（E39）に当たった。`proof/uts/linux.lyr` の `task_decided` のように場合分けで書くと通る
 - 操作で場合分けする証明は、主張に「操作後の状態」が何度も出ると上限（E39）に当たる。主張を引数に取る補題（`linux.lyr` の `after_any_call`）で 1 回だけ場合分けすると通る。上限はファイルごとなので、ファイルを分けても下がる
-- 証明用の方言では、同じフォルダのファイルを `let env.ファイル名.(...)` で読み込める
+- E39 の上限は、検査器の中で固定されている。変えるフラグは無い。証明の記録は 8 MB、実行は 750 億命令である
+- 状態はレコードなので、更新を入れ子にすると展開が掛け算で増える。遷移後の状態は変数にし、`apply_all now ops = later` という等式で渡すと通る
+- 具体的な `step` を含む型は、展開すると重い。コンストラクタが 1 つの型で包むと、中を展開せずに比べられる（`proofs/calls/bounds.lyr` の `sealed`）
+- 型の宣言の中で `elim` を使う関数を呼ぶと、E58 になることがある。その関数を型の引数に出すと通る（`model/history.lyr` の `moves_by`）
+- 証明用の方言では、同じフォルダのファイルを `let env.ファイル名.(...)` で読み込める。`.config.lyr` を置くと、`let env.package.フォルダ.ファイル名.(...)` でほかのフォルダからも読める
 - 証明用の方言でコンストラクタに暗黙の引数を書くときは、型のパラメータから順に全部書く
 - `let {pub} t : type 0 := (| c i32)` と書くと、`c` は外から見えない
 - 中身が `i32` だけの型はコピーされる。1 回だけ使わせるには `linear` を付ける

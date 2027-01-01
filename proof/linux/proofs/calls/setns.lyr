@@ -1,0 +1,230 @@
+// setns is sound: what the caller enters is reached through its own descriptor.
+let env.core.(
+  bool.(true),
+  proof.(elim),
+  universe.(type),
+)
+
+let env.std.(proof.set.(decision), proof.truth.(and, carry))
+
+let env.package.(
+  model.access.(is_other, may_enter_namespace, may_enter_user_namespace),
+  model.environment.(environment),
+  model.objects.(
+    active, descriptor, descriptor_entry, file_table, file_target, kind, kind_decided,
+    namespace_id, open_file, task_id, task_object, user_namespace_id
+  ),
+  model.operations.(change_task, one),
+  model.state.(
+    linux_state, object, the_namespace, the_open_file, the_task, the_user_namespace
+  ),
+  model.syscalls.(
+    ask, done, ebadf, einval, enter, enter_target, entered, eperm, find,
+    with_credential, with_one
+  ),
+  model.table.(if_there, some),
+  model.well_formed.(target_within),
+  proofs.calls.caller.(change_is_sound),
+  proofs.calls.rules.(
+    by_ask, by_find, from_file_table, from_open_file, from_task, refusal_is_sound, sound
+  ),
+  proofs.holding.(closed),
+)
+
+let {pub} entering_is_sound :
+  ∀ (set : object -> type 0) (world : environment) (now : linux_state) (t : task_id)
+      (o : task_object) (d : descriptor) ->
+    now.tasks t = some (active o) -> sound set now t (0 = 0) (enter world now t o d) :=
+  opaque
+    | set world now t o d found ->
+      by_find (sound set now t (0 = 0)) (now.file_tables o.file_table) ebadf (
+        | (table : file_table) ->
+          find (table d) ebadf (
+            | (entry : descriptor_entry) ->
+              find (now.open_files entry.file) ebadf (
+                | (file : open_file) -> enter_target world now t o file.target
+              )
+          )
+      ) (refusal_is_sound set now t (0 = 0) ebadf) (
+        | (table : file_table) (there : now.file_tables o.file_table = some table) ->
+          by_find (sound set now t (0 = 0)) (table d) ebadf (
+            | (entry : descriptor_entry) ->
+              find (now.open_files entry.file) ebadf (
+                | (file : open_file) -> enter_target world now t o file.target
+              )
+          ) (refusal_is_sound set now t (0 = 0) ebadf) (
+            | (entry : descriptor_entry) (used : table d = some entry) ->
+              by_find (sound set now t (0 = 0)) (now.open_files entry.file) ebadf (
+                | (file : open_file) -> enter_target world now t o file.target
+              ) (refusal_is_sound set now t (0 = 0) ebadf) (
+                | (file : open_file) (opened : now.open_files entry.file = some file) ->
+                  target_is_sound set world now t o file.target found (
+                    | (shut : closed set now) (caller : set (the_task t)) ->
+                      from_open_file set now entry.file file opened shut (
+                        carry (
+                          if_there (
+                            | (e : descriptor_entry) -> set (the_open_file e.file)
+                          )
+                        ) used (
+                          from_file_table set now o.file_table table there shut (
+                            from_task set now t o found shut caller
+                          ).file_table d
+                        )
+                      )
+                  )
+              )
+          )
+      )
+
+let target_is_sound :
+  ∀ (set : object -> type 0) (world : environment) (now : linux_state) (t : task_id)
+      (o : task_object) (target : file_target) ->
+    now.tasks t = some (active o) ->
+    (closed set now -> set (the_task t) -> target_within set target) ->
+    sound set now t (0 = 0) (enter_target world now t o target) := opaque
+      | set world now t o target found ->
+        elim (
+          | (target : file_target) ->
+            (closed set now -> set (the_task t) -> target_within set target) ->
+              sound set now t (0 = 0) (enter_target world now t o target)
+        ) (moving_is_sound set now t o found) (
+          moving_user_is_sound set world now t o found
+        ) (
+          | (reached : closed set now -> set (the_task t) -> 0 = 0) ->
+            refusal_is_sound set now t (0 = 0) einval
+        ) target
+
+let moving_is_sound :
+  ∀ (set : object -> type 0) (now : linux_state) (t : task_id) (o : task_object) ->
+    now.tasks t = some (active o) ->
+    ∀ (m : (k : kind, n : namespace_id k)) ->
+    (closed set now -> set (the_task t) -> set (the_namespace m)) ->
+    sound set now t (0 = 0) (
+      ask (may_enter_namespace now o.credential m.k m.n) eperm (
+        done (
+          one (
+            change_task (
+              t := t,
+              o := (
+                credential := o.credential,
+                namespaces := with_one o.namespaces m.k m.n,
+                file_table := o.file_table
+              )
+            )
+          )
+        )
+      )
+    ) :=
+  opaque
+    | set now t o found m reached ->
+      by_ask (sound set now t (0 = 0)) (
+        may_enter_namespace now o.credential m.k m.n
+      ) eperm (
+        done (
+          one (
+            change_task (
+              t := t,
+              o := (
+                credential := o.credential,
+                namespaces := with_one o.namespaces m.k m.n,
+                file_table := o.file_table
+              )
+            )
+          )
+        )
+      ) (refusal_is_sound set now t (0 = 0) eperm) (
+        | (ok : may_enter_namespace now o.credential m.k m.n = true) ->
+          change_is_sound set now t (
+            credential := o.credential,
+            namespaces := with_one o.namespaces m.k m.n,
+            file_table := o.file_table
+          ) (
+            | (shut : closed set now) (caller : set (the_task t)) -> (
+              namespaces := one_more set o.namespaces m.k m.n (
+                reached shut caller
+              ) (from_task set now t o found shut caller).namespaces,
+              user_namespace := (
+                from_task set now t o found shut caller
+              ).user_namespace,
+              file_table := (from_task set now t o found shut caller).file_table
+            )
+          )
+      )
+
+let moving_user_is_sound :
+  ∀ (set : object -> type 0) (world : environment) (now : linux_state) (t : task_id)
+      (o : task_object) ->
+    now.tasks t = some (active o) ->
+    ∀ (u : user_namespace_id) ->
+    (closed set now -> set (the_task t) -> set (the_user_namespace u)) ->
+    sound set now t (0 = 0) (
+      ask (and (is_other u o.credential.within) (world.is_alone t)) einval (
+        ask (may_enter_user_namespace world now t o.credential u) eperm (
+          done (
+            one (change_task (t := t, o := with_credential o (entered o.credential u)))
+          )
+        )
+      )
+    ) :=
+  opaque
+    | set world now t o found u reached ->
+      by_ask (sound set now t (0 = 0)) (
+        and (is_other u o.credential.within) (world.is_alone t)
+      ) einval (
+        ask (may_enter_user_namespace world now t o.credential u) eperm (
+          done (
+            one (change_task (t := t, o := with_credential o (entered o.credential u)))
+          )
+        )
+      ) (refusal_is_sound set now t (0 = 0) einval) (
+        | (other : and (is_other u o.credential.within) (world.is_alone t) = true) ->
+          by_ask (sound set now t (0 = 0)) (
+            may_enter_user_namespace world now t o.credential u
+          ) eperm (
+            done (
+              one (
+                change_task (t := t, o := with_credential o (entered o.credential u))
+              )
+            )
+          ) (refusal_is_sound set now t (0 = 0) eperm) (
+            | (ok : may_enter_user_namespace world now t o.credential u = true) ->
+              change_is_sound set now t (with_credential o (entered o.credential u)) (
+                | (shut : closed set now) (caller : set (the_task t)) -> (
+                  namespaces := (from_task set now t o found shut caller).namespaces,
+                  user_namespace := reached shut caller,
+                  file_table     := (from_task set now t o found shut caller).file_table
+                )
+              )
+          )
+      )
+
+let one_more :
+  ∀ (set : object -> type 0) (all : ∀ (k : kind) -> namespace_id k) (j : kind)
+      (n : namespace_id j) ->
+    set (the_namespace (k := j, n := n)) ->
+    (∀ (k : kind) -> set (the_namespace (k := k, n := all k))) ->
+    ∀ (k : kind) -> set (the_namespace (k := k, n := with_one all j n k)) := opaque
+      | set all j n new old k ->
+        elim (
+          | (d : decision (j = k)) ->
+            set (
+              the_namespace (
+                k := k,
+                n := elim (| (d : decision (j = k)) -> namespace_id k) (
+                  | (same : j = k) ->
+                    elim (| (z : kind) (q : j = z) -> namespace_id z) n same
+                ) (| (other : j = k -> 1 ≤ 0) -> all k) d
+              )
+            )
+        ) (
+          | (same : j = k) ->
+            elim (
+              | (z : kind) (q : j = z) ->
+                set (
+                  the_namespace (
+                    k := z,
+                    n := elim (| (z : kind) (q : j = z) -> namespace_id z) n q
+                  )
+                )
+            ) new same
+        ) (| (other : j = k -> 1 ≤ 0) -> old k) (kind_decided j k)

@@ -1,0 +1,72 @@
+// No work that keeps to the bounds brings an object back to life.
+let env.core.universe.(type)
+
+let env.std.proof.truth.(by_case, either, left, right)
+
+let env.package.(
+  model.objects.(task_id),
+  model.operations.(apply_all),
+  model.state.(
+    alive, held, is_active, linux_state, object, present, refers, running, unused
+  ),
+  model.syscalls.(result),
+  model.table.(impossible),
+  model.well_formed.(refers_within),
+  proofs.calls.bounds.(bounds, makes_new, sealed, stays),
+  proofs.holding.(holds_together),
+  proofs.references.(each_reference, living_are_in, nothing_leads_nowhere),
+  proofs.used.(creates_in_more),
+)
+
+let {pub} lived_before :
+  ∀ (now : linux_state) (r : result) ->
+    sealed (bounds (living_or_new now) now) r ->
+    ∀ (o : object) -> present now o -> alive (apply_all now r.work) o -> alive now o :=
+  opaque
+    | now r h o there lives ->
+      by_case (
+        living_are_in (
+          apply_all now r.work
+        ) (
+          living_or_new now
+        ) (
+          living_or_new_after now r h
+        ).tasks (living_or_new_after now r h).closed o lives
+      ) (| (h : alive now o) -> h) (
+        | (new : unused now o) -> impossible (alive now o) (new there)
+      )
+
+let living_or_new_after :
+  ∀ (now : linux_state) (r : result) ->
+    sealed (bounds (living_or_new now) now) r ->
+    holds_together (living_or_new now) (apply_all now r.work) := opaque
+      | now r h ->
+        stays (living_or_new now) now r h (
+          creates_in_more (unused now) (living_or_new now) (
+            | (o : object) (new : unused now o) -> right new
+          ) r.work (makes_new (living_or_new now) now r h)
+        ) (living_hold_together now)
+
+let {pub} living_or_new : linux_state -> object -> type 0 :=
+  | now o -> either (alive now o) (unused now o)
+
+let living_hold_together :
+  ∀ (now : linux_state) -> holds_together (living_or_new now) now := opaque
+    | now -> (
+      closed :=
+        | (o : object) (h : living_or_new now o) ->
+          by_case h (
+            | (lives : alive now o) ->
+              each_reference now (living_or_new now) o (
+                | (b : object) (edge : refers now o b) -> left (held (lives, edge))
+              )
+          ) (
+            | (new : unused now o) ->
+              nothing_leads_nowhere (living_or_new now) now o (
+                | (there : present now o) ->
+                  impossible (refers_within (living_or_new now) now o) (new there)
+              )
+          ),
+      tasks :=
+        | (x : task_id) (runs : is_active (now.tasks x)) -> left (running runs)
+    )

@@ -1,0 +1,40 @@
+// Calls from the start: a parent makes a child with a UTS namespace of its own, and the
+// child renames itself.
+let env.core.(bool.(bool, false, true), proof.(elim, refl))
+
+let env.package.(
+  examples.access_state.(open_world),
+  examples.booted.(booted),
+  model.objects.(kind, name, ns, task, userns, uts),
+  model.state.(linux_state),
+  model.syscalls.(after, clone, enomem, failed, flags, sethostname, step, success),
+  model.table.(some),
+)
+
+// The child gets a new UTS namespace and a copy of the descriptors.
+let {pub} apart : flags := (
+  new_namespace :=
+    | (k : kind) -> elim (| (k : kind) -> bool) true false k,
+  new_user_namespace := false,
+  new_file_table     := true
+)
+
+let {pub} born : linux_state := after open_world booted (task 0) (clone apart)
+
+let {pub} child_is_born :
+  (step open_world booted (task 0) (clone apart)).answer = success := refl
+
+let {pub} child_has_its_own_name :
+  born.namespaces uts (ns 1) = some (owner := userns 0, content := name 0) := refl
+
+let {pub} renamed : linux_state := after open_world born (task 1) (sethostname (name 5))
+
+let {pub} child_is_renamed :
+  renamed.namespaces uts (ns 1) = some (owner := userns 0, content := name 5) := refl
+
+let {pub} parent_keeps_its_name :
+  renamed.namespaces uts (ns 0) = booted.namespaces uts (ns 0) := refl
+
+// The environment offers task 1 again, which is in use by now.
+let {pub} used_identity_is_refused :
+  (step open_world born (task 0) (clone apart)).answer = failed enomem := refl

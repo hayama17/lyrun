@@ -1,0 +1,145 @@
+// clone and unshare are sound. They either refuse or do what relocation.lyr is about.
+let env.core.(bool.(true), universe.(type))
+
+let env.package.(
+  model.access.(is_shallow_enough),
+  model.environment.(environment),
+  model.objects.(active, file_table, namespace, network, task_id, task_object, uts),
+  model.operations.(operation),
+  model.state.(linux_state, object),
+  model.syscalls.(
+    ask, done, enomem, enospc, eperm, errno, esrch, find, flags, if_asked, may_relocate,
+    offers_unused, refused, relocate, relocated, relocation, result
+  ),
+  model.table.(some),
+  proofs.calls.offer.(all_unused,     offer_is_unused),
+  proofs.calls.relocation.(fair_gift, relocation_is_sound),
+  proofs.calls.rules.(by_ask, by_find, refusal_is_sound, sound),
+)
+
+let {pub} relocate_is_sound :
+  ∀ (set : object -> type 0) (world : environment) (now : linux_state) (t : task_id)
+      (o : task_object) (f : flags) (give : task_object -> operation) ->
+    now.tasks t = some (active o) ->
+    (all_unused world now -> ∀ (new : task_object) -> fair_gift set now t give new) ->
+    sound set now t (0 = 0) (relocate world now t o f give) := opaque
+      | set world now t o f give found fair ->
+        refused_or_done (sound set now t (0 = 0)) world now t o f give (
+          refusal_is_sound set now t (0 = 0)
+        ) (
+          | (names : namespace uts) (net : namespace network) (table : file_table)
+            (held : now.file_tables o.file_table = some table)
+            (new : all_unused world now) ->
+              relocation_is_sound set world now t o f give names net table found held new (
+                fair new (relocated world o f)
+              )
+        )
+
+// relocate has no other way to end.
+let {pub} refused_or_done :
+  ∀ (claim : result -> type 0) (world : environment) (now : linux_state) (t : task_id)
+      (o : task_object) (f : flags) (give : task_object -> operation) ->
+    (∀ (why : errno) -> claim (refused why)) ->
+    (
+      ∀ (names : namespace uts) (net : namespace network) (table : file_table) ->
+        now.file_tables o.file_table = some table -> all_unused world now ->
+        claim (done (relocation world now o f give names net table))
+    ) ->
+    claim (relocate world now t o f give) := opaque
+      | claim world now t o f give if_not if_done ->
+        by_find claim (now.namespaces uts (o.namespaces uts)) esrch (
+          | (names : namespace uts) ->
+            find (now.namespaces network (o.namespaces network)) esrch (
+              | (net : namespace network) ->
+                find (now.file_tables o.file_table) esrch (
+                  | (table : file_table) ->
+                    ask (offers_unused world now) enomem (
+                      ask (
+                        if_asked f.new_user_namespace (
+                          is_shallow_enough now o.credential
+                        )
+                      ) enospc (
+                        ask (may_relocate world now t o f) eperm (
+                          done (relocation world now o f give names net table)
+                        )
+                      )
+                    )
+                )
+            )
+        ) (if_not esrch) (
+          | (names : namespace uts)
+            (n : now.namespaces uts (o.namespaces uts) = some names) ->
+              by_find claim (now.namespaces network (o.namespaces network)) esrch (
+                | (net : namespace network) ->
+                  find (now.file_tables o.file_table) esrch (
+                    | (table : file_table) ->
+                      ask (offers_unused world now) enomem (
+                        ask (
+                          if_asked f.new_user_namespace (
+                            is_shallow_enough now o.credential
+                          )
+                        ) enospc (
+                          ask (may_relocate world now t o f) eperm (
+                            done (relocation world now o f give names net table)
+                          )
+                        )
+                      )
+                  )
+              ) (if_not esrch) (
+                | (net : namespace network)
+                  (m : now.namespaces network (o.namespaces network) = some net) ->
+                    by_find claim (now.file_tables o.file_table) esrch (
+                      | (table : file_table) ->
+                        ask (offers_unused world now) enomem (
+                          ask (
+                            if_asked f.new_user_namespace (
+                              is_shallow_enough now o.credential
+                            )
+                          ) enospc (
+                            ask (may_relocate world now t o f) eperm (
+                              done (relocation world now o f give names net table)
+                            )
+                          )
+                        )
+                    ) (if_not esrch) (
+                      | (table : file_table)
+                        (held : now.file_tables o.file_table = some table) ->
+                          by_ask claim (offers_unused world now) enomem (
+                            ask (
+                              if_asked f.new_user_namespace (
+                                is_shallow_enough now o.credential
+                              )
+                            ) enospc (
+                              ask (may_relocate world now t o f) eperm (
+                                done (relocation world now o f give names net table)
+                              )
+                            )
+                          ) (if_not enomem) (
+                            | (new : offers_unused world now = true) ->
+                              by_ask claim (
+                                if_asked f.new_user_namespace (
+                                  is_shallow_enough now o.credential
+                                )
+                              ) enospc (
+                                ask (may_relocate world now t o f) eperm (
+                                  done (relocation world now o f give names net table)
+                                )
+                              ) (if_not enospc) (
+                                | (
+                                  shallow : if_asked f.new_user_namespace (
+                                    is_shallow_enough now o.credential
+                                  ) = true
+                                ) ->
+                                  by_ask claim (may_relocate world now t o f) eperm (
+                                    done (relocation world now o f give names net table)
+                                  ) (if_not eperm) (
+                                    | (ok : may_relocate world now t o f = true) ->
+                                      if_done names net table held (
+                                        offer_is_unused world now new
+                                      )
+                                  )
+                              )
+                          )
+                    )
+              )
+        )

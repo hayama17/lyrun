@@ -1,0 +1,37 @@
+// The states that system calls can lead to.
+let env.core.universe.(type)
+
+let env.package.(
+  model.environment.(environment),
+  model.objects.(task_id),
+  model.operations.(apply_all, operations),
+  model.state.(linux_state),
+  model.syscalls.(result, step, syscall),
+)
+
+// The states that calls can lead to from a first one.
+let {pub} reachable : linux_state -> linux_state -> type 0 := chain moves
+
+let {pub} chain :=
+  | (link : linux_state -> linux_state -> type 0) (start : linux_state)
+    : (linux_state -> type 0) -> (
+      | at_start {now : linux_state} (start = now) : chain link start now
+      | then     {
+        now later : linux_state
+      } (chain link start now, link now later) : chain link start later
+    )
+
+// Some task makes some call in some environment, and that leads from now to later.
+let {pub} moves : linux_state -> linux_state -> type 0 := moves_by step apply_all
+
+// Lyren wants the functions as inputs here, since it does not unfold them in a sum.
+let {pub} moves_by :=
+  | (go : environment -> linux_state -> task_id -> syscall -> result)
+    (do : linux_state -> operations -> linux_state) (now later : linux_state)
+    : type 0 -> (
+      | by_call {
+        world : environment
+      } {
+        t : task_id
+      } {call : syscall} {r : result} (go world now t call = r, do now r.work = later)
+    )

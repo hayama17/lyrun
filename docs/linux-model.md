@@ -6,15 +6,26 @@ Linux のカーネルオブジェクトと、その参照関係、操作の意�
 
 ## 今あるもの
 
-| 層 | 状態 | ファイル |
+| 層 | 状態 | 定義（`model/`） |
 | --- | --- | --- |
 | 1. Kernel Objects | **できた** | `objects.lyr` |
-| 2. LinuxState | **できた** | `state.lyr`、`well_formed.lyr`、`updates.lyr`、`example.lyr` |
-| 3. Access Control | **できた** | `capable.lyr`、`access.lyr`、`environment.lyr`、`access_example.lyr`、`namespace_cases.lyr`、`inside_cases.lyr`、`root_cases.lyr` |
-| 4. Operational Semantics | 設計だけ。下に書く | |
+| 2. LinuxState | **できた** | `state.lyr`、`well_formed.lyr`、`updates.lyr` |
+| 3. Access Control | **できた** | `capable.lyr`、`access.lyr`、`environment.lyr` |
+| 4. Operational Semantics | **できた** | `operations.lyr`、`syscalls.lyr`、`history.lyr` |
 | 5. Runtime、6. Properties、7. Proofs | まだ | |
 
-`table.lyr` は、ID からオブジェクトを引く表の部品である。`check.sh` は、全部を検査し、モデルを 1 行ずつ壊す試験も行う。
+### フォルダの分け方
+
+| フォルダ | 中身 | 読むとき |
+| --- | --- | --- |
+| `model/` | Linux の定義。証明は無い | モデルを知りたい。上の表の順に読む |
+| `theorems/` | モデルについて言えたこと | 結論を知りたい。各ファイルの先頭が定理である |
+| `examples/` | 具体的な状態と実行 | 動きを例で見たい。`running.lyr` から読む |
+| `proofs/` | 定理を支える証明 | 証明を直す |
+
+`proofs/calls/` は syscall ごとの証明、`proofs/moves/` は呼び出し 1 回についての証明である。証明が細かく分かれているのは、検査器の上限（E39）がファイルごとに決まっているためである。
+
+`check.sh` は、全部を検査し、モデルを 1 行ずつ壊す試験も行う。
 
 ## Identity、Value、Reference
 
@@ -44,7 +55,7 @@ flowchart LR
     User -->|parent| User
 ```
 
-矢印は `state.lyr` の `refers` が持つ 8 種類の参照で、これ以外に参照は無い。`k` は `uts` か `network` である。
+矢印は `model/state.lyr` の `refers` が持つ 8 種類の参照で、これ以外に参照は無い。`k` は `uts` か `network` である。
 Task を指す矢印は無い。Task は、参照されて生きるのではなく、動いているから生きている。
 
 ## Linux との対応
@@ -106,11 +117,11 @@ Task を指す矢印は無い。Task は、参照されて生きるのではな�
 しかもその最後の状態は、正しい順序で作った状態と等しい。最後の状態を見ても、違いは分からない。
 
 Linux では、参照カウントが 0 になった実体は戻らない。たとえば [`maybe_get_net`](https://github.com/torvalds/linux/blob/v6.12/include/net/net_namespace.h) は、0 なら取得に失敗する。
-モデルでは、これを更新の条件や `well_formed` には入れない。syscall を定義した後で、次の定理として示す。
+モデルでは、これを更新の条件や `well_formed` には入れない。次の定理として、`theorems/lasting.lyr` の `gone_for_good` で証明した。
 
 > 1 ステップの後に生きているものは、直前にも生きていたか、そのステップで作られたものである
 
-この定理があれば、始めと終わりで生きているオブジェクトは、途中でもずっと生きていたと言える。生存を見るのは、syscall の境目だけである。
+この定理から、始めと終わりで生きているオブジェクトは、途中でもずっと生きていたと言える。ただし、生存を見るのは、syscall の境目だけである。
 
 この定理は、`alive` の起点に漏れが無いかの試験にもなる。送信中の fd や bind mount を扱う操作を足すときに、それらを起点に入れ忘れると、証明できなくなる。
 
@@ -121,14 +132,14 @@ Linux では、参照カウントが 0 になった実体は戻らない。た�
 | 層 | 役割 | 状態 |
 | --- | --- | --- |
 | LinuxState | 使った ID を表に残す | できた |
-| Environment | 使われていない ID の中から 1 つ選ぶ | まだ |
-| Trace | 同じ ID が 2 度作られないことを、定理として示す | まだ |
+| Environment | 新しい ID の候補を示す。使用済みの候補は syscall が拒む | できた |
+| syscall の列 | 同じ ID が 2 度作られないことを、定理として示す | できた（`made_only_once`） |
 
-Environment への要求だけでは足りない。「まだ使われていない」を判定する記録が要るためだ。
+候補が使用済みかどうかは、状態の表から判定する。
 
 PID の番号は、Linux で実際に再利用される。PID は ID ではなく名前なので、PID Namespace を足すときに、番号から Task を引く表で表す。
 
-表は無限に埋められるので、使われていない ID が無い状態も `well_formed` である。到達できる状態には必ず残っていることを、`step` を定義した後で示す。
+表は無限に埋められるので、使われていない ID が無い状態も `well_formed` である。その状態では、新しいものを作る syscall がすべて `ENOMEM` で失敗する。到達できる状態に必ず残っていることは、まだ示していない。
 
 ## well_formed
 
@@ -138,7 +149,7 @@ PID の番号は、Linux で実際に再利用される。PID は ID ではな�
 2. 親の無い User Namespace は深さ 0 で、ほかは親より 1 深い。そのため、親をたどると必ず終わる
 3. 親の無い User Namespace は 1 つしかない。Linux の [`init_user_ns`](https://github.com/torvalds/linux/blob/v6.12/kernel/user.c) に当たる
 
-「effective な権限は permitted に含まれる」は入れていない。Linux では常に成り立つが、参照の正しさとは別の話なので、値についての不変条件として次の段階で分けて扱う。
+「effective な権限は permitted に含まれる」は入れていない。Linux では常に成り立つが、参照の正しさとは別の話なので、値についての不変条件として、別の段階で扱う。
 
 | 証明したこと | 名前 |
 | --- | --- |
@@ -149,7 +160,7 @@ PID の番号は、Linux で実際に再利用される。PID は ID ではな�
 
 ### 更新ごとの保存
 
-状態を変える最小の更新は 6 つある。syscall は、次の段階でこれらを組み合わせて書く。更新そのものは、その Task に許されているかを問わない。
+状態を変える最小の更新は 6 つある。syscall は、これらを組み合わせて書く。更新そのものは、その Task に許されているかを問わない。
 
 | 更新 | 使う場面 | `well_formed` が保たれる条件 |
 | --- | --- | --- |
@@ -160,14 +171,14 @@ PID の番号は、Linux で実際に再利用される。PID は ID ではな�
 | `put_file_table` | fd を開く、閉じる、送る、表をコピーする | 指しているファイルがすべてある |
 | `put_open_file` | ファイルを開く、読み進める | 指している先がある |
 
-syscall ごとの保存は、まだ証明していない。syscall の定義が次の段階だからである。
+syscall ごとの保存は、`theorems/lasting.lyr` の `always_well_formed` で証明した。
 
 ### 到達できる状態との違い
 
 `well_formed` は、参照の構造が正しいことだけを言う。起動直後の状態から syscall を重ねて到達できる、とは言わない。
 たとえば、effective が permitted を超える Credential を持つ状態も `well_formed` である。Linux では、この状態には到達できない。
 
-到達できる状態は、`step` を定義した後に `reachable` として帰納的に定義する。「`reachable` なら `well_formed`」を定理として示す。上の例が示しているのは `well_formed` までで、到達できることはまだ示していない。
+到達できる状態は、`model/history.lyr` の `reachable` で帰納的に定義した。`well_formed` な状態から到達できる状態は、`well_formed` である（`always_well_formed`）。下の例が示しているのは `well_formed` までで、到達できることはまだ示していない。
 
 ### 共有、コピー、寿命の例
 
@@ -223,7 +234,7 @@ Environment は断ることしかできない。状態が断ったものを、En
 
 ### 分かったこと
 
-`access_example.lyr` の状態で確かめた。権限の無いユーザー 7 が User Namespace を 1 つ作り、その中に UTS Namespace を 1 つ作った状態である。
+`examples/access_state.lyr` の状態で確かめた。権限の無いユーザー 7 が User Namespace を 1 つ作り、その中に UTS Namespace を 1 つ作った状態である。
 
 | 分かったこと | 名前 |
 | --- | --- |
@@ -245,22 +256,76 @@ Environment は断ることしかできない。状態が断ったものを、En
 - LSM による判定。Environment が断る場合として扱う
 - 実際の判定の順番と、返すエラー番号。`step` を書くときに決める
 
-## 次の段階の設計
+## Operational Semantics
 
-まだ実装していない。
-
-### syscall は操作の列を決める
+`model/syscalls.lyr` にある。
 
 ```
-operations : environment -> linux_state -> task_id -> syscall -> (answer, 操作の列)
-after      = 操作の列を順に適用した状態
-answer     = 成功した値 | errno
+step  : environment -> linux_state -> task_id -> syscall -> (answer, work)
+after = work を順に適用した状態
 ```
 
-状態と副作用を別々に返すと、両者が合うことを後から示さなければならない。そこで、操作を状態の変化の報告ではなく、原因にする。操作の無い変化は、作りの上で起こらない。
+`work` は操作の列である。操作は状態の変化の報告ではなく、原因である。そのため、操作の無い変化は起こらない。
+失敗したときも `work` を返せる。「失敗したら状態は変わらない」は、型では決めていない。
 
-失敗したときも、操作の列を返す。失敗しても状態が変わる syscall があるためだ。[`close`](https://man7.org/linux/man-pages/man2/close.2.html) は、エラーを返しても fd を解放する。
-「失敗したら状態は変わらない」は型に埋め込まず、成り立つ syscall ごとに定理として示す。
+### syscall と Linux の対応
+
+| モデル | Linux | すること |
+| --- | --- | --- |
+| `clone` | `clone(2)` | 新しい Task を作る。Namespace と fd table は、共有するか新しく作る |
+| `unshare` | `unshare(2)` | `clone` と同じものを作り、呼んだ Task に渡す |
+| `setns` | `setns(2)` に `/proc/PID/ns` の fd を渡す | fd が指す Namespace に入る |
+| `sethostname` | `sethostname(2)` | 自分の UTS Namespace に名前を書く |
+| `write_hostname_file` | `/proc/sys/kernel/hostname` を開き、書き、閉じる | 同じ書き込みを、別の権限の判定で行う |
+| `open_namespace` | `/proc/PID/ns/*` を開く | 開いたファイルを作り、fd を 1 つ使う |
+| `close` | `close(2)` | fd を 1 つ空ける |
+| `capset` | `capset(2)` | capability を減らす |
+| `exit` | `exit(2)` | Task を終える |
+
+`clone` と `unshare` で User Namespace も作るときは、先に User Namespace を作る。ほかの Namespace は、その中の権限で作る。
+新しい UTS Namespace は、元の名前を写して始まる。
+
+### 証明したこと
+
+どれも、あらゆる Environment と、あらゆる syscall の列について成り立つ。`reachable start later` は、`start` から syscall を何回か呼んで `later` に着けることを表す。
+
+| 定理 | 意味 |
+| --- | --- |
+| `always_well_formed` | 参照の正しい状態から始めれば、参照は壊れない |
+| `gone_for_good` | 一度死んだオブジェクトは、生き返らない |
+| `made_only_once` | 一度使った ID で、新しいオブジェクトは作られない |
+| `a_rename_is_always_written` | 許された `sethostname` は、元の名前が同じでも必ず書く |
+| `stays` と `a_call_is_bounded` | 下に書く「閉じた集合」の外には出ない |
+
+`gone_for_good` から、2 つの時点で生きているオブジェクトは、その間も生きていたと言える。
+「途中も生きていたか」を別に記録する必要は無くなった。
+
+`stays` は、隔離性の証明の土台になる。次の 2 つを満たすオブジェクトの集合を考える。
+
+- 動いている Task を、すべて含む
+- 中のオブジェクトが参照するものも、すべて含む
+
+syscall が作るものもこの集合に入るなら、どの syscall の後でも、集合はこの 2 つを満たす。
+
+コンテナだけの集合は、ホストの Task を含まないので、このままでは扱えない。「動いている Task をすべて」を「ある Task の集まり」に弱めるのは、Properties の段階で行う。
+
+証明は次の順に積み上がる。
+
+1. `proofs/calls/rules.lyr`: syscall ごとに示すこと（`sound`）。同じフォルダのほかのファイルが、それを 1 つずつ示す
+2. `proofs/calls/bounds.lyr`: どの syscall でも同じ形になる結論。`every_call.lyr` が、全 syscall をまとめる
+3. `proofs/moves/`: 呼び出し 1 回で保たれること
+4. `theorems/lasting.lyr`: 呼び出しの列についての定理
+
+### ID は Environment が選び、使用済みなら失敗する
+
+前の設計では、「Environment は使われていない ID を選ぶ」と仮定するつもりだった。今は仮定していない。
+Environment は候補を `offered` で示すだけである。候補が使用済みなら、syscall は資源が足りないときと同じように失敗する。
+
+- 定理に前提が要らなくなり、すべての Environment で成り立つ
+- 前提を満たす Environment が無くて、定理が空振りになる心配も無い
+
+ID の候補が使用済みなら `ENOMEM`、fd の番号が使用済みなら `EMFILE` を返す。
+Linux は、空いている中で最小の fd を選ぶ。モデルは、空いていればどれでも許す。Linux の動きはその 1 つなので、定理は Linux にも当てはまる。
 
 ### 変化、操作、観測を分ける
 
@@ -270,9 +335,9 @@ answer     = 成功した値 | errno
 | 操作の発生 | 操作の列。これを基本にする |
 | 外からの観測 | 状態のうち、その Task に見える部分。状態から導く |
 
-「操作の列に無いオブジェクトは変わらない」だけでは、同じ値での上書きの記録漏れが見つからない。「同じ名前なら操作を出さない」と `sethostname` を定義しても、次の状態は正しくなるからだ。これは 2 段階で防ぐ。
+「操作の列に無いオブジェクトは変わらない」だけでは、同じ値での上書きの記録漏れが見つからない。仮に「同じ名前なら操作を出さない」と `sethostname` を定義しても、次の状態は正しくなるからだ。これは 2 段階で防ぐ。
 
-- **モデルの中:** `sethostname` が出す操作は、元のホスト名に依存しない、と証明する。上の誤った定義は、元の名前を見て分かれるので証明できない。[Linux のソース](https://github.com/torvalds/linux/blob/v6.12/kernel/sys.c)も、元の名前と比べずに書き込む
+- **モデルの中:** `a_rename_is_always_written` が、元の名前が何であっても書く操作が出ることを示す。上の誤った定義では証明できない。[Linux のソース](https://github.com/torvalds/linux/blob/v6.12/kernel/sys.c)も、元の名前と比べずに書き込む
 - **モデルの外:** ソースとの対応と、実機での試験で確かめる
 
 操作の列が Linux と一致することは、モデルの中では証明できない。ここは信頼する部分である。
@@ -294,7 +359,7 @@ answer     = 成功した値 | errno
 
 ### Environment
 
-状態から導けるものは、すべて Access Control で導く。Environment に置くのは、モデルに無い機能が決めることだけである。判定に使う部分は `environment.lyr` に書いた。新しい ID と資源不足は、`step` を書くときに足す。
+状態から導けるものは、すべて Access Control で導く。Environment に置くのは、モデルに無い機能が決めることだけである。判定に使う部分は `model/environment.lyr` に書いた。新しい ID の候補も、ここにある。
 
 | 判定 | 状態から導く部分 | Environment に置く部分 | 外せるとき |
 | --- | --- | --- | --- |
@@ -302,15 +367,33 @@ answer     = 成功した値 | errno
 | ホスト名の sysctl に書けるか | ユーザーが root か | `/proc/sys` が書き込める形で見えるか | Mount を足したとき |
 | User Namespace を作れるか | 深さ | chroot の中か。ユーザーに対応する番号があるか。数の上限 | Mount と UID の対応表を足したとき |
 | User Namespace に入れるか | 権限と、今居る所との違い | スレッドが 1 つか。`fs_struct` を共有していないか | スレッドグループを足したとき |
-| 新しい ID | 使われていないこと | どれが選ばれるか | 外さない。カーネルが選ぶ |
+| 新しい ID | 使われていないこと | どれが候補になるか | 外さない。カーネルが選ぶ |
 | 資源不足、LSM による拒否 | 無し | 起きるかどうか | 外さない |
 
 Environment は、状態が変わると変わりうる。たとえば `/proc` を付け替えると、見える Task が変わる。そのため、次のようにする。
 
-- `operations` の引数として、**1 ステップごとに**渡す。`linux_state` の中には置かない
+- `step` の引数として、**1 ステップごとに**渡す。`linux_state` の中には置かない
 - ずっと変わらないとは仮定しない。定理に要る場合は、「どのステップでも、その時の状態に対してこう答える」という前提として書く
 
 前のモデルは `may_open` を状態の中に置き、どの操作でも変わらないとしていた。これは、書かれていない仮定だった。
+
+### 実機で確かめたこと
+
+Linux 6.18.35 のコンテナで、次の動きがモデルと一致した。
+
+- 新しい UTS Namespace は、元の名前で始まる。そこで名前を変えても、元の名前は変わらない
+- コピーした fd table には、後から開いた fd が見えない。共有した fd table には見える
+- 同じ名前を書いても、書き込みの通知が届く
+
+### 扱っていない syscall
+
+- `dup` と、ソケットで fd を送ること
+- `pidfd` を渡す `setns`
+- `setuid` と `execve`
+- `read` と `poll`
+- スレッドを作る `clone`
+
+fd を送れるようになると、Task が新しいオブジェクトに届く道が増える。隔離性を主張する前に、足すかどうかを決める必要がある。
 
 ## モデル全体の仮定
 

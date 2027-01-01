@@ -1,0 +1,147 @@
+// A call that goes on past offers_unused has only new identities in its offer.
+let env.core.(bool.(true), universe.(type))
+
+let env.std.proof.truth.(and, first, second)
+
+let env.package.(
+  model.environment.(environment),
+  model.objects.(file_table, network, open_file, user_namespace, uts),
+  model.state.(
+    linux_state, the_file_table, the_namespace, the_open_file, the_task,
+    the_user_namespace, unused
+  ),
+  model.syscalls.(is_free, offers_unused),
+  model.table.(is_there,   option),
+  proofs.calls.rules.(free_is_unused),
+)
+
+let {pub} all_unused : environment -> linux_state -> type 0 :=
+  | world now -> (
+    task    : unused now (the_task world.offered.task),
+    uts     : unused now (the_namespace (k := uts, n := world.offered.namespaces uts)),
+    network : unused now (
+      the_namespace (k := network, n := world.offered.namespaces network)
+    ),
+    user_namespace : unused now (the_user_namespace world.offered.user_namespace),
+    file_table     : unused now (the_file_table     world.offered.file_table),
+    open_file      : unused now (the_open_file      world.offered.open_file)
+  )
+
+let {pub} offer_is_unused :
+  ∀ (world : environment) (now : linux_state) ->
+    offers_unused world now = true -> all_unused world now := opaque
+      | world now ok ->
+        take_apart (now.tasks world.offered.task) (
+          now.namespaces uts (world.offered.namespaces uts)
+        ) (
+          now.namespaces network (world.offered.namespaces network)
+        ) (
+          now.user_namespaces world.offered.user_namespace
+        ) (
+          now.file_tables world.offered.file_table
+        ) (now.open_files world.offered.open_file) ok
+
+let take_apart :
+  ∀ {a b c d e f : type 0} (p : option a) (q : option b) (r : option c) (s : option d)
+      (v : option e) (w : option f) ->
+    and (is_free p) (
+      and (is_free q) (and (is_free r) (and (is_free s) (and (is_free v) (is_free w))))
+    ) = true ->
+    (
+      task           : is_there p -> 1 ≤ 0,
+      uts            : is_there q -> 1 ≤ 0,
+      network        : is_there r -> 1 ≤ 0,
+      user_namespace : is_there s -> 1 ≤ 0,
+      file_table     : is_there v -> 1 ≤ 0,
+      open_file      : is_there w -> 1 ≤ 0
+    ) :=
+  opaque
+    | {a b c d e f : type 0} (p : option a) (q : option b) (r : option c) (s : option d)
+      (v : option e) (w : option f) (
+        ok : and (is_free p) (
+          and (is_free q) (
+            and (is_free r) (and (is_free s) (and (is_free v) (is_free w)))
+          )
+        ) = true
+      ) -> (
+        task := free_is_unused p (
+          first (is_free p) (
+            and (is_free q) (
+              and (is_free r) (and (is_free s) (and (is_free v) (is_free w)))
+            )
+          ) ok
+        ),
+        uts := free_is_unused q (
+          first (is_free q) (
+            and (is_free r) (and (is_free s) (and (is_free v) (is_free w)))
+          ) (
+            second (is_free p) (
+              and (is_free q) (
+                and (is_free r) (and (is_free s) (and (is_free v) (is_free w)))
+              )
+            ) ok
+          )
+        ),
+        network := free_is_unused r (
+          first (is_free r) (and (is_free s) (and (is_free v) (is_free w))) (
+            second (is_free q) (
+              and (is_free r) (and (is_free s) (and (is_free v) (is_free w)))
+            ) (
+              second (is_free p) (
+                and (is_free q) (
+                  and (is_free r) (and (is_free s) (and (is_free v) (is_free w)))
+                )
+              ) ok
+            )
+          )
+        ),
+        user_namespace := free_is_unused s (
+          first (is_free s) (and (is_free v) (is_free w)) (
+            second (is_free r) (and (is_free s) (and (is_free v) (is_free w))) (
+              second (is_free q) (
+                and (is_free r) (and (is_free s) (and (is_free v) (is_free w)))
+              ) (
+                second (is_free p) (
+                  and (is_free q) (
+                    and (is_free r) (and (is_free s) (and (is_free v) (is_free w)))
+                  )
+                ) ok
+              )
+            )
+          )
+        ),
+        file_table := free_is_unused v (
+          first (is_free v) (is_free w) (
+            second (is_free s) (and (is_free v) (is_free w)) (
+              second (is_free r) (and (is_free s) (and (is_free v) (is_free w))) (
+                second (is_free q) (
+                  and (is_free r) (and (is_free s) (and (is_free v) (is_free w)))
+                ) (
+                  second (is_free p) (
+                    and (is_free q) (
+                      and (is_free r) (and (is_free s) (and (is_free v) (is_free w)))
+                    )
+                  ) ok
+                )
+              )
+            )
+          )
+        ),
+        open_file := free_is_unused w (
+          second (is_free v) (is_free w) (
+            second (is_free s) (and (is_free v) (is_free w)) (
+              second (is_free r) (and (is_free s) (and (is_free v) (is_free w))) (
+                second (is_free q) (
+                  and (is_free r) (and (is_free s) (and (is_free v) (is_free w)))
+                ) (
+                  second (is_free p) (
+                    and (is_free q) (
+                      and (is_free r) (and (is_free s) (and (is_free v) (is_free w)))
+                    )
+                  ) ok
+                )
+              )
+            )
+          )
+        )
+      )

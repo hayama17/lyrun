@@ -7,34 +7,38 @@ cd "$(dirname "$0")"
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
-pass() { "$LYR" check --dependent "$1.lyr" >"$work/$1.log" 2>&1 && echo "ok    $1" || { echo "FAIL  $1"; cat "$work/$1.log"; }; }
+pass() { local log; log=$(mktemp "$work/XXXXXX"); "$LYR" check --dependent "$1" >"$log" 2>&1 && echo "ok    $1" || { echo "FAIL  $1"; cat "$log"; }; }
 # title, file to change, sed script, file and name of the proof that must fail
 refuse() {
-  local d; d=$(mktemp -d "$work/XXXXXX"); cp ./*.lyr "$d"
+  local d; d=$(mktemp -d "$work/XXXXXX"); cp -R .config.lyr model theorems proofs examples "$d"
   sed "$3" "$2.lyr" >"$d/$2.lyr"
   if cmp -s "$2.lyr" "$d/$2.lyr"; then echo "FAIL  $1: nothing changed"; return; fi
   if "$LYR" check --dependent "$d/$4.lyr" >"$d/log" 2>&1; then echo "FAIL  $1: accepted"; return; fi
   local line name
-  line=$(sed -nE "1s/.*\/$4\.lyr:([0-9]+):.*error\[E3[78]\].*/\1/p" "$d/log")
+  line=$(sed -nE "1s|.*$4\.lyr:([0-9]+):.*error\[E3[78]\].*|\1|p" "$d/log")
   name=$([ -n "$line" ] && head -n "$line" "$d/$4.lyr" | sed -nE 's/^let (\{pub\} )?([a-z_]+).*/\2/p' | tail -1)
   if [ "$name" = "$5" ]; then echo "ok    $1: $4.$5 fails"; else echo "FAIL  $1: failed in '$name'"; cat "$d/log"; fi
 }
 
 {
-  for f in *.lyr; do pass "${f%.lyr}" & done
-  refuse "a task may refer to anything" updates 's/well_formed now -> task_within (present now) new ->/well_formed now -> 0 = 0 ->/' updates put_task_fits &
-  refuse "a user namespace may be replaced" updates 's/(present now (the_user_namespace u) -> 1 ≤ 0)/(0 = 0)/' updates add_user_namespace_fits &
-  refuse "a call changes the table of another task" example '/^let {pub} first_opens :/,/^$/s/) (files 0) two_descriptors/) (files 1) two_descriptors/' example shared_table_shows_it &
-  refuse "a task that ended still holds its objects" state 's/(is_active (now.tasks t)) : alive now/(0 = 0) : alive now/' well_formed living_are_in &
-  refuse "a second first user namespace may be added" updates 's/only first v v_old/v_old/' updates still_one_first &
-  refuse "the identity of an ended task is free again" updates 's/some finished/none/' example ended_is_not_unused &
-  refuse "task 0 does not open in time" example '/^let {pub} opened :/,/^$/s/leading_to (ns 1)/leading_to (ns 0)/' example descriptor_keeps_namespace &
-  refuse "a maker has no power from outside" capable 's/o.creator = who.user/o.creator = o.creator/' capable made_has_reason &
-  refuse "a capability counts everywhere" capable '/^let here_or :/,/^$/s/-> otherwise) d/-> who.effective c) d/' capable here_has_reason &
-  refuse "setns asks only for power over the target" access '/^let {pub} may_enter_namespace :/,/^$/s/sys_admin who.within/sys_admin (userns 1)/;s/userns_decided, uts/userns, userns_decided, uts/' access entering_needs_power_at_home &
-  refuse "a less powerful task may look" access '/^let {pub} may_inspect_as_peer :/,/^$/s/whom.permitted who.effective/who.effective who.effective/' root_cases only_equals_are_open &
-  refuse "the environment can grant" access '/^let {pub} may_open_namespaces :/,/^$/s/-> and (/-> or (/' access opening_needs_power &
-  refuse "root needs a capability for the file" access '/^let {pub} may_write_hostname_file :/,/^$/s/is_root who.user/who.effective sys_admin/' root_cases root_needs_no_capability_for_the_file &
+  for f in $(find model theorems proofs examples -name "*.lyr"); do pass "$f" & done
+  refuse "a task may refer to anything" proofs/updates 's/well_formed now -> task_within (present now) new ->/well_formed now -> 0 = 0 ->/' proofs/updates put_task_fits &
+  refuse "a user namespace may be replaced" proofs/updates 's/(present now (the_user_namespace u) -> 1 ≤ 0)/(0 = 0)/' proofs/updates add_user_namespace_fits &
+  refuse "a call changes the table of another task" examples/sharing '/^let {pub} first_opens :/,/^$/s/) (files 0) two_descriptors/) (files 1) two_descriptors/' examples/sharing shared_table_shows_it &
+  refuse "a task that ended still holds its objects" model/state 's/(is_active (now.tasks t)) : alive now/(0 = 0) : alive now/' proofs/references living_are_in &
+  refuse "a second first user namespace may be added" proofs/updates 's/only first v v_old/v_old/' proofs/updates still_one_first &
+  refuse "the identity of an ended task is free again" model/updates 's/some finished/none/;s/put, some/none, put, some/' proofs/used one_keeps_used &
+  refuse "task 0 does not open in time" examples/lifetime '/^let {pub} opened :/,/^$/s/leading_to (ns 1)/leading_to (ns 0)/' examples/lifetime descriptor_keeps_namespace &
+  refuse "a maker has no power from outside" model/capable 's/(made : creator = who.user) -> true/(made : creator = who.user) -> false/' theorems/capability made_has_reason &
+  refuse "a capability counts everywhere" model/capable '/^let {pub} here_or :/,/^$/s/-> otherwise) d/-> who.effective c) d/' theorems/capability here_has_reason &
+  refuse "setns asks only for power over the target" model/access '/^let {pub} may_enter_namespace :/,/^$/s/sys_admin who.within/sys_admin (userns 1)/;s/userns_decided, uts/userns, userns_decided, uts/' theorems/access entering_needs_power_at_home &
+  refuse "a less powerful task may look" model/access '/^let {pub} may_inspect_as_peer :/,/^$/s/whom.permitted who.effective/who.effective who.effective/' examples/root_cases only_equals_are_open &
+  refuse "the environment can grant" model/access '/^let {pub} may_open_namespaces :/,/^$/s/-> and (/-> or (/' theorems/access opening_needs_power &
+  refuse "root needs a capability for the file" model/access '/^let {pub} may_write_hostname_file :/,/^$/s/is_root who.user/who.effective sys_admin/' examples/root_cases root_needs_no_capability_for_the_file &
+  refuse "a rename leaves the name as it is" model/syscalls '/^let {pub} rename :/,/^$/s/content := new/content := old.content/' theorems/renaming rename_writes &
+  refuse "clone does not ask if the identities are unused" model/syscalls '/^let {pub} relocate :/,/^$/s/ask (offers_unused world now)/ask (if_asked false (offers_unused world now))/' proofs/calls/relocate refused_or_done &
+  refuse "the child shares the descriptors" model/syscalls '/^let {pub} relocated :/,/^$/s/f.new_file_table/false/' proofs/calls/relocation with_home &
+  refuse "a new user namespace is as deep as its parent" model/syscalls '/^let {pub} new_space :/,/^$/s/ + 1//' proofs/calls/relocation relocation_is_unused &
   wait
 } | tee "$work/all"
 ! grep -q '^FAIL' "$work/all"

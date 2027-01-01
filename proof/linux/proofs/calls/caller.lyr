@@ -1,0 +1,205 @@
+// Every call but clone and unshare is sound. Each proof goes through the same questions as
+// the call.
+let env.core.(
+  bool.(bool, true),
+  proof.(refl),
+  universe.(type),
+)
+
+let env.std.proof.truth.(and)
+
+let env.package.(
+  model.access.(covers_all),
+  model.objects.(
+    active, capability, descriptor, descriptor_entry, fd_decided, file_table, hostname,
+    namespace, task_id, task_object, uts
+  ),
+  model.operations.(change_task, finish_task, one, write_file_table, write_namespace),
+  model.state.(linux_state, object, the_open_file, the_task),
+  model.syscalls.(
+    ask, done, ebadf, eperm, errno, esrch, find, let_go, limit, rename, with_credential
+  ),
+  model.table.(if_there, none, put, some),
+  model.well_formed.(task_within, well_formed),
+  proofs.calls.rules.(
+    by_ask, by_find, from_file_table, from_namespace, from_task, refusal_is_sound, sound
+  ),
+  proofs.holding.(closed),
+  proofs.table.(at_put),
+)
+
+let {pub} rename_is_sound :
+  ∀ (set : object -> type 0) (now : linux_state) (t : task_id) (o : task_object)
+      (new : hostname) (why : errno) (allowed : bool) ->
+    now.tasks t = some (active o) ->
+    sound set now t (0 = 0) (rename now o new why allowed) := opaque
+      | set now t o new why allowed found ->
+        by_find (sound set now t (0 = 0)) (
+          now.namespaces uts (o.namespaces uts)
+        ) esrch (
+          | (old : namespace uts) ->
+            ask allowed why (
+              done (
+                one (
+                  write_namespace (
+                    k := uts,
+                    n := o.namespaces uts,
+                    o := (owner := old.owner, content := new)
+                  )
+                )
+              )
+            )
+        ) (refusal_is_sound set now t (0 = 0) esrch) (
+          | (old : namespace uts)
+            (there : now.namespaces uts (o.namespaces uts) = some old) ->
+              by_ask (sound set now t (0 = 0)) allowed why (
+                done (
+                  one (
+                    write_namespace (
+                      k := uts,
+                      n := o.namespaces uts,
+                      o := (owner := old.owner, content := new)
+                    )
+                  )
+                )
+              ) (refusal_is_sound set now t (0 = 0) why) (
+                | (ok : allowed = true) -> (
+                  unused := refl,
+                  refers :=
+                    | (shut : closed set now) (caller : set (the_task t)) (s : 0 = 0)
+                      (made : 0 = 0) ->
+                        from_namespace set now uts (o.namespaces uts) old there shut (
+                          (from_task set now t o found shut caller).namespaces uts
+                        ),
+                  spaces :=
+                    | (h : well_formed now) -> refl
+                )
+              )
+        )
+
+let {pub} exit_is_sound :
+  ∀ (set : object -> type 0) (now : linux_state) (t : task_id) ->
+    sound set now t (0 = 0) (done (one (finish_task t))) := opaque
+      | set now t -> (
+        unused := refl,
+        refers :=
+          | (shut : closed set now) (caller : set (the_task t)) (s : 0 = 0)
+            (made : 0 = 0) -> refl,
+        spaces :=
+          | (h : well_formed now) -> refl
+      )
+
+let {pub} limit_is_sound :
+  ∀ (set : object -> type 0) (now : linux_state) (t : task_id) (o : task_object)
+      (permitted effective : capability -> bool) ->
+    now.tasks t = some (active o) ->
+    sound set now t (0 = 0) (limit t o permitted effective) := opaque
+      | set now t o permitted effective found ->
+        by_ask (sound set now t (0 = 0)) (
+          and (
+            covers_all permitted o.credential.permitted
+          ) (covers_all effective permitted)
+        ) eperm (
+          done (
+            one (
+              change_task (
+                t := t,
+                o := with_credential o (
+                  user      := o.credential.user,
+                  within    := o.credential.within,
+                  permitted := permitted,
+                  effective := effective
+                )
+              )
+            )
+          )
+        ) (refusal_is_sound set now t (0 = 0) eperm) (
+          | (
+            ok : and (
+              covers_all permitted o.credential.permitted
+            ) (covers_all effective permitted) = true
+          ) ->
+            change_is_sound set now t (
+              with_credential o (
+                user      := o.credential.user,
+                within    := o.credential.within,
+                permitted := permitted,
+                effective := effective
+              )
+            ) (
+              | (shut : closed set now) (caller : set (the_task t)) -> (
+                namespaces     := (from_task set now t o found shut caller).namespaces,
+                user_namespace := (
+                  from_task set now t o found shut caller
+                ).user_namespace,
+                file_table := (from_task set now t o found shut caller).file_table
+              )
+            )
+        )
+
+let {pub} closing_is_sound :
+  ∀ (set : object -> type 0) (now : linux_state) (t : task_id) (o : task_object)
+      (d : descriptor) ->
+    now.tasks t = some (active o) -> sound set now t (0 = 0) (let_go now o d) := opaque
+      | set now t o d found ->
+        by_find (sound set now t (0 = 0)) (now.file_tables o.file_table) ebadf (
+          | (table : file_table) ->
+            find (table d) ebadf (
+              | (entry : descriptor_entry) ->
+                done (
+                  one (
+                    write_file_table (
+                      f := o.file_table,
+                      o := put fd_decided table d none
+                    )
+                  )
+                )
+            )
+        ) (refusal_is_sound set now t (0 = 0) ebadf) (
+          | (table : file_table) (there : now.file_tables o.file_table = some table) ->
+            by_find (sound set now t (0 = 0)) (table d) ebadf (
+              | (entry : descriptor_entry) ->
+                done (
+                  one (
+                    write_file_table (
+                      f := o.file_table,
+                      o := put fd_decided table d none
+                    )
+                  )
+                )
+            ) (refusal_is_sound set now t (0 = 0) ebadf) (
+              | (entry : descriptor_entry) (used : table d = some entry) -> (
+                unused := refl,
+                refers :=
+                  | (shut : closed set now) (caller : set (the_task t)) (s : 0 = 0)
+                    (made : 0 = 0) (x : descriptor) ->
+                      at_put fd_decided (
+                        if_there (
+                          | (e : descriptor_entry) -> set (the_open_file e.file)
+                        )
+                      ) table d none x (| (same : x = d) -> refl) (
+                        from_file_table set now o.file_table table there shut (
+                          from_task set now t o found shut caller
+                        ).file_table x
+                      ),
+                spaces :=
+                  | (h : well_formed now) -> refl
+              )
+            )
+        )
+
+// Any change of the caller is sound if what it refers to then is in the set.
+let {pub} change_is_sound :
+  ∀ (set : object -> type 0) (now : linux_state) (t : task_id) (new : task_object) ->
+    (closed set now -> set (the_task t) -> task_within set new) ->
+    sound set now t (0 = 0) (done (one (change_task (t := t, o := new)))) := opaque
+      | set now t new fits -> (
+        unused := refl,
+        refers :=
+          | (shut : closed set now) (caller : set (the_task t)) (s made : 0 = 0) -> (
+            caller,
+            fits shut caller
+          ),
+        spaces :=
+          | (h : well_formed now) -> refl
+      )

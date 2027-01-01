@@ -1,14 +1,12 @@
-// What a user without power may do in the state of access_example.lyr. inside_cases.lyr
+// What a user without power may do in the state of access_state.lyr. inside_cases.lyr
 // goes on from there.
-let env.core.(
-  bool.(false, true),
-  proof.(refl),
-  universe.(type),
-)
+let env.core.(bool.(false, true), proof.(refl))
 
-let env.access.(may_create_namespace, may_create_user_namespace, may_enter_namespace,)
-let env.access_example.(nobody_special, open_world, with_its_uts,)
-let env.objects.(ns, task, user, userns, uts)
+let env.package.(
+  examples.access_state.(nobody_special, open_world, with_its_uts),
+  model.access.(may_create_namespace, may_create_user_namespace, may_enter_namespace),
+  model.objects.(ns, task, user, userns, uts),
+)
 
 // A user without power can still make a user namespace, and has power there but not at home.
 let {pub} makes_a_user_namespace :

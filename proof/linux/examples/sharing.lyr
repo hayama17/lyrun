@@ -1,0 +1,105 @@
+// Sharing and copying a table of descriptors, in the tables alone.
+let env.core.(
+  bool.(false),
+  num.(nat),
+  proof.(elim, refl),
+)
+
+let env.package.(
+  examples.booted.(
+    booted, booted_is_well_formed, first_namespaces, holding_table, one_descriptor,
+    one_descriptor_within
+  ),
+  model.objects.(
+    descriptor, descriptor_entry, fd, fd_decided, file, file_table, files,
+    namespace_file, namespace_id, ns, open_file, other_file, task, task_id, task_life,
+    task_object, user_namespace, uts
+  ),
+  model.state.(linux_state, the_task),
+  model.table.(none, option, put, some),
+  model.updates.(put_file_table, put_open_file, put_task),
+  model.well_formed.(well_formed),
+  proofs.updates.(put_file_table_fits, put_task_fits),
+)
+
+// A second task that shares every object with the first one. Nothing is isolated, and the
+// state is well formed.
+let {pub} sharing : linux_state := put_task booted (task 1) (
+  holding_table (files 0) first_namespaces
+)
+
+let {pub} sharing_is_well_formed : well_formed sharing := put_task_fits booted (
+  task 1
+) (holding_table (files 0) first_namespaces) (booted_is_well_formed) (
+  booted_is_well_formed.references (the_task (task 0))
+)
+
+// A second task with a copy of the file table, as fork makes it.
+let {pub} copying : linux_state := put_task (
+  put_file_table booted (files 1) one_descriptor
+) (task 1) (holding_table (files 1) first_namespaces)
+
+let {pub} copying_is_well_formed : well_formed copying := put_task_fits (
+  put_file_table booted (files 1) one_descriptor
+) (task 1) (holding_table (files 1) first_namespaces) (
+  put_file_table_fits booted (files 1) one_descriptor booted_is_well_formed (
+    one_descriptor_within booted refl
+  )
+) (
+  namespaces     := (booted_is_well_formed.references (the_task (task 0))).namespaces,
+  user_namespace := refl,
+  file_table     := refl
+)
+
+// Task 0 opens the file of its UTS namespace as descriptor 1.
+let {pub} first_opens : linux_state -> linux_state :=
+  | now ->
+    put_file_table (
+      put_open_file now (file 1) (leading_to (ns 0))
+    ) (files 0) two_descriptors
+
+let {pub} leading_to : namespace_id uts -> open_file :=
+  | n -> (target := namespace_file (k := uts, n := n), position := 0)
+
+let {pub} two_descriptors : file_table := put fd_decided one_descriptor (fd 1) (
+  some second_entry
+)
+
+let {pub} second_entry : descriptor_entry := (
+  file          := file 1,
+  close_on_exec := false
+)
+
+let {pub} entry_of : linux_state -> task_id -> descriptor -> option descriptor_entry :=
+  | now t d ->
+    elim (| (entry : option task_life) -> option descriptor_entry) none (
+      | (life : task_life) ->
+        elim (| (life : task_life) -> option descriptor_entry) (
+          | (o : task_object) ->
+            elim (
+              | (f : option file_table) -> option descriptor_entry
+            ) none (| (f : file_table) -> f d) (now.file_tables o.file_table)
+        ) none life
+    ) (now.tasks t)
+
+let {pub} shared_table_shows_it :
+  entry_of (first_opens sharing) (task 1) (fd 1) = some second_entry := refl
+
+let {pub} copied_table_does_not :
+  entry_of (first_opens copying) (task 1) (fd 1) = none := refl
+
+// The copy still names the same open file, so its position moves for both tasks.
+let {pub} first_reads : linux_state -> linux_state :=
+  | now -> put_open_file now (file 0) (target := other_file, position := 5)
+
+let {pub} position_of : linux_state -> task_id -> descriptor -> option nat :=
+  | now t d ->
+    elim (| (e : option descriptor_entry) -> option nat) none (
+      | (e : descriptor_entry) ->
+        elim (
+          | (f : option open_file) -> option nat
+        ) none (| (f : open_file) -> some f.position) (now.open_files e.file)
+    ) (entry_of now t d)
+
+let {pub} copied_table_shares_position :
+  position_of (first_reads copying) (task 1) (fd 0) = some 5 := refl

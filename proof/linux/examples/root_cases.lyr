@@ -1,15 +1,13 @@
-// What root may do without a capability in the state of access_example.lyr.
-let env.core.(
-  bool.(false, true),
-  proof.(refl),
-  universe.(type),
-)
+// What root may do without a capability in the state of access_state.lyr.
+let env.core.(bool.(false, true), proof.(refl))
 
-let env.access.(
-  may_inspect, may_open_namespaces, may_set_hostname, may_write_hostname_file,
+let env.package.(
+  examples.access_state.(holding, nobody_special, open_world, populated),
+  model.access.(
+    may_inspect, may_open_namespaces, may_set_hostname, may_write_hostname_file
+  ),
+  model.objects.(task, user),
 )
-let env.access_example.(holding, nobody_special, open_world, populated)
-let env.objects.(task, user)
 
 // Root without a capability cannot call sethostname, and can write the file.
 let {pub} root_needs_no_capability_for_the_file :
