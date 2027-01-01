@@ -10,12 +10,13 @@ let env.std.proof.(path.(cong, symm, trans), truth.(carry))
 
 let env.table.(if_there, is_there, option, some)
 let env.objects.(
-  credential, descriptor, descriptor_entry, file_table, file_table_id, file_target,
-  kind, namespace, namespace_file, namespace_id, open_file, open_file_id, task_id,
-  task_object, user_namespace, user_namespace_file, user_namespace_id,
+  active, credential, descriptor, descriptor_entry, file_table, file_table_id,
+  file_target, kind, namespace, namespace_file, namespace_id, open_file, open_file_id,
+  task_id, task_life, task_object, user_namespace, user_namespace_file,
+  user_namespace_id,
 )
 let env.state.(
-  alive, linux_state, object, present, refers, the_file_table, the_namespace,
+  alive, is_active, linux_state, object, present, refers, the_file_table, the_namespace,
   the_open_file, the_task, the_user_namespace,
 )
 
@@ -34,7 +35,7 @@ let {pub} well_formed : linux_state -> type 0 :=
 let {pub} refers_within : (object -> type 0) -> linux_state -> object -> type 0 :=
   | set now o ->
     elim (| (o : object) -> type 0) (
-      | (t : task_id) -> if_there (task_within set) (now.tasks t)
+      | (t : task_id) -> if_there (life_within set) (now.tasks t)
     ) (
       | (m : (k : kind, n : namespace_id k)) ->
         if_there (namespace_within set m.k) (now.namespaces m.k m.n)
@@ -44,6 +45,10 @@ let {pub} refers_within : (object -> type 0) -> linux_state -> object -> type 0 
     ) (
       | (f : file_table_id) -> if_there (file_table_within set) (now.file_tables f)
     ) (| (f : open_file_id) -> if_there (open_file_within set) (now.open_files f)) o
+
+// A finished task refers to nothing.
+let {pub} life_within : (object -> type 0) -> task_life -> type 0 :=
+  | set life -> elim (| (life : task_life) -> type 0) (task_within set) (0 = 0) life
 
 let {pub} task_within : (object -> type 0) -> task_object -> type 0 :=
   | set o -> (
@@ -106,17 +111,18 @@ let {pub} follow :
         elim (
           | (a b : object) (edge : refers now a b) -> refers_within set now a -> set b
         ) (
-          | {t : task_id} {o : task_object} {k : kind} (found : now.tasks t = some o)
-            (h : if_there (task_within set) (now.tasks t)) ->
-              (carry (if_there (task_within set)) found h).namespaces k
+          | {t : task_id} {o : task_object} {k : kind}
+            (found : now.tasks t = some (active o))
+            (h : if_there (life_within set) (now.tasks t)) ->
+              (carry (if_there (life_within set)) found h).namespaces k
         ) (
-          | {t : task_id} {o : task_object} (found : now.tasks t = some o)
-            (h : if_there (task_within set) (now.tasks t)) ->
-              (carry (if_there (task_within set)) found h).user_namespace
+          | {t : task_id} {o : task_object} (found : now.tasks t = some (active o))
+            (h : if_there (life_within set) (now.tasks t)) ->
+              (carry (if_there (life_within set)) found h).user_namespace
         ) (
-          | {t : task_id} {o : task_object} (found : now.tasks t = some o)
-            (h : if_there (task_within set) (now.tasks t)) ->
-              (carry (if_there (task_within set)) found h).file_table
+          | {t : task_id} {o : task_object} (found : now.tasks t = some (active o))
+            (h : if_there (life_within set) (now.tasks t)) ->
+              (carry (if_there (life_within set)) found h).file_table
         ) (
           | {f : file_table_id} {o : file_table} {d : descriptor} {e : descriptor_entry}
             (found : (now.file_tables f = some o, o d = some e))
@@ -152,15 +158,15 @@ let {pub} follow :
               ) found.1 (carry (if_there (user_namespace_within set)) found.0 h)
         ) edge
 
-// A set that has the tasks and what its members refer to has every living object.
+// A set that has the running tasks and what its members refer to has every living object.
 let {pub} living_are_in :
   ∀ (now : linux_state) (set : object -> type 0) ->
-    (∀ (t : task_id) -> is_there (now.tasks t) -> set (the_task t)) ->
+    (∀ (t : task_id) -> is_active (now.tasks t) -> set (the_task t)) ->
     (∀ (o : object) -> set o -> refers_within set now o) ->
     ∀ (o : object) -> alive now o -> set o := opaque
       | now set tasks closed o life ->
         elim (| (o : object) (life : alive now o) -> set o) (
-          | {t : task_id} (there : is_there (now.tasks t)) -> tasks t there
+          | {t : task_id} (there : is_active (now.tasks t)) -> tasks t there
         ) (
           | {a b : object} (m : (alive now a, refers now a b)) (known : set a) ->
             follow now set a b m.1 (closed a known)
@@ -172,5 +178,13 @@ let {pub} living_are_present :
     well_formed now -> ∀ (o : object) -> alive now o -> present now o := opaque
       | now h ->
         living_are_in now (present now) (
-          | (t : task_id) (there : is_there (now.tasks t)) -> there
+          | (t : task_id) (runs : is_active (now.tasks t)) -> in_use (now.tasks t) runs
         ) (| (o : object) (there : present now o) -> h.references o)
+
+let in_use : ∀ (entry : option task_life) -> is_active entry -> is_there entry := opaque
+  | entry ->
+    elim (
+      | (entry : option task_life) -> is_active entry -> is_there entry
+    ) (| (h : 1 ≤ 0) -> h) (
+      | (life : task_life) (runs : is_active (some life)) -> refl
+    ) entry

@@ -3,15 +3,16 @@ let env.core.(proof.(elim), universe.(type))
 
 let env.table.(if_there, is_there, option, some)
 let env.objects.(
-  credential, descriptor, descriptor_entry, file_table, file_table_id, file_target,
-  kind, namespace, namespace_file, namespace_id, open_file, open_file_id, task_id,
-  task_object, user_namespace, user_namespace_file, user_namespace_id,
+  active, credential, descriptor, descriptor_entry, file_table, file_table_id,
+  file_target, kind, namespace, namespace_file, namespace_id, open_file, open_file_id,
+  task_id, task_life, task_object, user_namespace, user_namespace_file,
+  user_namespace_id,
 )
 
-// An object stays in its table when nothing refers to it any more. alive tells the two
-// apart, so an identity is never used again.
+// An object stays in its table when nothing refers to it any more, and alive tells the two
+// apart. So the tables also say which identities have been used.
 let {pub} linux_state : type 0 := (
-  tasks           : task_id -> option task_object,
+  tasks           : task_id -> option task_life,
   namespaces      : ∀ (k : kind) -> namespace_id k -> option (namespace k),
   user_namespaces : user_namespace_id -> option user_namespace,
   file_tables     : file_table_id -> option file_table,
@@ -46,20 +47,22 @@ let {pub} refers :=
     } {
       k : kind
     } (
-      now.tasks t = some o
+      now.tasks t = some (active o)
     ) : refers now (the_task t) (the_namespace (k := k, n := o.namespaces k))
     | task_in_user_namespace {
       t : task_id
     } {
       o : task_object
     } (
-      now.tasks t = some o
+      now.tasks t = some (active o)
     ) : refers now (the_task t) (the_user_namespace o.credential.within)
     | task_has_file_table    {
       t : task_id
     } {
       o : task_object
-    } (now.tasks t = some o) : refers now (the_task t) (the_file_table o.file_table)
+    } (
+      now.tasks t = some (active o)
+    ) : refers now (the_task t) (the_file_table o.file_table)
     | descriptor_names_file  {
       f : file_table_id
     } {
@@ -111,9 +114,18 @@ let {pub} refers :=
     ) : refers now (the_user_namespace u) (the_user_namespace p)
   )
 
+let {pub} is_active : option task_life -> type 0 :=
+  | entry ->
+    elim (| (entry : option task_life) -> type 0) (1 ≤ 0) (
+      | (life : task_life) ->
+        elim (
+          | (life : task_life) -> type 0
+        ) (| (o : task_object) -> 0 = 0) (1 ≤ 0) life
+    ) entry
+
 // What a running task holds, directly or through other objects. Linux frees the rest.
 let {pub} alive :=
   | (now : linux_state) : (object -> type 0) -> (
-    | running {t : task_id} (is_there (now.tasks t)) : alive now (the_task t)
+    | running {t : task_id} (is_active (now.tasks t)) : alive now (the_task t)
     | held    {a b : object} (alive now a, refers now a b) : alive now b
   )

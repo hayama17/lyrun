@@ -7,32 +7,32 @@ let env.core.(
   universe.(type),
 )
 
-let env.std.proof.truth.(carry)
+let env.std.proof.(path.(symm), truth.(carry))
 
 let env.table.(
   at_put, at_put_or_other, if_there, impossible, is_there, none, option, put, some,
   whatever_is_there,
 )
 let env.objects.(
-  capability, credential, descriptor, descriptor_entry, fd, fd_decided, file,
-  file_decided, file_table, file_table_id, files, kind, name, namespace, namespace_file,
-  namespace_id, network, not_modelled, ns, open_file, open_file_id, other_file, task,
-  task_decided, task_id, task_object, user, user_namespace, user_namespace_id, userns,
-  uts,
+  active, capability, credential, descriptor, descriptor_entry, fd, fd_decided, file,
+  file_decided, file_table, file_table_id, files, finished, kind, name, namespace,
+  namespace_file, namespace_id, network, not_modelled, ns, open_file, open_file_id,
+  other_file, task, task_decided, task_id, task_life, task_object, user, user_namespace,
+  user_namespace_id, userns, uts,
 )
 let env.state.(
-  alive, descriptor_names_file, file_opens_namespace, held, linux_state, object,
-  present, running, task_has_file_table, task_in_namespace, the_file_table,
+  alive, descriptor_names_file, file_opens_namespace, held, is_active, linux_state,
+  object, present, running, task_has_file_table, task_in_namespace, the_file_table,
   the_namespace, the_open_file, the_task,
 )
 let env.well_formed.(
   file_table_within, living_are_in, namespace_within, open_file_within, refers_within,
-  task_within, user_namespace_within, well_formed,
+  life_within, user_namespace_within, well_formed,
 )
 let env.updates.(
   by_object, add_user_namespace, add_user_namespace_fits, put_file_table,
   put_file_table_fits, put_namespace, put_namespace_fits, put_open_file,
-  put_open_file_fits, put_task, put_task_fits, remove_task, remove_task_fits,
+  put_open_file_fits, put_task, put_task_fits, end_task, end_task_fits,
 )
 
 // Linux after boot, in small: one task, which is root in the first user namespace, one
@@ -228,11 +228,14 @@ let second_entry : descriptor_entry := (
 
 let {pub} entry_of : linux_state -> task_id -> descriptor -> option descriptor_entry :=
   | now t d ->
-    elim (| (o : option task_object) -> option descriptor_entry) none (
-      | (o : task_object) ->
-        elim (
-          | (f : option file_table) -> option descriptor_entry
-        ) none (| (f : file_table) -> f d) (now.file_tables o.file_table)
+    elim (| (entry : option task_life) -> option descriptor_entry) none (
+      | (life : task_life) ->
+        elim (| (life : task_life) -> option descriptor_entry) (
+          | (o : task_object) ->
+            elim (
+              | (f : option file_table) -> option descriptor_entry
+            ) none (| (f : file_table) -> f d) (now.file_tables o.file_table)
+        ) none life
     ) (now.tasks t)
 
 let {pub} shared_table_shows_it :
@@ -271,7 +274,7 @@ let second_namespaces : ∀ (k : kind) -> namespace_id k := elim (
   | (k : kind) -> namespace_id k
 ) (ns 1) (ns 0)
 
-let {pub} ended : linux_state := remove_task contained (task 1)
+let {pub} ended : linux_state := end_task contained (task 1)
 
 let {pub} contained_is_well_formed : well_formed contained :=
   put_task_fits with_second_uts (task 1) (holding_table (files 0) second_namespaces) (
@@ -287,9 +290,17 @@ let {pub} contained_is_well_formed : well_formed contained :=
     file_table     := refl
   )
 
-let {pub} ended_is_well_formed : well_formed ended := remove_task_fits contained (
+let {pub} ended_is_well_formed : well_formed ended := end_task_fits contained (
   task 1
 ) contained_is_well_formed
+
+// The identity of the ended task is not free again, unlike one that was never used.
+let {pub} ended_is_not_unused :
+  (used : ended.tasks (task 1) = some finished, unused : ended.tasks (task 2) = none) :=
+  (
+    used   := refl,
+    unused := refl
+  )
 
 let second_uts : object := the_namespace (k := uts, n := ns 1)
 
@@ -302,14 +313,14 @@ let {pub} namespace_lives_with_its_task : alive contained second_uts := held (
 
 let running_task :
   ∀ (now : linux_state) (t : task_id) ->
-    is_there (now.tasks t) -> alive now (the_task t) :=
-  | now t there -> running there
+    is_active (now.tasks t) -> alive now (the_task t) :=
+  | now t runs -> running runs
 
 // It is still in its table, but no running task leads to it. Linux has freed it.
 let {pub} namespace_ends_with_its_task : alive ended second_uts -> 1 ≤ 0 := opaque
   | life ->
     living_are_in ended survivors (
-      | (t : task_id) (there : is_there (ended.tasks t)) -> refl
+      | (t : task_id) (runs : is_active (ended.tasks t)) -> refl
     ) survivors_are_closed second_uts life
 
 // Everything but the namespaces with a number above 0.
@@ -364,27 +375,29 @@ let survivors_are_closed :
       ) o
 
 let remaining_tasks_survive :
-  ∀ (t : task_id) -> if_there (task_within survivors) (ended.tasks t) := opaque
+  ∀ (t : task_id) -> if_there (life_within survivors) (ended.tasks t) := opaque
     | t ->
       at_put_or_other task_decided (
-        if_there (task_within survivors)
-      ) contained.tasks (task 1) none t (| (same : t = task 1) -> refl) (
+        if_there (life_within survivors)
+      ) contained.tasks (task 1) (some finished) t (| (same : t = task 1) -> refl) (
         | (other : t = task 1 -> 1 ≤ 0) ->
-          at_put task_decided (if_there (task_within survivors)) booted.tasks (task 1) (
-            some (holding_table (files 0) second_namespaces)
+          at_put task_decided (if_there (life_within survivors)) booted.tasks (task 1) (
+            some (active (holding_table (files 0) second_namespaces))
           ) t (
             | (same : t = task 1) ->
               impossible (
-                task_within survivors (holding_table (files 0) second_namespaces)
+                life_within survivors (
+                  active (holding_table (files 0) second_namespaces)
+                )
               ) (other same)
           ) (first_task_survives t)
       )
 
 let first_task_survives :
-  ∀ (t : task_id) -> if_there (task_within survivors) (booted.tasks t) := opaque
+  ∀ (t : task_id) -> if_there (life_within survivors) (booted.tasks t) := opaque
     | t ->
-      at_put task_decided (if_there (task_within survivors)) empty.tasks (task 0) (
-        some (holding_table (files 0) first_namespaces)
+      at_put task_decided (if_there (life_within survivors)) empty.tasks (task 0) (
+        some (active (holding_table (files 0) first_namespaces))
       ) t (
         | (same : t = task 0) -> (
           namespaces :=
@@ -394,25 +407,91 @@ let first_task_survives :
         )
       ) refl
 
-// A descriptor keeps a namespace alive without any task in it.
-let {pub} descriptor_keeps_namespace : alive ended_but_open second_uts := held (
-  held (
-    held (
-      running_task ended_but_open (task 0) refl,
-      task_has_file_table {now := ended_but_open} {t := task 0} {
-        o := holding_table (files 0) first_namespaces
-      } refl
-    ),
-    descriptor_names_file {
-      now := ended_but_open
-    } {f := files 0} {o := two_descriptors} {d := fd 1} {e := second_entry} (refl, refl)
-  ),
-  file_opens_namespace {now := ended_but_open} {f := file 1} {o := leading_to (ns 1)} {
-    m := (k := uts, n := ns 1)
-  } (refl, refl)
-)
+// Task 0 opens the namespace of task 1 while that task still runs.
+let {pub} opened : linux_state := put_file_table (
+  put_open_file contained (file 1) (leading_to (ns 1))
+) (files 0) two_descriptors
 
-// Task 0 had opened the namespace of task 1 before that task ended.
-let {pub} ended_but_open : linux_state := put_file_table (
+// Then task 1 ends.
+let {pub} ended_but_open : linux_state := end_task opened (task 1)
+
+// The namespace is alive in every state of this run: contained, opened, ended_but_open.
+let {pub} descriptor_keeps_namespace :
+  (
+    first  : alive contained      second_uts,
+    second : alive opened         second_uts,
+    last   : alive ended_but_open second_uts
+  ) :=
+  (
+    first  := namespace_lives_with_its_task,
+    second := held_by_descriptor opened refl refl refl,
+    last   := held_by_descriptor ended_but_open refl refl refl
+  )
+
+let held_by_descriptor :
+  ∀ (now : linux_state) ->
+    now.tasks (task 0) = some (active (holding_table (files 0) first_namespaces)) ->
+    now.file_tables (files 0) = some two_descriptors ->
+    now.open_files (file 1) = some (leading_to (ns 1)) -> alive now second_uts := opaque
+      | now runs table opens ->
+        held (
+          held (
+            held (
+              running_task now (task 0) (carry is_active (symm runs) refl),
+              task_has_file_table {now := now} {t := task 0} {
+                o := holding_table (files 0) first_namespaces
+              } runs
+            ),
+            descriptor_names_file {now := now} {f := files 0} {
+              o := two_descriptors
+            } {d := fd 1} {e := second_entry} (table, refl)
+          ),
+          file_opens_namespace {now := now} {f := file 1} {o := leading_to (ns 1)} {
+            m := (k := uts, n := ns 1)
+          } (opens, refl)
+        )
+
+// The same updates in another order, which Linux does not allow: the namespace is opened
+// after it has died.
+let {pub} revived : linux_state := put_file_table (
   put_open_file ended (file 1) (leading_to (ns 1))
 ) (files 0) two_descriptors
+
+// Updates alone can bring an object back, and the last state does not show it. Only the
+// rules of the system calls can exclude this.
+let {pub} updates_can_revive :
+  (
+    dead  : alive ended second_uts -> 1 ≤ 0,
+    again : alive revived second_uts,
+    same  : revived = ended_but_open
+  ) :=
+  (
+    dead  := namespace_ends_with_its_task,
+    again := held_by_descriptor revived refl refl refl,
+    same  := refl
+  )
+
+let {pub} ended_but_open_is_well_formed : well_formed ended_but_open :=
+  end_task_fits opened (task 1) (
+    put_file_table_fits (
+      put_open_file contained (file 1) (leading_to (ns 1))
+    ) (files 0) two_descriptors (
+      put_open_file_fits contained (file 1) (
+        leading_to (ns 1)
+      ) contained_is_well_formed refl
+    ) (
+      | (d : descriptor) ->
+        at_put fd_decided (
+          if_there (
+            | (e : descriptor_entry) ->
+              present (
+                put_open_file contained (file 1) (leading_to (ns 1))
+              ) (the_open_file e.file)
+          )
+        ) one_descriptor (fd 1) (some second_entry) d (| (same : d = fd 1) -> refl) (
+          one_descriptor_within (
+            put_open_file contained (file 1) (leading_to (ns 1))
+          ) refl d
+        )
+    )
+  )

@@ -65,6 +65,13 @@ let {pub} task_object : type 0 := (
   file_table : file_table_id
 )
 
+// Linux keeps no record of a finished task. It is here only to tell a used identity from
+// an unused one.
+let {pub} task_life : type 0 := (
+  | active task_object
+  | finished
+)
+
 // The first user namespace has no parent and depth 0.
 let {pub} user_namespace : type 0 := (
   parent  : option user_namespace_id,

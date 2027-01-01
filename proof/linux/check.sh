@@ -24,9 +24,11 @@ refuse() {
   for f in *.lyr; do pass "${f%.lyr}" & done
   refuse "a task may refer to anything" updates 's/well_formed now -> task_within (present now) new ->/well_formed now -> 0 = 0 ->/' updates put_task_fits &
   refuse "a user namespace may be replaced" updates 's/(present now (the_user_namespace u) -> 1 ≤ 0)/(0 = 0)/' updates add_user_namespace_fits &
-  refuse "a call changes the table of another task" example '/^let {pub} first_opens :/,/^$/s/) (files 0) two_descriptors/) (files 1) two_descriptors/' example shared_table_shows_it \&
-  refuse "a task that ended still holds its objects" state 's/(is_there (now.tasks t)) : alive now/(0 = 0) : alive now/' well_formed living_are_in \&
+  refuse "a call changes the table of another task" example '/^let {pub} first_opens :/,/^$/s/) (files 0) two_descriptors/) (files 1) two_descriptors/' example shared_table_shows_it &
+  refuse "a task that ended still holds its objects" state 's/(is_active (now.tasks t)) : alive now/(0 = 0) : alive now/' well_formed living_are_in &
   refuse "a second first user namespace may be added" updates 's/only first v v_old/v_old/' updates still_one_first &
+  refuse "the identity of an ended task is free again" updates 's/some finished/none/' example ended_is_not_unused &
+  refuse "task 0 does not open in time" example '/^let {pub} opened :/,/^$/s/leading_to (ns 1)/leading_to (ns 0)/' example descriptor_keeps_namespace &
   wait
 } | tee "$work/all"
 ! grep -q '^FAIL' "$work/all"

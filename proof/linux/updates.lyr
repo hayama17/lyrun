@@ -10,10 +10,10 @@ let env.std.proof.(path.(symm, trans), set.(decision), truth.(carry))
 
 let env.table.(at_put, if_there, impossible, is_there, none, option, put, some, weaken)
 let env.objects.(
-  descriptor, descriptor_entry, file_decided, file_table, file_table_id, files_decided,
-  file_target, kind, kind_decided, namespace, namespace_id, ns_decided, open_file,
-  open_file_id, task_decided, task_id, task_object, user_namespace, user_namespace_id,
-  userns_decided,
+  active, finished, descriptor, descriptor_entry, file_decided, file_table,
+  file_table_id, files_decided, file_target, kind, kind_decided, namespace,
+  namespace_id, ns_decided, open_file, open_file_id, task_decided, task_id, task_life,
+  task_object, user_namespace, user_namespace_id, userns_decided,
 )
 let env.state.(
   linux_state, object, present, the_file_table, the_namespace, the_open_file, the_task,
@@ -21,24 +21,25 @@ let env.state.(
 )
 let env.well_formed.(
   file_table_within, fits_below, has_no_parent, is_below, is_first, namespace_within,
-  open_file_within, refers_within, target_within, task_within, user_namespace_within,
-  well_formed,
+  open_file_within, life_within, refers_within, target_within, task_within,
+  user_namespace_within, well_formed,
 )
 
 // A new task, or a task with other credentials, namespaces or another file table.
 let {pub} put_task : linux_state -> task_id -> task_object -> linux_state :=
   | now t new -> (
-    tasks           := put task_decided now.tasks t (some new),
+    tasks           := put task_decided now.tasks t (some (active new)),
     namespaces      := now.namespaces,
     user_namespaces := now.user_namespaces,
     file_tables     := now.file_tables,
     open_files      := now.open_files
   )
 
-// The task has ended and was waited for. What it held stays in the tables.
-let {pub} remove_task : linux_state -> task_id -> linux_state :=
+// The task has ended and was waited for. What it held stays in the tables, and its identity
+// stays used.
+let {pub} end_task : linux_state -> task_id -> linux_state :=
   | now t -> (
-    tasks           := put task_decided now.tasks t none,
+    tasks           := put task_decided now.tasks t (some finished),
     namespaces      := now.namespaces,
     user_namespaces := now.user_namespaces,
     file_tables     := now.file_tables,
@@ -112,8 +113,10 @@ let put_task_references :
         by_object (refers_within (present (put_task now t new)) (put_task now t new)) (
           | (x : task_id) ->
             at_put task_decided (
-              if_there (task_within (present (put_task now t new)))
-            ) now.tasks t (some new) x (| (same : x = t) -> fits) (old (the_task x))
+              if_there (life_within (present (put_task now t new)))
+            ) now.tasks t (some (active new)) x (
+              | (same : x = t) -> fits
+            ) (old (the_task x))
         ) (
           | (m : (k : kind, n : namespace_id k)) -> old (the_namespace m)
         ) (
@@ -139,42 +142,42 @@ let tasks_apart :
       )
 
 // Nothing refers to a task, so its end leaves no broken reference.
-let {pub} remove_task_fits :
+let {pub} end_task_fits :
   ∀ (now : linux_state) (t : task_id) ->
-    well_formed now -> well_formed (remove_task now t) := opaque
+    well_formed now -> well_formed (end_task now t) := opaque
       | now t h -> (
-        references := remove_task_references now t (
+        references := end_task_references now t (
           | (o : object) ->
-            still now (present (remove_task now t)) (
-              removal_keeps_objects now t
-            ) o (h.references o)
+            still now (
+              present (end_task now t)
+            ) (end_keeps_objects now t) o (h.references o)
         ),
         depths    := h.depths,
         one_first := h.one_first
       )
 
-let remove_task_references :
+let end_task_references :
   ∀ (now : linux_state) (t : task_id) ->
-    (∀ (o : object) -> refers_within (present (remove_task now t)) now o) ->
-    ∀ (o : object) ->
-    refers_within (present (remove_task now t)) (remove_task now t) o := opaque
-      | now t old ->
-        by_object (refers_within (present (remove_task now t)) (remove_task now t)) (
-          | (x : task_id) ->
-            at_put task_decided (
-              if_there (task_within (present (remove_task now t)))
-            ) now.tasks t none x (| (same : x = t) -> refl) (old (the_task x))
-        ) (
-          | (m : (k : kind, n : namespace_id k)) -> old (the_namespace m)
-        ) (
-          | (u : user_namespace_id) -> old (the_user_namespace u)
-        ) (
-          | (f : file_table_id) -> old (the_file_table f)
-        ) (| (f : open_file_id) -> old (the_open_file f))
+    (∀ (o : object) -> refers_within (present (end_task now t)) now o) ->
+    ∀ (o : object) -> refers_within (present (end_task now t)) (end_task now t) o :=
+  opaque
+    | now t old ->
+      by_object (refers_within (present (end_task now t)) (end_task now t)) (
+        | (x : task_id) ->
+          at_put task_decided (
+            if_there (life_within (present (end_task now t)))
+          ) now.tasks t (some finished) x (| (same : x = t) -> refl) (old (the_task x))
+      ) (
+        | (m : (k : kind, n : namespace_id k)) -> old (the_namespace m)
+      ) (
+        | (u : user_namespace_id) -> old (the_user_namespace u)
+      ) (
+        | (f : file_table_id) -> old (the_file_table f)
+      ) (| (f : open_file_id) -> old (the_open_file f))
 
-let removal_keeps_objects :
+let end_keeps_objects :
   ∀ (now : linux_state) (t : task_id) ->
-    covers (present now) (present (remove_task now t)) := opaque
+    covers (present now) (present (end_task now t)) := opaque
       | now t -> (
         namespaces :=
           | (m : (k : kind, n : namespace_id k))
@@ -513,8 +516,8 @@ let still :
         | (o : object) -> refers_within (present now) now o -> refers_within later now o
       ) (
         | (t : task_id) ->
-          weaken (task_within (present now)) (task_within later) (
-            task_still (present now) later more
+          weaken (life_within (present now)) (life_within later) (
+            life_still (present now) later more
           ) (now.tasks t)
       ) (
         | (m : (k : kind, n : namespace_id k)) ->
@@ -542,6 +545,15 @@ let still :
             | (o : open_file) -> target_still (present now) later more o.target
           ) (now.open_files f)
       )
+
+let life_still :
+  ∀ (set later : object -> type 0) ->
+    covers set later ->
+    ∀ (life : task_life) -> life_within set life -> life_within later life := opaque
+      | set later more life ->
+        elim (
+          | (life : task_life) -> life_within set life -> life_within later life
+        ) (task_still set later more) (| (h : 0 = 0) -> h) life
 
 let task_still :
   ∀ (set later : object -> type 0) ->
