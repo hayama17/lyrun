@@ -29,6 +29,12 @@ refuse() {
   refuse "a second first user namespace may be added" updates 's/only first v v_old/v_old/' updates still_one_first &
   refuse "the identity of an ended task is free again" updates 's/some finished/none/' example ended_is_not_unused &
   refuse "task 0 does not open in time" example '/^let {pub} opened :/,/^$/s/leading_to (ns 1)/leading_to (ns 0)/' example descriptor_keeps_namespace &
+  refuse "a maker has no power from outside" capable 's/o.creator = who.user/o.creator = o.creator/' capable made_has_reason &
+  refuse "a capability counts everywhere" capable '/^let here_or :/,/^$/s/-> otherwise) d/-> who.effective c) d/' capable here_has_reason &
+  refuse "setns asks only for power over the target" access '/^let {pub} may_enter_namespace :/,/^$/s/sys_admin who.within/sys_admin (userns 1)/;s/userns_decided, uts/userns, userns_decided, uts/' access entering_needs_power_at_home &
+  refuse "a less powerful task may look" access '/^let {pub} may_inspect_as_peer :/,/^$/s/whom.permitted who.effective/who.effective who.effective/' root_cases only_equals_are_open &
+  refuse "the environment can grant" access '/^let {pub} may_open_namespaces :/,/^$/s/-> and (/-> or (/' access opening_needs_power &
+  refuse "root needs a capability for the file" access '/^let {pub} may_write_hostname_file :/,/^$/s/is_root who.user/who.effective sys_admin/' root_cases root_needs_no_capability_for_the_file &
   wait
 } | tee "$work/all"
 ! grep -q '^FAIL' "$work/all"

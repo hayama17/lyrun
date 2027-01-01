@@ -1,0 +1,181 @@
+// What the kernel checks before a task may act. Each check has the part that follows from
+// the state first. Where the environment has a say, it can only refuse.
+let env.core.(
+  bool.(bool, false, true),
+  num.(nat),
+  proof.(elim),
+  universe.(type),
+)
+
+let env.std.proof.(
+  path.(symm, trans),
+  set.(decision),
+  truth.(and, carry, first, or, second, together, when_true)
+)
+
+let env.capable.(at_home, depth_of, is_capable)
+let env.environment.(environment)
+let env.objects.(
+  capability, credential, kind, namespace, namespace_id, sys_admin, sys_ptrace,
+  task_decided, task_id, task_life, task_object, user, user_decided, user_id,
+  user_namespace_id, userns_decided, uts,
+)
+let env.state.(linux_state)
+let env.table.(option, some)
+
+// clone and unshare. The owner is where the task will be, so a task that makes a user
+// namespace in the same call needs nothing else.
+let {pub} may_create_namespace :
+  linux_state -> credential -> user_namespace_id -> bool :=
+  | now who owner -> is_capable now who sys_admin owner
+
+// create_user_ns. No capability is needed.
+let {pub} may_create_user_namespace :
+  environment -> linux_state -> task_id -> credential -> bool :=
+  | world now t who ->
+    and (
+      no_more_than 32 (depth_of now.user_namespaces who.within)
+    ) (world.can_make_user_namespace t)
+
+// utsns_install and netns_install, for setns with a descriptor. Power over the target is
+// not enough: the task needs it where it is, too.
+let {pub} may_enter_namespace :
+  linux_state -> credential -> ∀ (k : kind) -> namespace_id k -> bool :=
+  | now who k n ->
+    and (has_power_over_namespace now who k n) (is_capable now who sys_admin who.within)
+
+// userns_install. Entering gives every capability there, so the own one is refused.
+let {pub} may_enter_user_namespace :
+  environment -> linux_state -> task_id -> credential -> user_namespace_id -> bool :=
+  | world now t who u ->
+    and (
+      and (is_other u who.within) (is_capable now who sys_admin u)
+    ) (world.is_alone t)
+
+// sethostname, for the UTS namespace of the task.
+let {pub} may_set_hostname : linux_state -> task_object -> bool :=
+  | now o -> has_power_over_namespace now o.credential uts (o.namespaces uts)
+
+// Writing /proc/sys/kernel/hostname. The kernel compares the user and asks for no
+// capability, so root without any still may.
+let {pub} may_write_hostname_file : environment -> task_id -> credential -> bool :=
+  | world t who -> and (is_root who.user) (world.can_write_proc_sys t)
+
+// Opening /proc/PID/ns/* of the task b.
+let {pub} may_open_namespaces :
+  environment -> linux_state -> task_id -> task_id -> bool :=
+  | world now a b -> and (may_inspect now a b) (world.shows_task a b)
+
+// ptrace_may_access with PTRACE_MODE_READ_FSCREDS, and cap_ptrace_access_check.
+let {pub} may_inspect : linux_state -> task_id -> task_id -> bool :=
+  | now a b ->
+    with_credential (now.tasks a) (
+      | (who : credential) ->
+        with_credential (now.tasks b) (
+          | (whom : credential) ->
+            or (is_same_task a b) (
+              or (
+                is_capable now who sys_ptrace whom.within
+              ) (may_inspect_as_peer who whom)
+            )
+        )
+    )
+
+// Without sys_ptrace: the same user, in the same user namespace, and no less powerful.
+let {pub} may_inspect_as_peer : credential -> credential -> bool :=
+  | who whom ->
+    and (is_same_user who.user whom.user) (
+      and (is_same_space who.within whom.within) (
+        covers_all whom.permitted who.effective
+      )
+    )
+
+let {pub} has_power_over_namespace :
+  linux_state -> credential -> ∀ (k : kind) -> namespace_id k -> bool :=
+  | now who k n ->
+    elim (| (o : option (namespace k)) -> bool) false (
+      | (o : namespace k) -> is_capable now who sys_admin o.owner
+    ) (now.namespaces k n)
+
+// The user 0 of the first user namespace, whatever namespace the task is in.
+let {pub} is_root : user_id -> bool :=
+  | u -> is_same_user u (user 0)
+
+let with_credential : option task_life -> (credential -> bool) -> bool :=
+  | entry check ->
+    elim (| (entry : option task_life) -> bool) false (
+      | (life : task_life) ->
+        elim (| (life : task_life) -> bool) (
+          | (o : task_object) -> check o.credential
+        ) false life
+    ) entry
+
+let covers_all : (capability -> bool) -> (capability -> bool) -> bool :=
+  | needed held ->
+    and (when_true (needed sys_admin) (held sys_admin) true) (
+      when_true (needed sys_ptrace) (held sys_ptrace) true
+    )
+
+let no_more_than : nat -> nat -> bool := elim (| (limit : nat) -> nat -> bool) (
+  elim (| (n : nat) -> bool) true (| (n : nat) (rest : bool) -> false)
+) (
+  | (limit : nat) (fits : nat -> bool) ->
+    elim (| (n : nat) -> bool) true (| (n : nat) (rest : bool) -> fits n)
+)
+
+let is_same_task : task_id -> task_id -> bool :=
+  | a b -> holds (task_decided a b)
+
+let is_same_user : user_id -> user_id -> bool :=
+  | a b -> holds (user_decided a b)
+
+let is_same_space : user_namespace_id -> user_namespace_id -> bool :=
+  | a b -> holds (userns_decided a b)
+
+let is_other : user_namespace_id -> user_namespace_id -> bool :=
+  | a b -> when_true (is_same_space a b) false true
+
+let holds : ∀ {a : type 0} -> decision a -> bool :=
+  | {a : type 0} (d : decision a) ->
+    elim (| (d : decision a) -> bool) (| (h : a) -> true) (
+      | (h : a -> 1 ≤ 0) -> false
+    ) d
+
+// The environment never grants what the state refuses.
+let {pub} opening_needs_power :
+  ∀ (world : environment) (now : linux_state) (a b : task_id) ->
+    may_open_namespaces world now a b = true -> may_inspect now a b = true := opaque
+      | world now a b -> first (may_inspect now a b) (world.shows_task a b)
+
+// Entering takes sys_admin where the task is, whoever owns the target.
+let {pub} entering_needs_power_at_home :
+  ∀ (now : linux_state) (who : credential) (k : kind) (n : namespace_id k) ->
+    may_enter_namespace now who k n = true -> who.effective sys_admin = true := opaque
+      | now who k n ok ->
+        trans (symm (at_home now who sys_admin)) (
+          second (has_power_over_namespace now who k n) (
+            is_capable now who sys_admin who.within
+          ) ok
+        )
+
+// The same power is enough for the namespaces that the user namespace of the task owns.
+let {pub} entering_what_home_owns :
+  ∀ (now : linux_state) (who : credential) (k : kind) (n : namespace_id k)
+      (o : namespace k) ->
+    now.namespaces k n = some o -> who.within = o.owner ->
+    who.effective sys_admin = true -> may_enter_namespace now who k n = true := opaque
+      | now who k n o found owned has ->
+        together (has_power_over_namespace now who k n) (
+          is_capable now who sys_admin who.within
+        ) (
+          carry (
+            | (entry : option (namespace k)) ->
+              elim (| (o : option (namespace k)) -> bool) false (
+                | (o : namespace k) -> is_capable now who sys_admin o.owner
+              ) entry = true
+          ) (symm found) (
+            carry (
+              | (u : user_namespace_id) -> is_capable now who sys_admin u = true
+            ) owned (trans (at_home now who sys_admin) has)
+          )
+        ) (trans (at_home now who sys_admin) has)

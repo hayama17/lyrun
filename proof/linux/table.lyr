@@ -48,6 +48,16 @@ let {pub} put :
         | (other : x = at -> 1 ≤ 0) -> entries x
       ) (decided x at)
 
+let {pub} put_here :
+  ∀ {key value : type 0} (decided : decides key) (entries : key -> value) (k : key)
+      (new : value) ->
+    put decided entries k new k = new := opaque
+      | {key value : type 0} (decided : decides key) (entries : key -> value) (k : key)
+        (new : value) ->
+          at_put_or_other decided (| (x : value) -> x = new) entries k new k (
+            | (same : k = k) -> refl
+          ) (| (other : k = k -> 1 ≤ 0) -> impossible (entries k = new) (other refl))
+
 // To show a claim about an entry, show it of the new value and of the old entry.
 let {pub} at_put :
   ∀ {key value : type 0} (decided : decides key) (claim : value -> type 0)

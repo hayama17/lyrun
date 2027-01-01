@@ -1,0 +1,133 @@
+// A state to try the checks in: Linux after boot, and a user without power who has made a
+// user namespace and a UTS namespace in it. namespace_cases.lyr and root_cases.lyr have the
+// answers.
+let env.core.(
+  bool.(bool, false, true),
+  proof.(elim, refl),
+  universe.(type),
+)
+
+let env.capable.(made)
+let env.environment.(environment)
+let env.example.(booted, booted_is_well_formed, first_namespaces)
+let env.objects.(
+  capability, credential, files, kind, name, namespace, network, ns, task, task_id,
+  task_object, user, user_id, user_namespace_id, userns, uts,
+)
+let env.state.(linux_state, present)
+let env.table.(is_there)
+let env.updates.(
+  add_user_namespace, add_user_namespace_fits, put_namespace, put_namespace_fits,
+  put_task, put_task_fits,
+)
+let env.well_formed.(is_first, task_within, well_formed)
+
+// Task 1 is the user 7. Task 2 is the user 0 and has given up every capability. Task 3 is
+// like task 2.
+let {pub} populated : linux_state := put_task (
+  put_task (
+    put_task with_its_uts (task 1) (holding (nobody_special (user 7)))
+  ) (task 2) (holding (nobody_special (user 0)))
+) (task 3) (holding (nobody_special (user 0)))
+
+let {pub} with_its_uts : linux_state := put_namespace with_its_space uts (ns 1) its_uts
+
+let {pub} its_uts : namespace uts := (
+  owner   := userns 1,
+  content := name 1
+)
+
+let with_its_space : linux_state := add_user_namespace booted (userns 1) (
+  made (nobody_special (user 7)) 1
+)
+
+let {pub} nobody_special : user_id -> credential :=
+  | who -> (
+    user      := who,
+    within    := userns 0,
+    permitted :=
+      | (c : capability) -> false,
+    effective :=
+      | (c : capability) -> false
+  )
+
+// The user 7 after entering the user namespace.
+let {pub} moved_in : credential := (
+  user      := user 7,
+  within    := userns 1,
+  permitted :=
+    | (c : capability) -> true,
+  effective :=
+    | (c : capability) -> true
+)
+
+let {pub} holding : credential -> task_object :=
+  | who -> (credential := who, namespaces := first_namespaces, file_table := files 0)
+
+// The environment refuses nothing, so every no below comes from the state.
+let {pub} open_world : environment := (
+  shows_task :=
+    | (a b : task_id) -> true,
+  can_write_proc_sys :=
+    | (t : task_id) -> true,
+  is_alone :=
+    | (t : task_id) -> true,
+  can_make_user_namespace :=
+    | (t : task_id) -> true
+)
+
+let {pub} populated_is_well_formed : well_formed populated := with_a_task (
+  put_task (
+    put_task with_its_uts (task 1) (holding (nobody_special (user 7)))
+  ) (task 2) (holding (nobody_special (user 0)))
+) (task 3) (user 0) (
+  with_a_task (
+    put_task with_its_uts (task 1) (holding (nobody_special (user 7)))
+  ) (task 2) (user 0) (
+    with_a_task with_its_uts (task 1) (user 7) (
+      put_namespace_fits with_its_space uts (ns 1) its_uts space_is_well_formed refl
+    ) (booted_within with_its_uts refl refl refl refl)
+  ) (
+    booted_within (
+      put_task with_its_uts (task 1) (holding (nobody_special (user 7)))
+    ) refl refl refl refl
+  )
+) (
+  booted_within (
+    put_task (
+      put_task with_its_uts (task 1) (holding (nobody_special (user 7)))
+    ) (task 2) (holding (nobody_special (user 0)))
+  ) refl refl refl refl
+)
+
+let with_a_task :
+  ∀ (now : linux_state) (t : task_id) (who : user_id) ->
+    well_formed now -> task_within (present now) (holding (nobody_special (user 0))) ->
+    well_formed (put_task now t (holding (nobody_special who))) := opaque
+      | now t who h fits ->
+        put_task_fits now t (holding (nobody_special who)) h (
+          namespaces     := fits.namespaces,
+          user_namespace := fits.user_namespace,
+          file_table     := fits.file_table
+        )
+
+let booted_within :
+  ∀ (now : linux_state) ->
+    is_there (now.namespaces uts (ns 0)) -> is_there (now.namespaces network (ns 0)) ->
+    is_there (now.user_namespaces (userns 0)) -> is_there (now.file_tables (files 0)) ->
+    task_within (present now) (holding (nobody_special (user 0))) := opaque
+      | now names nets space table -> (
+        namespaces :=
+          | (k : kind) ->
+            elim (| (k : kind) -> is_there (now.namespaces k (ns 0))) names nets k,
+        user_namespace := space,
+        file_table     := table
+      )
+
+let space_is_well_formed : well_formed with_its_space :=
+  add_user_namespace_fits booted (userns 1) (
+    made (nobody_special (user 7)) 1
+  ) (booted_is_well_formed) (| (there : 1 ≤ 0) -> there) refl (
+    | (first : 1 ≤ 0) (v : user_namespace_id)
+      (other : is_first (booted.user_namespaces v)) -> first
+  )

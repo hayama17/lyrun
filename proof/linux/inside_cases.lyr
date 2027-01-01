@@ -1,0 +1,42 @@
+// How the user 7 gets into the user namespace, and what it may do there, in the state of
+// access_example.lyr.
+let env.core.(
+  bool.(false, true),
+  proof.(refl),
+  universe.(type),
+)
+
+let env.access.(may_enter_namespace, may_enter_user_namespace, may_set_hostname)
+let env.access_example.(
+  nobody_special, open_world, holding, its_uts, moved_in, with_its_uts
+)
+let env.objects.(ns, sys_admin, task, user, userns, uts)
+let env.table.(some)
+
+// The user namespace is open to its maker.
+let {pub} user_namespace_is_open :
+  may_enter_user_namespace open_world with_its_uts (task 1) (
+    nobody_special (user 7)
+  ) (userns 1) = true :=
+  refl
+
+// Inside, it meets every condition of entering_what_home_owns, so the UTS namespace is open
+// too. The checker has no room for that theorem applied to this state.
+let {pub} then_it_may_enter :
+  (
+    found : with_its_uts.namespaces uts (ns 1) = some its_uts,
+    owned : moved_in.within = its_uts.owner,
+    has   : moved_in.effective sys_admin = true
+  ) :=
+  (
+    found := refl,
+    owned := refl,
+    has   := refl
+  )
+
+// Inside it has every capability, and none of them counts for what was there before.
+let {pub} host_keeps_its_hostname :
+  may_set_hostname with_its_uts (holding moved_in) = false := refl
+
+let {pub} host_stays_closed :
+  may_enter_namespace with_its_uts moved_in uts (ns 0) = false := refl

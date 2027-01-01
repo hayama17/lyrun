@@ -150,6 +150,20 @@ let userns_number : user_namespace_id -> nat := elim (
   | (x : user_namespace_id) -> nat
 ) (| (n : nat) -> n)
 
+let {pub} user_decided : decides user_id := elim (
+  | (x : user_id) -> ∀ (y : user_id) -> decision (x = y)
+) (
+  | (m : nat) ->
+    elim (| (y : user_id) -> decision (user m = y)) (
+      | (n : nat) ->
+        by_number (
+          | (k : nat) -> user k
+        ) user_number (| (k : nat) -> refl) m n (nat_decided m n)
+    )
+)
+
+let user_number : user_id -> nat := elim (| (x : user_id) -> nat) (| (n : nat) -> n)
+
 let {pub} files_decided : decides file_table_id := elim (
   | (x : file_table_id) -> ∀ (y : file_table_id) -> decision (x = y)
 ) (

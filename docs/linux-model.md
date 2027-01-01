@@ -10,7 +10,7 @@ Linux のカーネルオブジェクトと、その参照関係、操作の意�
 | --- | --- | --- |
 | 1. Kernel Objects | **できた** | `objects.lyr` |
 | 2. LinuxState | **できた** | `state.lyr`、`well_formed.lyr`、`updates.lyr`、`example.lyr` |
-| 3. Access Control | まだ | |
+| 3. Access Control | **できた** | `capable.lyr`、`access.lyr`、`environment.lyr`、`access_example.lyr`、`namespace_cases.lyr`、`inside_cases.lyr`、`root_cases.lyr` |
 | 4. Operational Semantics | 設計だけ。下に書く | |
 | 5. Runtime、6. Properties、7. Proofs | まだ | |
 
@@ -180,6 +180,71 @@ syscall ごとの保存は、まだ証明していない。syscall の定義が�
 | 終わる前に、ほかの Task が fd を開いていた | 開く前、開いた後、終わった後のどの状態でも `alive` | `descriptor_keeps_namespace` |
 | 終わった後に、ほかの Task が fd を開く。Linux では起きない | 生き返る。最後の状態は上の例と等しい | `updates_can_revive` |
 
+## Access Control
+
+誰が何をしてよいかを、状態から計算する。ここでは状態を変えない。
+
+### capability が届く範囲
+
+`capable` は、Task が User Namespace に対して capability を持つ理由を表す。理由は 3 つしかない。
+
+| 理由 | 意味 |
+| --- | --- |
+| `own` | 自分の居る User Namespace では、effective にある capability を持つ |
+| `as_creator` | 自分が作った子の User Namespace では、すべての capability を持つ。作った場所に居る間だけである |
+| `from_above` | 親に対して持つ capability は、子に対しても持つ |
+
+`is_capable` は、Linux の [`cap_capable`](https://github.com/torvalds/linux/blob/v6.12/security/commoncap.c) と同じように、親をたどって答えを計算する。次のことを証明した。
+
+| 証明したこと | 名前 |
+| --- | --- |
+| 計算が「持つ」と答えたら、必ず理由がある | `has_reason` |
+| `well_formed` な状態では、理由があれば計算も「持つ」と答える | `reason_is_found` |
+| capability は、自分より浅い User Namespace には届かない | `only_from_above`、`powerless_above` |
+| User Namespace を作ったユーザーは、そこですべての capability を持つ | `maker_is_capable` |
+
+`cap_capable` は、深さを比べて途中で打ち切る。モデルの計算には、この打ち切りが無い。`only_from_above` から、打ち切っても答えが変わらないことが分かる。
+
+### 判定
+
+| 判定 | Linux | 状態から導く部分 | Environment に聞く部分 |
+| --- | --- | --- | --- |
+| `may_create_namespace` | [`unshare_nsproxy_namespaces`](https://github.com/torvalds/linux/blob/v6.12/kernel/nsproxy.c) | 所有者になる User Namespace に `CAP_SYS_ADMIN` を持つ | 無し |
+| `may_create_user_namespace` | [`create_user_ns`](https://github.com/torvalds/linux/blob/v6.12/kernel/user_namespace.c) | 今居る所の深さが 32 以下 | `can_make_user_namespace` |
+| `may_enter_namespace` | [`utsns_install`](https://github.com/torvalds/linux/blob/v6.12/kernel/utsname.c)、[`netns_install`](https://github.com/torvalds/linux/blob/v6.12/net/core/net_namespace.c) | 移る先の所有者と、今居る User Namespace の両方に `CAP_SYS_ADMIN` を持つ | 無し |
+| `may_enter_user_namespace` | [`userns_install`](https://github.com/torvalds/linux/blob/v6.12/kernel/user_namespace.c) | 今居る所ではなく、移る先に `CAP_SYS_ADMIN` を持つ | `is_alone` |
+| `may_set_hostname` | [`sethostname`](https://github.com/torvalds/linux/blob/v6.12/kernel/sys.c) | 自分の UTS Namespace の所有者に `CAP_SYS_ADMIN` を持つ | 無し |
+| `may_write_hostname_file` | [`test_perm`](https://github.com/torvalds/linux/blob/v6.12/fs/proc/proc_sysctl.c) | ユーザーが、最初の User Namespace の 0 番である | `can_write_proc_sys` |
+| `may_open_namespaces` | [`__ptrace_may_access`](https://github.com/torvalds/linux/blob/v6.12/kernel/ptrace.c)、[`cap_ptrace_access_check`](https://github.com/torvalds/linux/blob/v6.12/security/commoncap.c) | 自分自身か、`CAP_SYS_PTRACE` を持つか、対等な相手である | `shows_task` |
+
+「対等な相手」とは、ユーザーと User Namespace が同じで、相手の permitted をすべて自分の effective に持つことである。
+
+Environment は断ることしかできない。状態が断ったものを、Environment が許すことはない。`/proc/PID/ns` については `opening_needs_power` で証明した。ほかの判定も同じ形で書いてある。
+
+### 分かったこと
+
+`access_example.lyr` の状態で確かめた。権限の無いユーザー 7 が User Namespace を 1 つ作り、その中に UTS Namespace を 1 つ作った状態である。
+
+| 分かったこと | 名前 |
+| --- | --- |
+| 権限が無くても User Namespace は作れる。その中になら UTS Namespace も作れる | `makes_a_user_namespace`、`makes_a_uts_namespace_there` |
+| 作った UTS Namespace への権限があっても、外からは入れない | `uts_namespace_is_closed` |
+| 先に User Namespace に入れば、入れる | `user_namespace_is_open`、`then_it_may_enter` |
+| 中ではすべての capability を持つが、ホストの名前は変えられず、ホストの UTS Namespace にも入れない | `host_keeps_its_hostname`、`host_stays_closed` |
+| capability をすべて捨てた root は `sethostname` を呼べない。しかし `/proc/sys/kernel/hostname` には書ける | `root_needs_no_capability_for_the_file` |
+| capability を捨てた root は、全権の root の `/proc/PID/ns` を開けない。同じように捨てた root のものは開ける | `only_equals_are_open` |
+
+最後の 2 つから、capability を捨てるだけではホスト名を守れないことが分かる。UTS Namespace を分けるか、`/proc/sys` を書けないようにするか、ユーザーを変える必要がある。
+
+同じことを実機（Linux 6.18.35 のコンテナ）でも試し、上の表のすべてで答えが一致した。
+モデルの根拠にしたソースは 6.12 なので、実機とはバージョンが違う。
+
+### モデルに無いもの
+
+- pidfd を渡す `setns`。複数の Namespace に 1 度で移れる
+- LSM による判定。Environment が断る場合として扱う
+- 実際の判定の順番と、返すエラー番号。`step` を書くときに決める
+
 ## 次の段階の設計
 
 まだ実装していない。
@@ -229,12 +294,14 @@ answer     = 成功した値 | errno
 
 ### Environment
 
-状態から導けるものは、すべて Access Control で導く。Environment に置くのは、モデルに無い機能が決めることだけである。
+状態から導けるものは、すべて Access Control で導く。Environment に置くのは、モデルに無い機能が決めることだけである。判定に使う部分は `environment.lyr` に書いた。新しい ID と資源不足は、`step` を書くときに足す。
 
 | 判定 | 状態から導く部分 | Environment に置く部分 | 外せるとき |
 | --- | --- | --- | --- |
 | ほかの Task の `/proc/PID/ns` を開けるか | ユーザーと権限の比較 | その Task が `/proc` に見えるか。dumpable か | PID Namespace と Mount を足したとき |
 | ホスト名の sysctl に書けるか | ユーザーが root か | `/proc/sys` が書き込める形で見えるか | Mount を足したとき |
+| User Namespace を作れるか | 深さ | chroot の中か。ユーザーに対応する番号があるか。数の上限 | Mount と UID の対応表を足したとき |
+| User Namespace に入れるか | 権限と、今居る所との違い | スレッドが 1 つか。`fs_struct` を共有していないか | スレッドグループを足したとき |
 | 新しい ID | 使われていないこと | どれが選ばれるか | 外さない。カーネルが選ぶ |
 | 資源不足、LSM による拒否 | 無し | 起きるかどうか | 外さない |
 

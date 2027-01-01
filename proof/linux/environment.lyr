@@ -1,0 +1,17 @@
+// What the kernel looks at and the state does not have. Each step of a run gets its own
+// answers, since a call can change them: mounting /proc changes what a task sees there.
+let env.core.(bool.(bool), universe.(type))
+
+let env.objects.(task_id)
+
+let {pub} environment : type 0 := (
+  // The second task has an entry in a /proc that the first one can reach, and neither its
+  // dumpable flag nor a security module hides it.
+  shows_task : task_id -> task_id -> bool,
+  // The task can reach /proc/sys through a mount that is not read only.
+  can_write_proc_sys : task_id -> bool,
+  // The task has one thread and shares its root and working directory with nobody.
+  is_alone : task_id -> bool,
+  // The task is not in a chroot, its user has a number where it is, and no limit is hit.
+  can_make_user_namespace : task_id -> bool
+)

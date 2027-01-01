@@ -1,0 +1,41 @@
+// What root may do without a capability in the state of access_example.lyr.
+let env.core.(
+  bool.(false, true),
+  proof.(refl),
+  universe.(type),
+)
+
+let env.access.(
+  may_inspect, may_open_namespaces, may_set_hostname, may_write_hostname_file,
+)
+let env.access_example.(holding, nobody_special, open_world, populated)
+let env.objects.(task, user)
+
+// Root without a capability cannot call sethostname, and can write the file.
+let {pub} root_needs_no_capability_for_the_file :
+  (
+    call : may_set_hostname populated (holding (nobody_special (user 0))) = false,
+    file : may_write_hostname_file open_world (task 2) (nobody_special (user 0)) = true
+  ) :=
+  (
+    call := refl,
+    file := refl
+  )
+
+// Giving up capabilities closes /proc/PID/ns of more powerful tasks of the same user, but
+// not of equal ones.
+let {pub} only_equals_are_open :
+  (
+    first  : may_open_namespaces open_world populated (task 2) (task 0) = false,
+    equal  : may_open_namespaces open_world populated (task 2) (task 3) = true,
+    user_7 : may_open_namespaces open_world populated (task 1) (task 2) = false,
+    down   : may_open_namespaces open_world populated (task 0) (task 1) = true,
+    itself : may_inspect populated (task 1) (task 1) = true
+  ) :=
+  (
+    first  := refl,
+    equal  := refl,
+    user_7 := refl,
+    down   := refl,
+    itself := refl
+  )

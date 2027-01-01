@@ -1,0 +1,27 @@
+// What a user without power may do in the state of access_example.lyr. inside_cases.lyr
+// goes on from there.
+let env.core.(
+  bool.(false, true),
+  proof.(refl),
+  universe.(type),
+)
+
+let env.access.(may_create_namespace, may_create_user_namespace, may_enter_namespace,)
+let env.access_example.(nobody_special, open_world, with_its_uts,)
+let env.objects.(ns, task, user, userns, uts)
+
+// A user without power can still make a user namespace, and has power there but not at home.
+let {pub} makes_a_user_namespace :
+  may_create_user_namespace open_world with_its_uts (task 1) (nobody_special (user 7))
+    = true :=
+  refl
+
+let {pub} makes_a_uts_namespace_there :
+  may_create_namespace with_its_uts (nobody_special (user 7)) (userns 1) = true := refl
+
+let {pub} makes_none_at_home :
+  may_create_namespace with_its_uts (nobody_special (user 7)) (userns 0) = false := refl
+
+// Having that power is not enough to enter from outside. inside_cases.lyr has the way in.
+let {pub} uts_namespace_is_closed :
+  may_enter_namespace with_its_uts (nobody_special (user 7)) uts (ns 1) = false := refl
