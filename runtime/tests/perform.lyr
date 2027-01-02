@@ -82,22 +82,25 @@ let main :=
       ) "hear_born hear_mapped check_name set_name give_up failed set_name"
       expect (
         done (child_program true) 4
-      ) "hear_born hear_mapped check_name set_name say_ready give_up failed say_ready"
+      ) "hear_born hear_mapped check_name set_name switch_root give_up failed switch_root"
       expect (
         done (child_program true) 5
-      ) "hear_born hear_mapped check_name set_name say_ready hear_published give_up failed hear_published"
+      ) "hear_born hear_mapped check_name set_name switch_root say_ready give_up failed say_ready"
       expect (
         done (child_program true) 6
-      ) "hear_born hear_mapped check_name set_name say_ready hear_published take_permit give_up failed take_permit"
+      ) "hear_born hear_mapped check_name set_name switch_root say_ready hear_published give_up failed hear_published"
       expect (
         done (child_program true) 7
-      ) "hear_born hear_mapped check_name set_name say_ready hear_published take_permit lock_down give_up failed lock_down"
+      ) "hear_born hear_mapped check_name set_name switch_root say_ready hear_published take_permit give_up failed take_permit"
       expect (
         done (child_program true) 8
-      ) "hear_born hear_mapped check_name set_name say_ready hear_published take_permit lock_down run give_up failed run"
+      ) "hear_born hear_mapped check_name set_name switch_root say_ready hear_published take_permit lock_down give_up failed lock_down"
+      expect (
+        done (child_program true) 9
+      ) "hear_born hear_mapped check_name set_name switch_root say_ready hear_published take_permit lock_down run give_up failed run"
       expect (
         done (child_program true) 90
-      ) "hear_born hear_mapped check_name set_name say_ready hear_published take_permit lock_down run finished"
+      ) "hear_born hear_mapped check_name set_name switch_root say_ready hear_published take_permit lock_down run finished"
     with it "start"
       expect (done start_program 0) "find_child give_up failed find_child"
       expect (
@@ -115,7 +118,7 @@ let main :=
     with it "a child without a name"
       expect (
         done (child_program false) 90
-      ) "hear_born hear_mapped say_ready hear_published take_permit lock_down run finished"
+      ) "hear_born hear_mapped switch_root say_ready hear_published take_permit lock_down run finished"
     with it "a program of 20 instructions"
       expect (
         done long 90

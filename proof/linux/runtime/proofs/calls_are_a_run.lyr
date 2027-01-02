@@ -19,7 +19,7 @@ let env.package.(
   runtime.programs.(
     check_name, claim_permit, find_child, give_up, hear_born, hear_mapped,
     hear_published, hear_ready, hear_run, instruction, kill_child, lock_down, publish,
-    run, say_ready, send_permit, set_name, spawn, take_permit, write_maps,
+    run, say_ready, switch_root, send_permit, set_name, spawn, take_permit, write_maps,
   ),
   runtime.together.(
     acts, and_then, dies, drifts, fails, somebody_else, step, stops, together,
@@ -240,6 +240,7 @@ let wider_act :
       | waits _ _ _ still _ a b hear_mapped    -> no_move waits still a b
       | _ _ _ checks _ w a b check_name        -> (| (d : checks w a b) -> d)
       | _ _ writes _ _ w a b set_name          -> (| (d : writes w a b) -> d)
+      | waits _ _ _ still _ a b switch_root    -> no_move waits still a b
       | waits _ _ _ still _ a b say_ready      -> no_move waits still a b
       | waits _ _ _ still _ a b hear_published -> no_move waits still a b
       | waits _ _ _ still _ a b take_permit    -> no_move waits still a b

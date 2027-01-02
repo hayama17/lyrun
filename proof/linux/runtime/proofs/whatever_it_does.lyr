@@ -12,7 +12,7 @@ let env.package.(
   runtime.programs.(
     check_name, claim_permit, find_child, give_up, hear_born, hear_mapped,
     hear_published, hear_ready, hear_run, kill_child, lock_down, publish, run,
-    say_ready, send_permit, set_name, spawn, take_permit, write_maps,
+    say_ready, switch_root, send_permit, set_name, spawn, take_permit, write_maps,
   ),
 )
 
@@ -34,6 +34,7 @@ let {pub} whatever_it_does :
       | _ _ _ _ still _ _ _ _ hear_mapped a b    -> still a b
       | _ _ _ _ _ _ _ checking w check_name a b  -> checking w a b
       | _ _ _ _ _ _ writing _ w set_name a b     -> writing w a b
+      | _ _ _ _ still _ _ _ _ switch_root a b    -> still a b
       | _ _ _ _ still _ _ _ _ say_ready a b      -> still a b
       | _ _ _ _ still _ _ _ _ hear_published a b -> still a b
       | _ _ _ _ still _ _ _ _ take_permit a b    -> still a b

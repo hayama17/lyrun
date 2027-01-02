@@ -214,7 +214,7 @@ closed
 open"
 
 next; root=none bundle '["/bin/true"]' '' ',{"type":"mount"},{"type":"pid"}'
-{ create; left; } | check "no such root" "lyrun: child: say_ready: error 2 of Linux
+{ create; left; } | check "no such root" "lyrun: child: switch_root: error 2 of Linux
 lyrun: create: hear_ready: the other process ended before it answered
 create 1
 host is host"

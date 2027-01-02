@@ -117,7 +117,7 @@ Linux Model と実際の Linux の一致は、定理の内部の仮定ではな�
 
 - [x] Mount、PID、IPC の Namespace を `spawn` に足す
 - [x] rootfs に切り替える。`runtime/child/root.lyr` にあり、テストだけで確かめている
-- [ ] 切り替えを独立した命令にする。今は `say_ready` の処理の中にある
+- [x] 切り替えを独立した命令 `switch_root` にする。切り替えの前に準備ができたと伝えないことを証明する
 - [x] `config.json` の capability を受け付け、段階 2 の上限に使う。受け付ける形は、[設計書](runtime-design.md)の「`run` の直前と、`execve` の後」にある
 - [x] 余分な fd を閉じる処理を `run` に入れる。3 番以降に close-on-exec を付け、`execve` で閉じる
 - [x] `run` の直前に、fd を読み直す検査を足す

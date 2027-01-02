@@ -6,8 +6,8 @@ let env.std.proof.truth.(and, or, when_true)
 
 let env.package.runtime.programs.(
   check_name, claim_permit, find_child, hear_born, hear_mapped, hear_published,
-  hear_ready, instruction, lock_down, publish, run, say_ready, send_permit, set_name,
-  spawn, take_permit, write_maps,
+  hear_ready, instruction, lock_down, publish, run, say_ready, switch_root, send_permit,
+  set_name, spawn, take_permit, write_maps,
 )
 
 let {pub} role : type 0 := (
@@ -26,6 +26,7 @@ let {pub} fact : type 0 := (
   | ready
   | published
   | found
+  | switched
 )
 
 let {pub} facts : type 0 := fact -> bool
@@ -47,12 +48,14 @@ let {pub} permit_move : type 0 := (
 )
 
 let {pub} needs : role -> instruction -> facts :=
-  | me write_maps  -> may_write_maps me
-  | _ publish      -> it_is_ready
-  | me set_name    -> only (same_role me) nobody (same_role me) true false false false
-  | me say_ready   -> only (same_role me) nobody nobody true false false false
-  | me lock_down   -> only (same_role me) nobody nobody true false false false
-  | me run         -> only (same_role me) (same_role me) nobody false false false false
+  | me write_maps -> may_write_maps me
+  | _ publish     -> it_is_ready
+  | me set_name   ->
+    only (same_role me) nobody (same_role me) true false false false false
+  | me switch_root -> only (same_role me) nobody nobody true false false false false
+  | _ say_ready    -> it_is_switched
+  | me lock_down   -> only (same_role me) nobody nobody true false false false false
+  | me run -> only (same_role me) (same_role me) nobody false false false false false
   | _ claim_permit -> it_is_found
   | _ send_permit  -> it_is_found
   | _ _            -> nothing
@@ -60,7 +63,7 @@ let {pub} needs : role -> instruction -> facts :=
 // The child learns of its maps by looking at them, and never by writing them: nobody says that
 // start is confined, so no program of the child with write_maps passes.
 let {pub} may_write_maps : role -> facts :=
-  | child -> only (same_role starter) nobody nobody false false false false
+  | child -> only (same_role starter) nobody nobody false false false false false
   | _     -> child_confined
 
 let {pub} gives : role -> instruction -> facts :=
@@ -71,9 +74,10 @@ let {pub} gives : role -> instruction -> facts :=
   | _ hear_born      -> child_confined
   | _ hear_mapped    -> it_is_mapped
   | me check_name    -> child_is_checked me
+  | _ switch_root    -> it_is_switched
   | _ say_ready      -> it_is_ready
   | _ hear_published -> it_is_published
-  | me lock_down     -> only nobody (same_role me) nobody false false false false
+  | me lock_down     -> only nobody (same_role me) nobody false false false false false
   | _ find_child     -> it_is_found
   | _ _              -> nothing
 
@@ -93,25 +97,30 @@ let {pub} hears : role -> instruction -> facts :=
 
 // Only the child can look at its own namespaces.
 let {pub} child_is_checked : role -> facts :=
-  | child -> only nobody nobody (same_role child) false false false false
+  | child -> only nobody nobody (same_role child) false false false false false
   | _     -> nothing
 
 let {pub} nobody : role -> bool :=
   | r -> false
 
-let {pub} nothing : facts := only nobody nobody nobody false false false false
+let {pub} nothing : facts := only nobody nobody nobody false false false false false
 
 let {pub} child_confined : facts := only (
   same_role child
-) nobody nobody false false false false
+) nobody nobody false false false false false
 
-let {pub} it_is_mapped : facts := only nobody nobody nobody true false false false
+let {pub} it_is_mapped : facts := only nobody nobody nobody true false false false false
 
-let {pub} it_is_ready : facts := only nobody nobody nobody false true false false
+let {pub} it_is_ready : facts := only nobody nobody nobody false true false false false
 
-let {pub} it_is_published : facts := only nobody nobody nobody false false true false
+let {pub} it_is_published : facts :=
+  only nobody nobody nobody false false true false false
 
-let {pub} it_is_found : facts := only nobody nobody nobody false false false true
+let {pub} it_is_found : facts := only nobody nobody nobody false false false true false
+
+// The root is that of the container, and no more that of the host.
+let {pub} it_is_switched : facts :=
+  only nobody nobody nobody false false false false true
 
 let {pub} move : instruction -> permit_move :=
   | publish      -> shelves
@@ -135,14 +144,15 @@ let {pub} has_after : permit_move -> bool -> bool :=
 
 let {pub} only :
   (role -> bool) -> (role -> bool) -> (role -> bool) -> bool -> bool -> bool -> bool ->
-    facts :=
-  | c _ _ _ _ _ _ (confined x) -> c x
-  | _ l _ _ _ _ _ (locked x)   -> l x
-  | _ _ k _ _ _ _ (checked x)  -> k x
-  | _ _ _ a _ _ _ mapped       -> a
-  | _ _ _ _ b _ _ ready        -> b
-  | _ _ _ _ _ d _ published    -> d
-  | _ _ _ _ _ _ e found        -> e
+    bool -> facts :=
+  | c _ _ _ _ _ _ _ (confined x) -> c x
+  | _ l _ _ _ _ _ _ (locked x)   -> l x
+  | _ _ k _ _ _ _ _ (checked x)  -> k x
+  | _ _ _ a _ _ _ _ mapped       -> a
+  | _ _ _ _ b _ _ _ ready        -> b
+  | _ _ _ _ _ d _ _ published    -> d
+  | _ _ _ _ _ _ e _ found        -> e
+  | _ _ _ _ _ _ _ g switched     -> g
 
 let {pub} same_role : role -> role -> bool :=
   | creator b -> (
@@ -180,9 +190,11 @@ let {pub} covers : facts -> facts -> bool :=
                     and (if_then (need (checked starter)) (known (checked starter))) (
                       and (if_then (need mapped) (known mapped)) (
                         and (if_then (need ready) (known ready)) (
-                          and (
-                            if_then (need published) (known published)
-                          ) (if_then (need found) (known found))
+                          and (if_then (need published) (known published)) (
+                            and (if_then (need found) (known found)) (
+                              if_then (need switched) (known switched)
+                            )
+                          )
                         )
                       )
                     )

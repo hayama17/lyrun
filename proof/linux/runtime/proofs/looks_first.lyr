@@ -18,7 +18,7 @@ let env.package.(
   runtime.programs.(
     check_name, claim_permit, find_child, give_up, hear_born, hear_mapped,
     hear_published, hear_ready, hear_run, instruction, kill_child, lock_down, publish,
-    run, say_ready, send_permit, set_name, spawn, take_permit, write_maps,
+    run, say_ready, switch_root, send_permit, set_name, spawn, take_permit, write_maps,
   ),
   runtime.proofs.comes_first.(comes_first, verified_comes_first),
 )
@@ -107,6 +107,12 @@ let not_yet :
           | (h : needs child set_name mapped = true -> known mapped = true) (
             k :
               needs child set_name (locked child) = true -> known (locked child) = true
+          ) (l : 1 ≤ 0) -> l
+        ) (
+          | (h : needs child switch_root mapped = true -> known mapped = true) (
+            k :
+              needs child switch_root (locked child) = true ->
+                known (locked child) = true
           ) (l : 1 ≤ 0) -> l
         ) (
           | (h : needs child say_ready mapped = true -> known mapped = true) (
@@ -245,6 +251,13 @@ let it_looks_or_not :
           ) (go : has_not_looked (adds known (gives child set_name)) -> claim) ->
             right (go n)
         ) (
+          | (h : needs child switch_root mapped = true -> known mapped = true) (
+            k :
+              needs child switch_root (confined starter) = true ->
+                known (confined starter) = true
+          ) (go : has_not_looked (adds known (gives child switch_root)) -> claim) ->
+            right (go n)
+        ) (
           | (h : needs child say_ready mapped = true -> known mapped = true) (
             k :
               needs child say_ready (confined starter) = true ->
@@ -336,6 +349,8 @@ let {pub} the_look_or_not :
       right (| (h : check_name = hear_mapped) -> carry is_the_look (symm h) refl)
     | set_name    ->
       right (| (h : set_name = hear_mapped) -> carry is_the_look (symm h) refl)
+    | switch_root ->
+      right (| (h : switch_root = hear_mapped) -> carry is_the_look (symm h) refl)
     | say_ready   ->
       right (| (h : say_ready = hear_mapped) -> carry is_the_look (symm h) refl)
     | hear_published ->

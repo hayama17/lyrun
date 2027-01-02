@@ -18,7 +18,7 @@ let env.package.(
   ),
   runtime.program.(
     checked, child, confined, creator, found, locked, mapped, nothing, program,
-    published, ready, role, same_role, starter,
+    published, ready, role, same_role, starter, switched,
   ),
   runtime.together.(good, rules, together),
 )
@@ -92,3 +92,4 @@ let nothing_is_known :
       | _ _ _ ready     -> (| (h : false = true) -> refl)
       | _ _ _ published -> (| (h : false = true) -> refl)
       | _ _ _ found     -> (| (h : false = true) -> refl)
+      | _ _ _ switched  -> (| (h : false = true) -> refl)

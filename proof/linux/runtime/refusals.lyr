@@ -5,7 +5,7 @@ let env.package.runtime.(
   program.(child, creator, ends, nothing, starter, then, verify),
   programs.(
     check_name, claim_permit, find_child, give_up, hear_born, hear_mapped, lock_down,
-    run, send_permit, set_name, spawn, take_permit, write_maps,
+    run, say_ready, send_permit, set_name, spawn, take_permit, write_maps,
   ),
 )
 
@@ -120,6 +120,17 @@ let no_sending_twice :
         give_up,
         then (send_permit, give_up, then (send_permit, give_up, ends)),
       ),
+    )
+  ) nothing false = false :=
+  refl
+
+// create may not go on while its child still has the root of the host.
+let not_ready_in_the_old_root :
+  verify child (
+    then (
+      hear_born,
+      give_up,
+      then (hear_mapped, give_up, then (say_ready, give_up, ends)),
     )
   ) nothing false = false :=
   refl

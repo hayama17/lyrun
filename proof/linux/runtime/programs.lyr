@@ -12,6 +12,7 @@ let {pub} instruction : type 0 := (
   | hear_mapped
   | check_name
   | set_name
+  | switch_root
   | say_ready
   | hear_published
   | take_permit
@@ -36,9 +37,11 @@ let {pub} child_steps : (instruction -> instruction -> p -> p) -> p -> (p -> p) 
     do hear_born give_up (
       do hear_mapped give_up (
         name_first (
-          do say_ready give_up (
-            do hear_published give_up (
-              do take_permit give_up (do lock_down give_up (do run give_up done))
+          do switch_root give_up (
+            do say_ready give_up (
+              do hear_published give_up (
+                do take_permit give_up (do lock_down give_up (do run give_up done))
+              )
             )
           )
         )

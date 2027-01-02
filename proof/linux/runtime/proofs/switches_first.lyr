@@ -1,0 +1,91 @@
+// A program of the child that passes the check has the root of its container before it says
+// that it is ready. What the switch does is not in the model, see docs/runtime-design.md.
+let env.core.(
+  bool.(bool, true),
+  proof.(refl),
+  universe.(type),
+)
+
+let env.std.proof.truth.(absurd, either, left, right)
+
+let env.package.(
+  runtime.knowing.(each),
+  runtime.program.(
+    adds, child, covers, facts, gives, needs, nothing, program, switched, verify,
+  ),
+  runtime.programs.(
+    instruction, spawn, write_maps, hear_ready, publish, kill_child, hear_born,
+    hear_mapped, check_name, set_name, switch_root, say_ready, hear_published,
+    take_permit, lock_down, run, find_child, claim_permit, send_permit, hear_run,
+    give_up,
+  ),
+  runtime.proofs.comes_first.(comes_first, verified_comes_first),
+)
+
+let {pub} says_ready : instruction -> type 0 :=
+  | say_ready -> 0 = 0
+  | _         -> 1 ≤ 0
+
+let in_the_old_root : facts -> type 0 :=
+  | known -> (known switched = true -> 1 ≤ 0)
+
+let {pub} verified_switches_first :
+  ∀ (p : program) (has : bool) ->
+    verify child p nothing has = true -> comes_first switch_root says_ready p := opaque
+      | p has ok ->
+        verified_comes_first switch_root says_ready in_the_old_root (
+          not_yet   := not_yet,
+          it_or_not := it_switches_or_not,
+        ) p nothing has ok (absurd (1 ≤ 0))
+
+let not_yet :
+  ∀ (i : instruction) (known : facts) ->
+    covers (needs child i) known = true -> in_the_old_root known -> says_ready i ->
+    1 ≤ 0 := opaque
+      | spawn known ok n late       -> late
+      | write_maps known ok n late  -> late
+      | hear_ready known ok n late  -> late
+      | publish known ok n late     -> late
+      | kill_child known ok n late  -> late
+      | hear_born   known ok n late -> late
+      | hear_mapped known ok n late -> late
+      | check_name known ok n late  -> late
+      | set_name known ok n late    -> late
+      | switch_root known ok n late -> late
+      | say_ready known ok n late ->
+        n (each (needs child say_ready) known ok switched refl)
+      | hear_published known ok n late -> late
+      | take_permit known ok n late    -> late
+      | lock_down known ok n late      -> late
+      | run known ok n late            -> late
+      | find_child known ok n late     -> late
+      | claim_permit known ok n late   -> late
+      | send_permit known ok n late    -> late
+      | hear_run known ok n late       -> late
+      | give_up known ok n late        -> late
+
+let it_switches_or_not :
+  ∀ (i : instruction) (known : facts) (claim : type 0) ->
+    covers (needs child i) known = true -> in_the_old_root known ->
+    (in_the_old_root (adds known (gives child i)) -> claim) ->
+    either (i = switch_root) claim := opaque
+      | spawn known claim ok n go          -> right (go n)
+      | write_maps known claim ok n go     -> right (go n)
+      | hear_ready known claim ok n go     -> right (go n)
+      | publish known claim ok n go        -> right (go n)
+      | kill_child known claim ok n go     -> right (go n)
+      | hear_born   known claim ok n go    -> right (go n)
+      | hear_mapped known claim ok n go    -> right (go n)
+      | check_name known claim ok n go     -> right (go n)
+      | set_name known claim ok n go       -> right (go n)
+      | switch_root known claim ok n go    -> left refl
+      | say_ready known claim ok n go      -> right (go n)
+      | hear_published known claim ok n go -> right (go n)
+      | take_permit known claim ok n go    -> right (go n)
+      | lock_down known claim ok n go      -> right (go n)
+      | run known claim ok n go            -> right (go n)
+      | find_child known claim ok n go     -> right (go n)
+      | claim_permit known claim ok n go   -> right (go n)
+      | send_permit known claim ok n go    -> right (go n)
+      | hear_run known claim ok n go       -> right (go n)
+      | give_up known claim ok n go        -> right (go n)

@@ -12,12 +12,13 @@ let env.package.runtime.(
   permit.(child_process, creator_process, process, role_of, starter_process),
   program.(
     checked, child, child_is_checked, confined, creator, fact, gives, hears, locked,
-    mapped, nothing, published, ready, found, role, same_role, starter, tells,
+    mapped, nothing, published, ready, found, role, same_role, starter, switched, tells,
   ),
   programs.(
     instruction, spawn, write_maps, hear_ready, publish, kill_child, hear_born,
-    hear_mapped, check_name, set_name, say_ready, hear_published, take_permit,
-    lock_down, run, find_child, claim_permit, send_permit, hear_run, give_up,
+    hear_mapped, check_name, set_name, say_ready, switch_root, hear_published,
+    take_permit, lock_down, run, find_child, claim_permit, send_permit, hear_run,
+    give_up,
   ),
   together.(rules),
 )
@@ -73,7 +74,8 @@ let {pub} machine_rules :
               | mapped     -> h
               | ready      -> h
               | published  -> h
-              | found      -> h,
+              | found      -> h
+              | switched   -> h,
           a_wait :=
             | w i a b d -> match i with
               | spawn          -> start_waits w a b d
@@ -85,6 +87,7 @@ let {pub} machine_rules :
               | hear_mapped    -> d
               | check_name     -> look_waits w a b d
               | set_name       -> write_waits w a b d
+              | switch_root    -> d
               | say_ready      -> d
               | hear_published -> d
               | take_permit    -> d
@@ -109,7 +112,8 @@ let {pub} machine_rules :
               | mapped     -> right refl
               | ready     -> right refl
               | published -> right refl
-              | found     -> right refl,
+              | found     -> right refl
+              | switched  -> right refl,
           honest := told_is_given,
         )
 
@@ -161,6 +165,7 @@ let who_confines :
       | claim me r check_name  g starts hears_it    ->
         absurd claim (no_look_confines me r g)
       | claim me r set_name       g starts hears_it -> absurd claim g
+      | claim me r switch_root    g starts hears_it -> absurd claim g
       | claim me r say_ready      g starts hears_it -> absurd claim g
       | claim me r hear_published g starts hears_it -> absurd claim g
       | claim me r take_permit    g starts hears_it -> absurd claim g
@@ -211,6 +216,7 @@ let who_checks :
     | claim me r hear_mapped g looks    -> absurd claim g
     | claim me r check_name  g looks    -> looks refl g
     | claim me r set_name    g looks    -> absurd claim g
+    | claim me r switch_root g looks    -> absurd claim g
     | claim me r say_ready   g looks    -> absurd claim g
     | claim me r hear_published g looks -> absurd claim g
     | claim me r take_permit    g looks -> absurd claim g
@@ -257,6 +263,7 @@ let told_is_given :
       | me hear_mapped f h    -> nothing_told (gives me hear_mapped f = true) f h
       | me check_name  f h    -> nothing_told (gives me check_name  f = true) f h
       | me set_name    f h    -> nothing_told (gives me set_name    f = true) f h
+      | me switch_root f h    -> nothing_told (gives me switch_root f = true) f h
       | _ say_ready f h       -> h
       | me hear_published f h -> nothing_told (gives me hear_published f = true) f h
       | me take_permit    f h -> nothing_told (gives me take_permit    f = true) f h
@@ -276,6 +283,7 @@ let nothing_told : ∀ (claim : type 0) (f : fact) -> nothing f = true -> claim 
   | claim ready     no    -> absurd claim no
   | claim published no    -> absurd claim no
   | claim found     no    -> absurd claim no
+  | claim switched  no    -> absurd claim no
 
 let role_stays :
   ∀ {s : type 0} (inside : process -> s -> type 0) (a b : s) ->

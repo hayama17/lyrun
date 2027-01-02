@@ -35,7 +35,7 @@ let env.package.(
   runtime.programs.(
     check_name, claim_permit, find_child, give_up, hear_born, hear_mapped,
     hear_published, hear_ready, hear_run, instruction, kill_child, lock_down, publish,
-    run, say_ready, send_permit, set_name, spawn, take_permit, write_maps,
+    run, say_ready, switch_root, send_permit, set_name, spawn, take_permit, write_maps,
   ),
   runtime.proofs.at_its_calls.(is_rest_of),
   runtime.tasks.(machine),
@@ -103,6 +103,7 @@ let {pub} every_list_stays :
       | _ _ _ hear_mapped    -> (refl, (refl, (refl, (refl, refl))))
       | _ _ _ check_name     -> (refl, (refl, (refl, refl)))
       | _ _ _ set_name       -> refl
+      | _ _ _ switch_root    -> refl
       | _ _ _ say_ready      -> refl
       | _ _ _ hear_published -> refl
       | _ _ _ take_permit    -> refl

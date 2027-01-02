@@ -11,8 +11,8 @@ let env.package.linux.trouble.(trouble)
 let env.deps.linux.runtime.programs.(
   check_name, child_steps, claim_permit, create_steps, find_child, give_up, hear_born,
   hear_mapped, hear_published, hear_ready, hear_run, instruction, kill_child, lock_down,
-  publish, run, say_ready, send_permit, set_name, spawn, start_steps, take_permit,
-  write_maps,
+  publish, run, say_ready, send_permit, set_name, spawn, start_steps, switch_root,
+  take_permit, write_maps,
 )
 
 let {pub} act : instruction -> result () trouble / act
@@ -78,6 +78,7 @@ let {pub} word : instruction -> str :=
   | hear_mapped    -> "hear_mapped"
   | check_name     -> "check_name"
   | set_name       -> "set_name"
+  | switch_root    -> "switch_root"
   | say_ready      -> "say_ready"
   | hear_published -> "hear_published"
   | take_permit    -> "take_permit"

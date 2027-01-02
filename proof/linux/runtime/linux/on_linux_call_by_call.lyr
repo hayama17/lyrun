@@ -6,39 +6,26 @@ let env.core.(bool.(bool), universe.(type))
 
 let env.package.(
   model.history.(reachable),
-  model.objects.(hostname, namespace_kind, task_id, user_namespace_id),
+  model.objects.(hostname, task_id, user_namespace_id),
   model.state.(linux_state),
-  model.syscalls.(sethostname, success),
   model.table.(has_entry),
   model.well_formed.(well_formed),
-  runtime.always_safe.(always_safe),
   runtime.begins.(all_verified),
   runtime.call_by_call.(in_calls, question),
-  runtime.decisions.lasting.(has_its_own_name, it_spares_the_maker, spares_the_maker),
+  runtime.decisions.lasting.(has_its_own_name),
   runtime.decisions.look.(tells_apart),
   runtime.linux.calls.(ends_now, its_calls, makes_call, outsider_calls, settings),
-  runtime.linux.host.(a_rename_from_inside),
-  runtime.linux.law_confining.(linux_confines),
-  runtime.linux.law_looking_back.(linux_looks_back),
   runtime.linux.looked_back.(looked_back),
-  runtime.linux.law_ordinary.(linux_is_ordinary),
-  runtime.linux.meaning.(newly_rooted, renames, spares_the_host),
+  runtime.linux.meaning.(renames),
   runtime.linux.small_steps.(linux_is_small),
-  runtime.linux.starts.(are_separate, starts),
+  runtime.linux.starts.(starts),
   runtime.permit.(process),
   runtime.program.(program),
   runtime.safe_call_by_call.(is_safe_now, tasks_are_safe),
-  runtime.tasks.(are_sparing, inside, machine, sparing, writes_name),
+  runtime.tasks.(inside, machine, writes_name),
   runtime.linux.lyrun_runs.(closed_run, lyrun_runs),
+  runtime.linux.steps_are_safe.(spares_both, steps_are_safe),
 )
-
-// The names of the host at the start, and those of the maker and of everybody above it.
-let {pub} spares_both :
-  user_namespace_id -> linux_state -> linux_state -> linux_state -> type 0 :=
-  | maker start a b -> (
-    host  : spares_the_host  start a b,
-    maker : spares_the_maker maker a b,
-  )
 
 // A process that is at set_name has been vouched for and writes a name that spares both, and
 // one that is at run is the first.
@@ -79,43 +66,7 @@ let {pub} lyrun_is_safe :
           ) start (outsider_calls start) (
             makes_call start says
           ) (ends_now start) (its_calls wanted) (linux_is_small start says) (
-            always_safe {s := linux_state} reachable (renames name) (
-              starts wanted.separate
-            ) (looked_back same key maker start) (
-              newly_rooted wanted.separate start
-            ) (has_its_own_name maker) (spares_both maker start) start (
-              linux_is_ordinary wanted.separate name
-            ) (linux_confines wanted.separate start) (
-              linux_looks_back same key maker start apart h there
-            ) (both_are_spared wanted.separate maker start name h)
+            steps_are_safe same key maker wanted name start apart h there
           ) ps first now ok (
             closed_run.open same key maker wanted says name start ps first now past
           )
-
-let both_are_spared :
-  ∀ (separate : namespace_kind -> bool) (maker : user_namespace_id)
-      (start : linux_state) (name : hostname) ->
-    well_formed start ->
-    sparing reachable (renames name) (
-      newly_rooted separate start
-    ) (has_its_own_name maker) (spares_both maker start) start :=
-  opaque
-    | separate maker start name h ->
-      are_sparing {s := linux_state} {reached := reachable} {named := renames name} {
-        rooted := newly_rooted separate start
-      } {checked := has_its_own_name maker} {
-        spares := spares_both maker start
-      } {start := start} (
-        | (t : task_id) (a b : linux_state) (past : reachable start a)
-          (mine : newly_rooted separate start a t) (own : has_its_own_name maker a t)
-          (did : renames name t a b) -> (
-            host := a_rename_from_inside (
-              are_separate separate
-            ) start a b t name h past mine did,
-            maker := it_spares_the_maker maker t a b own (
-              call    := sethostname name,
-              outcome := success,
-              did     := did,
-            ),
-          )
-      )

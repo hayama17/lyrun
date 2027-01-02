@@ -18,7 +18,7 @@ let env.package.runtime.(
   ),
   together.(and_then, history, together),
   told_so_far.(
-    told_set_name, told_say_ready, told_hear_ready, told_publish, told_find_child,
+    told_switch_root, told_say_ready, told_hear_ready, told_publish, told_find_child,
     told_claim_permit,
   ),
 )
@@ -30,7 +30,7 @@ let {pub} until_sent :
     checks child_process b b -> writes child_process b c ->
     ∀ (first : together s) ->
     history waits (does waits starts writes checks) first (
-      moment c told_set_name (
+      moment c told_switch_root (
         then (hear_ready, kill_child, then (publish, kill_child, ends))
       ) (
         then (
@@ -74,7 +74,7 @@ let {pub} until_sent :
       (d_look : checks child_process b b) (d_name : writes child_process b c)
       (first : together s) (
         past : history waits (does waits starts writes checks) first (
-          moment c told_set_name (
+          moment c told_switch_root (
             then (hear_ready, kill_child, then (publish, kill_child, ends))
           ) (
             then (
@@ -237,7 +237,7 @@ let {pub} until_sent :
                   does := (does waits starts writes checks)
                 } {start := first} {
                   now := (
-                    moment c told_set_name (
+                    moment c told_switch_root (
                       then (hear_ready, kill_child, then (publish, kill_child, ends))
                     ) (
                       then (
@@ -275,7 +275,7 @@ let {pub} until_sent :
                   past,
                   child_goes_on waits (
                     does waits starts writes checks
-                  ) c c told_set_name (
+                  ) c c told_switch_root (
                     then (hear_ready, kill_child, then (publish, kill_child, ends))
                   ) (| (k : nat) -> start_program) (
                     say_ready,

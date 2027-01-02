@@ -15,7 +15,7 @@ let env.package.(
   runtime.programs.(
     check_name, claim_permit, find_child, give_up, hear_born, hear_mapped,
     hear_published, hear_ready, hear_run, instruction, kill_child, lock_down, publish,
-    run, say_ready, send_permit, set_name, spawn, take_permit, write_maps,
+    run, say_ready, switch_root, send_permit, set_name, spawn, take_permit, write_maps,
   ),
   runtime.proofs.comes_first.(comes_first, verified_comes_first),
 )
@@ -83,6 +83,11 @@ let not_yet :
       ) (
         | (
           h : needs child set_name (locked child) = true -> known (locked child) = true
+        ) (l : 1 ≤ 0) -> l
+      ) (
+        | (
+          h :
+            needs child switch_root (locked child) = true -> known (locked child) = true
         ) (l : 1 ≤ 0) -> l
       ) (
         | (
@@ -171,6 +176,10 @@ let it_locks_or_not :
         | (go : is_not_locked (adds known (gives child set_name)) -> claim) ->
           right (go n)
       )
+      | switch_root known claim _ n -> (
+        | (go : is_not_locked (adds known (gives child switch_root)) -> claim) ->
+          right (go n)
+      )
       | say_ready known claim _ n   -> (
         | (go : is_not_locked (adds known (gives child say_ready)) -> claim) ->
           right (go n)
@@ -229,6 +238,8 @@ let {pub} the_lock_or_not :
       right (| (h : check_name = lock_down) -> carry is_the_lock (symm h) refl)
     | set_name    ->
       right (| (h : set_name = lock_down) -> carry is_the_lock (symm h) refl)
+    | switch_root ->
+      right (| (h : switch_root = lock_down) -> carry is_the_lock (symm h) refl)
     | say_ready   ->
       right (| (h : say_ready = lock_down) -> carry is_the_lock (symm h) refl)
     | hear_published ->

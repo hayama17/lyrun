@@ -20,7 +20,7 @@ let env.package.(
   runtime.programs.(
     check_name, claim_permit, find_child, give_up, hear_born, hear_mapped,
     hear_published, hear_ready, hear_run, instruction, kill_child, lock_down, publish,
-    run, say_ready, send_permit, set_name, spawn, take_permit, write_maps,
+    run, say_ready, switch_root, send_permit, set_name, spawn, take_permit, write_maps,
   ),
   runtime.proofs.at_its_calls.(
     always_at_its_calls, at_its_calls, is_at_its_end, is_rest_of,
@@ -493,6 +493,7 @@ let by_another :
     | _ _ _ _ hear_mapped _ _ _ d    -> d
     | _ _ _ _ check_name _ _ other d -> (other, d)
     | _ _ _ _ set_name _ _ other d   -> (other, d)
+    | _ _ _ _ switch_root _ _ _ d    -> d
     | _ _ _ _ say_ready _ _ _ d      -> d
     | _ _ _ _ hear_published _ _ _ d -> d
     | _ _ _ _ take_permit _ _ _ d    -> d

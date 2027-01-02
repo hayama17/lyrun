@@ -167,6 +167,7 @@ sequenceDiagram
   K->>K: hear_mapped（自分の対応表を読んで判定する）
   K->>K: check_name（自分の Namespace を見て判定する）
   K->>K: set_name
+  K->>K: switch_root（コンテナの rootfs に切り替える）
   K->>C: say_ready
   C->>C: publish（起動の許可を棚に置く）
   Note over C: create は終わる
@@ -452,7 +453,11 @@ bounding からは、`config.json` に無い capability を外す。外すには
 
 ### rootfs に切り替える
 
-子は、`say_ready` で準備ができたと伝える前に、`runtime/child/root.lyr` の `enter_root` で rootfs に切り替わる。失敗は `create` の失敗になる。
+子は、命令 `switch_root` で rootfs に切り替わる。処理は `runtime/child/root.lyr` の `enter_root` にある。失敗は `create` の失敗になる。
+
+`say_ready` は、切り替えが済んだという事実 `switched` を必要とする。切り替えの前に準備ができたと伝えるプログラムは、検査を通らない。`runtime/proofs/switches_first.lyr` の `verified_switches_first` が、検査を通る子のプログラムすべてについて、この順番を証明する。
+
+証明が言うのは命令の順番だけである。切り替えが次のとおりに行われることは、テストで確かめている。
 
 1. マウントの変更がホストに伝わらないようにし、rootfs を自分自身に `nodev` で bind mount する
 2. ホストの `/dev` に移ってから、`pivot_root` で root を切り替える

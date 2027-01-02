@@ -9,7 +9,7 @@ let env.std.proof.truth.(absurd, and, first, or, second)
 
 let env.package.runtime.program.(
   adds, checked, child, confined, covers, creator, fact, facts, found, if_then, locked,
-  mapped, published, ready, role, starter,
+  mapped, published, ready, role, starter, switched,
 )
 
 let {pub} holds :=
@@ -106,7 +106,9 @@ let of_all :
             )
           ).0 r
         | mapped     ->
-          first (asks mapped) (and (asks ready) (and (asks published) (asks found))) (
+          first (asks mapped) (
+            and (asks ready) (and (asks published) (and (asks found) (asks switched)))
+          ) (
             (
               of_one_role (
                 | (r : role) -> asks (checked r)
@@ -126,9 +128,9 @@ let of_all :
             ).1
           )
         | ready     ->
-          first (asks ready) (and (asks published) (asks found)) (
+          first (asks ready) (and (asks published) (and (asks found) (asks switched))) (
             second (asks mapped) (
-              and (asks ready) (and (asks published) (asks found))
+              and (asks ready) (and (asks published) (and (asks found) (asks switched)))
             ) (
               of_one_role (
                 | (r : role) -> asks (checked r)
@@ -148,10 +150,14 @@ let of_all :
             ).1
           )
         | published ->
-          first (asks published) (asks found) (
-            second (asks ready) (and (asks published) (asks found)) (
+          first (asks published) (and (asks found) (asks switched)) (
+            second (asks ready) (
+              and (asks published) (and (asks found) (asks switched))
+            ) (
               second (asks mapped) (
-                and (asks ready) (and (asks published) (asks found))
+                and (asks ready) (
+                  and (asks published) (and (asks found) (asks switched))
+                )
               ) (
                 of_one_role (
                   | (r : role) -> asks (checked r)
@@ -172,27 +178,63 @@ let of_all :
             )
           )
         | found     ->
-          second (asks published) (asks found) (
-            second (asks ready) (and (asks published) (asks found)) (
-              second (asks mapped) (
-                and (asks ready) (and (asks published) (asks found))
+          first (asks found) (asks switched) (
+            second (asks published) (and (asks found) (asks switched)) (
+              second (asks ready) (
+                and (asks published) (and (asks found) (asks switched))
               ) (
-                of_one_role (
-                  | (r : role) -> asks (checked r)
+                second (asks mapped) (
+                  and (asks ready) (
+                    and (asks published) (and (asks found) (asks switched))
+                  )
                 ) (
-                  of_the_rest asks
-                ) (
-                  of_one_role (| (r : role) -> asks (locked r)) (
-                    of_roles (| (r : role) -> asks (checked r)) (of_the_rest asks)
+                  of_one_role (
+                    | (r : role) -> asks (checked r)
                   ) (
-                    of_one_role (| (r : role) -> asks (confined r)) (
-                      of_roles (| (r : role) -> asks (locked r)) (
-                        of_roles (| (r : role) -> asks (checked r)) (of_the_rest asks)
-                      )
-                    ) ok
+                    of_the_rest asks
+                  ) (
+                    of_one_role (| (r : role) -> asks (locked r)) (
+                      of_roles (| (r : role) -> asks (checked r)) (of_the_rest asks)
+                    ) (
+                      of_one_role (| (r : role) -> asks (confined r)) (
+                        of_roles (| (r : role) -> asks (locked r)) (
+                          of_roles (| (r : role) -> asks (checked r)) (of_the_rest asks)
+                        )
+                      ) ok
+                    ).1
                   ).1
                 ).1
-              ).1
+              )
+            )
+          )
+        | switched  ->
+          second (asks found) (asks switched) (
+            second (asks published) (and (asks found) (asks switched)) (
+              second (asks ready) (
+                and (asks published) (and (asks found) (asks switched))
+              ) (
+                second (asks mapped) (
+                  and (asks ready) (
+                    and (asks published) (and (asks found) (asks switched))
+                  )
+                ) (
+                  of_one_role (
+                    | (r : role) -> asks (checked r)
+                  ) (
+                    of_the_rest asks
+                  ) (
+                    of_one_role (| (r : role) -> asks (locked r)) (
+                      of_roles (| (r : role) -> asks (checked r)) (of_the_rest asks)
+                    ) (
+                      of_one_role (| (r : role) -> asks (confined r)) (
+                        of_roles (| (r : role) -> asks (locked r)) (
+                          of_roles (| (r : role) -> asks (checked r)) (of_the_rest asks)
+                        )
+                      ) ok
+                    ).1
+                  ).1
+                ).1
+              )
             )
           )
 
@@ -200,7 +242,10 @@ let of_roles : (role -> bool) -> bool -> bool :=
   | asks rest -> and (asks creator) (and (asks child) (and (asks starter) rest))
 
 let of_the_rest : facts -> bool :=
-  | asks -> and (asks mapped) (and (asks ready) (and (asks published) (asks found)))
+  | asks ->
+    and (asks mapped) (
+      and (asks ready) (and (asks published) (and (asks found) (asks switched)))
+    )
 
 let of_one_role :
   ∀ (asks : role -> bool) (rest : bool) ->

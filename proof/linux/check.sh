@@ -53,13 +53,15 @@ refuse() {
   turn; refuse "a name is written by anybody" runtime/program '/^let {pub} needs :/,/^$/s/only (same_role me) nobody (same_role me) true/only nobody nobody (same_role me) true/' runtime/container told &
   turn; refuse "a name is written without a look" runtime/program '/^let {pub} needs :/,/^$/s/only (same_role me) nobody (same_role me) true/only (same_role me) nobody nobody true/' runtime/container told &
   turn; refuse "the child skips the look" runtime/hostname 's/step check_name give_up (step set_name give_up rest)/step set_name give_up rest/' runtime/hostname child_verifies &
-  turn; refuse "create looks for the child" runtime/program '/^let {pub} child_is_checked :/,/^$/s/| _     -> nothing/| _     -> only nobody nobody (same_role child) false false false false/' runtime/acting look_vouches &
+  turn; refuse "create looks for the child" runtime/program '/^let {pub} child_is_checked :/,/^$/s/| _     -> nothing/| _     -> only nobody nobody (same_role child) false false false false false/' runtime/acting look_vouches &
   turn; refuse "a look finds what it likes" runtime/tasks '/^let {pub} checks_name :/,/^$/s/a.task_of w = some t/0 = 0/' runtime/kernel_as_machine a_kernel_fits &
   turn; refuse "the owner is not asked for" runtime/decisions/rename 's/(same owner own)/(not below)/' runtime/decisions/look yes_owns &
   turn; refuse "nobody asks where the maker is" runtime/decisions/three_looks 's/shown  : parent_is_shown b own maker -> below = true/shown  : 0 = 0/' runtime/decisions/lasting a_yes_gives_it &
   turn; refuse "a place is not known again" runtime/decisions/look 's/itself   : ∀ (u : user_namespace_id) -> same (name u) (name u) = true/itself   : 0 = 0/' runtime/decisions/look yes_sets_apart &
   turn; refuse "another task writes the name" runtime/tasks '/^let {pub} writes_name :/,/^$/s/a.task_of w = some t/0 = 0/' runtime/always_safe always_safe &
   turn; refuse "spawn makes no user namespace" runtime/linux/starts 's/new_user_namespace := true/new_user_namespace := false/;s/bool.(bool, true)/bool.(bool, false, true)/' runtime/linux/spawn fits &
+  turn; refuse "the child is ready in the root of the host" runtime/programs 's/do switch_root give_up (/do hear_mapped give_up (/' runtime/hostname child_verifies &
+  turn; refuse "ready needs no switch" runtime/program '/^let {pub} needs :/,/^$/s/| _ say_ready    -> it_is_switched/| _ say_ready    -> it_is_mapped/' runtime/proofs/switches_first not_yet &
   turn; refuse "the child writes its name first" runtime/programs 's/hear_born give_up (/set_name give_up (/' runtime/hostname child_verifies &
   turn; refuse "a map of users may be written again" model/syscalls '/^let {pub} write_uid_map_of :/,/^$/s/slot_is_empty (now.uid_maps u)/may_adjust_uid_map now who u/' examples/uid_maps the_second_write_fails &
   turn; refuse "two users need no power outside" model/access '/^let is_only_user :/,/^$/s/decision_to_bool (nat_decided line.count 1)/true/' examples/uid_maps two_users_are_refused &
