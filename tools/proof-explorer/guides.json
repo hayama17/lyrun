@@ -1,0 +1,252 @@
+[
+  {
+    "id": "hostname",
+    "icon": "server",
+    "title": "ホスト名の保護",
+    "question": "子が名前を変えたら、親の名前も変わる？",
+    "intro": "親プロセスが見るホスト名は host。子が自分のホスト名を web に変えようとしています。名前の保存先を比べてみましょう。",
+    "limit": "この子の書き込みが、親の User Namespace とその祖先が所有する UTS を変えないことが対象です。外部の誰かが親の名前を直接変えることまでは防ぎません。",
+    "trust": "実機で読んだ値が対象の Namespace を正しく指し、同一性の比較と親子関係の観測が正しいこと。たとえば NS_GET_PARENT の EPERM をどう解釈するかは実装に依存します。",
+    "steps": [
+      {
+        "q": "同じ名前なら、同じ場所？",
+        "title": "名前を持つのは UTS",
+        "body": "ホスト名を保存する場所を UTS Namespace と呼びます。Task はその場所を指しています。別々の UTS に同じ host と書いてあることもあります。",
+        "why": "だから名前の文字列を比べても、子がどこを書き換えるかは分かりません。UTS をどの User Namespace が所有しているかを調べます。",
+        "links": [
+          "model.objects.task_object",
+          "model.objects.namespace",
+          "model.state.linux_state"
+        ]
+      },
+      {
+        "q": "書く前に何を確かめる？",
+        "title": "子の側が所有しているか",
+        "body": "親と子の User Namespace が異なること、親が子の配下にいないこと、子が使う UTS を子の User Namespace が所有していること。この 3 条件を確認します。",
+        "why": "実行時の may_i_rename は観測値を may_rename に渡します。true は lyrun が先へ進めるという意味です。Linux が書き込みを許すかは別に決まります。",
+        "links": [
+          "runtime.decisions.rename.may_rename",
+          "native.child.name.may_i_rename",
+          "runtime.decisions.look.own_name_now",
+          "runtime.decisions.look.yes_is_right",
+          "runtime.decisions.kernel_differs.lyrun_allows_more",
+          "native.linux.namespace.parent_shown"
+        ]
+      },
+      {
+        "q": "検査のあとも大丈夫？",
+        "title": "時間が経っても残る性質",
+        "body": "実機では複数の値を順に読みます。looks はその間にも他の操作が起こり得ると表します。a_yes_gives_it は、その観測で判定が通ると子が親のいない範囲に隔離されていると示します。",
+        "why": "it_lasts が保つのは隔離です。たとえば子のホスト名が途中で変わっても構いません。観測値がずっと同じとは仮定していません。",
+        "links": [
+          "runtime.decisions.lasting.looks",
+          "runtime.decisions.lasting.a_yes_gives_it",
+          "runtime.decisions.lasting.has_its_own_name",
+          "runtime.decisions.lasting.it_lasts",
+          "theorems.isolation.confinement_lasts"
+        ]
+      },
+      {
+        "q": "検査を飛ばしたら？",
+        "title": "書く本人に検査が必要",
+        "body": "親が「子は隔離された」と知っていても、親が自分の名前を書き換えてよい理由にはなりません。set_name に進む本人について検査が必要です。",
+        "why": "not_without_the_check は検査を抜いた具体的なプログラムが拒否される例。names_are_checked は検査を通ったプログラムの任意の到達状態について示します。",
+        "links": [
+          "runtime.refusals.not_without_the_check",
+          "runtime.refusals.parent_may_not_write",
+          "runtime.hostname.child_verifies",
+          "runtime.begins.every_name_was_checked",
+          "runtime.container.names_are_checked",
+          "native.child.step"
+        ]
+      },
+      {
+        "q": "親が守られるのはなぜ？",
+        "title": "一手ごとに書き込み先を絞る",
+        "body": "隔離された子が行う一手では、親側が所有する UTS は前後で同じです。checked_on_linux はこれと手順の証明を組み合わせ、検査を通った子の名前変更に適用します。",
+        "why": "最後に名前が host に戻ったかだけを比べると、一度変えて元に戻す操作を見落とします。ここでは名前を書くたびに、その一手の前後を比べます。",
+        "links": [
+          "runtime.decisions.lasting.it_spares_the_maker",
+          "runtime.decisions.lasting.spares_the_maker",
+          "runtime.linux.on_linux.checked_on_linux",
+          "runtime.decisions.look.tells_apart",
+          "native.child.name.rename_myself"
+        ]
+      },
+      {
+        "q": "別の証明もある？",
+        "title": "clone の条件からも示せる",
+        "body": "safe_on_linux は、指定どおりの clone で子が作られるなら、起動前からある対象の Namespace を名前変更が壊さないと示します。ここでは検査の答えに頼りません。",
+        "why": "checked_on_linux では clone のフラグを固定せず、観測の正しさを仮定します。二つの定理は前提と保護範囲が違います。",
+        "links": [
+          "runtime.linux.on_linux.safe_on_linux",
+          "runtime.linux.starts.starts",
+          "runtime.linux.meaning.spares_the_host",
+          "runtime.linux.on_linux.checked_on_linux"
+        ]
+      },
+      {
+        "q": "syscall まで追うと？",
+        "title": "親と子が交互に動く場合",
+        "body": "一つの命令が複数の syscall を呼ぶと、その途中で別のプロセスが動くことがあります。lyrun_runs は、どのプロセスが何を呼んだかを一手ずつ記録できる形にしています。",
+        "why": "lyrun_is_safe の結論は is_safe_now です。名前の書き込みが保護対象を変えないこと、書く本人が検査済みであること、二重起動しないことをまとめます。実行器がこの履歴どおり動いたかは別の確認です。",
+        "links": [
+          "runtime.linux.on_linux_call_by_call.lyrun_is_safe",
+          "runtime.linux.on_linux_call_by_call.lyrun_runs",
+          "runtime.safe_call_by_call.is_safe_now",
+          "runtime.linux.on_linux_call_by_call.spares_both",
+          "runtime.linux.calls.calls_of"
+        ]
+      }
+    ],
+    "bridge": {
+      "hole": "途中で親の名前を変えて、元に戻したら？",
+      "gap": "最後に host と読めても、途中で親に書いた可能性が残ります。そこで、名前を書く一手ごとに親側の UTS を比べます。",
+      "claim": "検査を通った子が名前の変更に成功するたびに、親の User Namespace とその祖先が所有する UTS の内容は、その一手の前後で同じ。",
+      "key": "runtime.linux.on_linux.checked_on_linux",
+      "links": [
+        "runtime.decisions.lasting.it_spares_the_maker",
+        "runtime.decisions.lasting.spares_the_maker"
+      ],
+      "note": "同じ値を上書きしても前後の値は同じです。「内容が変わらない」と「書き込みを一度も試みない」は区別します。",
+      "pre": "検査を通る起動手順で、初期状態に矛盾がなく、親の User Namespace が存在し、観測と識別が正しいこと。"
+    }
+  },
+  {
+    "id": "start",
+    "icon": "play",
+    "title": "二重起動の防止",
+    "question": "start を 2 回呼ぶと、子も 2 回動く？",
+    "intro": "同じコンテナに、二つの start が届きました。先に起動許可を取る側を選んでみましょう。",
+    "limit": "起動は高々 1 回。必ず 1 回成功することや、異常終了したあとに再試行できることは保証しません。",
+    "trust": "許可ファイルと FIFO の操作がモデルの受け渡しに対応し、許可を偽造できないこと。モデルにファイルシステムの実装全体は入っていません。",
+    "steps": [
+      {
+        "q": "なぜ通知だけでは足りない？",
+        "title": "許可は一つの場所にだけある",
+        "body": "「準備ができた」という事実は二人が知っても構いません。でも二人が同じ起動許可を使えると困ります。そこで許可の現在地を一つだけ記録します。",
+        "why": "permit_place は、プロセスが持つ、棚にある、送信中、使用済みの 4 通りを区別します。",
+        "links": [
+          "runtime.permit.permit_place",
+          "runtime.permit.permit_moves",
+          "runtime.permit.process"
+        ]
+      },
+      {
+        "q": "先に取ったのはどっち？",
+        "title": "取り出す操作には条件がある",
+        "body": "どちらの start も許可が棚にある間だけ受け取れます。一人が持てば、もう棚にはありません。",
+        "why": "実装では permit というファイルを claimed に改名します。ファイルを取った直後に止まると、誰も子に許可を渡せない場合があります。",
+        "links": [
+          "runtime.permit.permit_moves",
+          "runtime.permit.not_from_others",
+          "native.home.claim_permit_in",
+          "native.starter.step"
+        ]
+      },
+      {
+        "q": "一度使ったらどうなる？",
+        "title": "実行済みなら許可は使用済み",
+        "body": "run まで進むには許可を持っている必要があります。すでに起動していたら、許可は使用済みです。同じ許可を持っていて、かつ使用済みという状態にはなれません。",
+        "why": "no_running_twice は run を二つ並べて拒否される例です。二人の競合を扱うには、さらに全プロセスを合わせた証明が要ります。",
+        "links": [
+          "runtime.permit.spent_after",
+          "runtime.permit.not_held_and_spent",
+          "runtime.refusals.no_running_twice"
+        ]
+      },
+      {
+        "q": "順番が逆でも同じ？",
+        "title": "起動できるのは最初の一度",
+        "body": "every_run_is_the_first は「次に run できて、すでに run した」という状態に到達すると矛盾する、という命題です。型の末尾の 1 ≤ 0 がその矛盾です。",
+        "why": "runs_are_the_first はモデルの前提のもとでこれを証明します。別の定理では、実際に run に届く経路が一つあることも示しています。",
+        "links": [
+          "runtime.begins.every_run_is_the_first",
+          "runtime.container.runs_are_the_first",
+          "runtime.always_safe.always_safe",
+          "runtime.linux.example_run.a_container_reaches_its_program"
+        ]
+      }
+    ],
+    "bridge": {
+      "hole": "二通り試せば、競合は全部調べたことになる？",
+      "gap": "一方が許可を持ったまま止まる場合や、三つ目の start が来る場合もあります。そこで、すでに起動した状態からもう一度 run へ進めるかを問います。",
+      "claim": "検査を通ったプログラムでは、どんな順番で進んでも、実行済みの状態で次の命令が run になることはない。",
+      "key": "runtime.container.runs_are_the_first",
+      "links": [
+        "runtime.begins.every_run_is_the_first"
+      ],
+      "note": "一度も起動しない場合も「高々 1 回」を満たします。",
+      "pre": "各プロセスの手順が検査に通り、許可や通知がモデルの規則どおりに動くこと。"
+    }
+  },
+  {
+    "id": "execve",
+    "icon": "shield",
+    "title": "実行後の権限",
+    "question": "プログラムを実行すると、権限は増える？",
+    "intro": "子が execve で別のプログラムに切り替わるとき、実行前に決めた権限の上限を守れる条件を見てみましょう。",
+    "limit": "対象はモデルにある 5 種類の capability と、execve が成功して Task が残る場合です。実装で全権限を制限できていることまでは示していません。",
+    "trust": "Linux の権限計算をモデルが十分に表し、実行前の設定と観測が正しいことが必要です。定理の前提を実機で満たすかは別に確認します。",
+    "steps": [
+      {
+        "q": "どの権限を比べる？",
+        "title": "今使える権限と持てる権限",
+        "body": "effective は今使える権限です。permitted は有効にできる権限の範囲です。今は使っていなくても、あとで有効にできるものがあります。",
+        "why": "実行前の effective だけを比べると不足します。定理では実行前の permitted を上限と比べます。",
+        "links": [
+          "model.objects.credential",
+          "model.objects.capability",
+          "theorems.execve.is_ready"
+        ]
+      },
+      {
+        "q": "実行直前に何が必要？",
+        "title": "二つの前提をそろえる",
+        "body": "no_new_privs が有効で、かつ実行前の permitted が上限の内側にあることが必要です。どちらかが欠けると、この定理からは結論を出せません。",
+        "why": "no_new_privs 自体はすでに持つ権限を取り除きません。実装の locked が行っている操作も確認できます。",
+        "links": [
+          "theorems.execve.is_ready",
+          "native.child.locked",
+          "native.child.user.no_new_privs"
+        ]
+      },
+      {
+        "q": "実行後に何が言える？",
+        "title": "許可した範囲に収まる",
+        "body": "モデルの execve が成功して Task が残るなら、User Namespace は同じままで、実行後の permitted と effective はどちらも指定した上限に収まります。",
+        "why": "実行前と比べて effective が一つも増えないという意味ではありません。もともと permitted に含まれていた権限が有効になることは、上限と両立します。",
+        "links": [
+          "theorems.execve.a_program_stays_in_the_limit",
+          "theorems.execve.no_new_capability",
+          "theorems.execve.is_limited",
+          "model.syscalls.evaluate_execve"
+        ]
+      },
+      {
+        "q": "実装ではどう落とす？",
+        "title": "非 root での起動を追う",
+        "body": "子の locked は uid が 0 以外なら drop_capabilities を呼びます。モデルの nothing_is_left は、空の集合で capset を行った後に permitted、effective、inheritable の各権限が消えることを示します。",
+        "why": "この結果は execve 前の準備の一部です。実行前の条件がすべて成立したか、実行後に上限を守るかは別々に確認します。",
+        "links": [
+          "runtime.linux.no_power.nothing_is_left",
+          "native.child.user.drop_capabilities",
+          "native.child.locked",
+          "runtime.linux.calls.nothing_at_all"
+        ]
+      }
+    ],
+    "bridge": {
+      "hole": "実行前に使っていない権限なら安心？",
+      "gap": "今すぐ使えなくても、あとで有効にできる権限があります。そこで実行前の permitted 全体を調べ、実行後の二つの集合を同じ上限と比べます。",
+      "claim": "実行前に no_new_privs が有効で permitted が上限内なら、execve に成功して残った Task の permitted と effective はその上限内にある。",
+      "key": "theorems.execve.a_program_stays_in_the_limit",
+      "links": [
+        "theorems.execve.is_ready",
+        "theorems.execve.is_limited"
+      ],
+      "note": "同じ User Namespace にとどまることも結論に含まれます。",
+      "pre": "Task が実行直前に持つ権限を正しく把握し、Linux Model の execve の規則に従うこと。"
+    }
+  }
+]
