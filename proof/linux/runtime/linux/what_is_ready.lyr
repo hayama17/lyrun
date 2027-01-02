@@ -1,0 +1,91 @@
+// Closed, so that the checker compares two of them without unfolding them, as in
+// lyrun_runs.lyr. One file each, or they are too much for one check.
+let env.core.(bool.(bool), universe.(type))
+
+let env.std.proof.(truth.(left))
+
+let env.package.(
+  model.history.(reachable),
+  model.objects.(task_id, active, hostname, task_object, user_namespace_id),
+  model.state.(linux_state),
+  model.syscalls.(syscall_outcome),
+  model.table.(some),
+  runtime.begins.(all_verified),
+  runtime.call_by_call.(question, call_list, in_calls, planned_call, then_call),
+  runtime.linux.calls.(makes_call, settings),
+  runtime.linux.lyrun_runs.(lyrun_runs),
+  runtime.permit.(process),
+  runtime.program.(program, then),
+  runtime.programs.(instruction, run),
+  runtime.tasks.(machine),
+)
+
+// Whoever is at run and calls something is ready at that moment, in every run. A task that has
+// ended calls nothing, but the model has its calls too, as failures with ESRCH. So the one
+// that calls has to be alive.
+let {pub} what_ready :=
+  | {k : type 0} (same : k -> k -> bool) (key : user_namespace_id -> k)
+    (maker : user_namespace_id) (wanted : settings)
+    (says : question -> task_id -> linux_state -> type 0) (name : hostname)
+    (start : linux_state) (ready : linux_state -> task_id -> type 0) : type 0 ->
+      ∀ (ps : process -> program) (first : machine reachable start)
+          (now : in_calls (machine reachable start)) ->
+        all_verified ps ->
+        lyrun_runs same key maker wanted says name start ps first now ->
+        ∀ (w : process) (otherwise : instruction) (rest : program) (c : planned_call)
+          (later : call_list) (o : syscall_outcome) (next : machine reachable start) ->
+        now.run.left w = then (run, otherwise, rest) ->
+        now.doing w = then_call (c, later) ->
+        ∀ (d : makes_call start says w c o now.run.linux next) (q : task_object) ->
+        now.run.linux.now.tasks d.t = some (active q) -> ready now.run.linux.now d.t
+
+let {pub} closed_call :
+  (
+    is :
+      ∀ {k : type 0} (same : k -> k -> bool) (key : user_namespace_id -> k)
+          (maker : user_namespace_id) (wanted : settings)
+          (says : question -> task_id -> linux_state -> type 0) (name : hostname)
+          (start : linux_state) (ready : linux_state -> task_id -> type 0) ->
+        type 0,
+    close :
+      ∀ {k : type 0} (same : k -> k -> bool) (key : user_namespace_id -> k)
+          (maker : user_namespace_id) (wanted : settings)
+          (says : question -> task_id -> linux_state -> type 0) (name : hostname)
+          (start : linux_state) (ready : linux_state -> task_id -> type 0) ->
+        what_ready same key maker wanted says name start ready ->
+        is same key maker wanted says name start ready,
+    open :
+      ∀ {k : type 0} (same : k -> k -> bool) (key : user_namespace_id -> k)
+          (maker : user_namespace_id) (wanted : settings)
+          (says : question -> task_id -> linux_state -> type 0) (name : hostname)
+          (start : linux_state) (ready : linux_state -> task_id -> type 0) ->
+        is same key maker wanted says name start ready ->
+        what_ready same key maker wanted says name start ready,
+  ) :=
+  opaque (
+    is :=
+      | {k : type 0} (same : k -> k -> bool) (key : user_namespace_id -> k)
+        (maker : user_namespace_id) (wanted : settings)
+        (says : question -> task_id -> linux_state -> type 0) (name : hostname)
+        (start : linux_state) (ready : linux_state -> task_id -> type 0) ->
+          what_ready same key maker wanted says name start ready,
+    close :=
+      | {k : type 0} (same : k -> k -> bool) (key : user_namespace_id -> k)
+        (maker : user_namespace_id) (wanted : settings)
+        (says : question -> task_id -> linux_state -> type 0) (name : hostname)
+        (start : linux_state) (ready : linux_state -> task_id -> type 0)
+        (h : what_ready same key maker wanted says name start ready) -> h,
+    open :=
+      | {k : type 0} (same : k -> k -> bool) (key : user_namespace_id -> k)
+        (maker : user_namespace_id) (wanted : settings)
+        (says : question -> task_id -> linux_state -> type 0) (name : hostname)
+        (start : linux_state) (ready : linux_state -> task_id -> type 0)
+        (h : what_ready same key maker wanted says name start ready) -> h,
+  )
+
+let {pub} ready_when_it_calls :=
+  | {k : type 0} (same : k -> k -> bool) (key : user_namespace_id -> k)
+    (maker : user_namespace_id) (wanted : settings)
+    (says : question -> task_id -> linux_state -> type 0) (name : hostname)
+    (start : linux_state) (ready : linux_state -> task_id -> type 0) : type 0 ->
+      closed_call.is same key maker wanted says name start ready

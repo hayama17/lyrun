@@ -1,0 +1,26 @@
+// Who has asked may_i_run and got a yes has no_new_privs.
+let env.core.(bool.(bool), universe.(type))
+
+let env.package.(
+  model.objects.(active, capability, task_id, task_object),
+  model.state.(linux_state),
+  model.table.(some),
+  runtime.decisions.limited_run.(compares_sets, yes_is_ready),
+  runtime.call_by_call.(may_i_run),
+  runtime.linux.answers.(closed_answers, answers, comparing, limit_of),
+  runtime.linux.calls.(settings),
+  runtime.linux.calls_stay.(bounds_who_runs),
+)
+
+let {pub} the_answers_bind :
+  ∀ (by : comparing) (wanted : settings) (start : linux_state) ->
+    compares_sets by.sets (| (set : capability -> bool) -> set) ->
+    bounds_who_runs (answers by wanted start) := opaque
+      | by wanted start sets t now yes o here ->
+        (
+          yes_is_ready by.sets (
+            | (set : capability -> bool) -> set
+          ) (limit_of wanted) t now sets (
+            closed_answers.open by wanted start may_i_run t now yes
+          ) o here
+        ).ready.bound

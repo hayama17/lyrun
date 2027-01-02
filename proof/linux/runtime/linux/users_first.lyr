@@ -1,0 +1,66 @@
+// The child comes to lock_down only as a task that has read its map, got a yes for it, and is
+// still in the user namespace with that map.
+let env.core.(num.(nat), universe.(type))
+
+let env.std.proof.(truth.(by_case, carry))
+
+let env.package.(
+  model.history.(reachable),
+  model.objects.(task_id, user_namespace_id),
+  model.state.(linux_state),
+  model.table.(has_entry,    some),
+  model.uid_maps.(last_line, uid_line),
+  runtime.decisions.asked_users.(is_shown, says_yes),
+  runtime.linux.answers.(comparing, is_at_home, one_call_at_home),
+  runtime.linux.calls.(settings),
+  runtime.linux.quiet.(harmless_call),
+  runtime.linux.lasting_claims.(lasts_quietly),
+  runtime.linux.calls_stay.(harmless_stays, is_bound),
+  runtime.permit.(child_process),
+  runtime.tasks.(machine),
+)
+
+let {pub} has_right_users :
+  comparing -> settings ->
+    ∀ (start : linux_state) -> machine reachable start -> type 0 :=
+  | by wanted start m -> (
+    t     : task_id,
+    mine  : m.task_of child_process = some t,
+    u     : user_namespace_id,
+    look  : linux_state,
+    seen  : uid_line,
+    from  : reachable start look,
+    space : has_entry (look.user_namespaces u),
+    shown : is_shown look u (last_line seen),
+    yes   : says_yes by.numbers (| (n : nat) -> n) wanted.uid_line seen,
+    on    : is_at_home t u look m.now,
+  )
+
+let {pub} a_quiet_step_keeps_it :
+  ∀ (by : comparing) (wanted : settings) (start : linux_state) ->
+    lasts_quietly wanted.uid (has_right_users by wanted start) := opaque
+      | by wanted start a b still h -> (
+        t     := h.t,
+        mine  := (still h.t h.mine).kept child_process h.t h.mine,
+        u     := h.u,
+        look  := h.look,
+        seen  := h.seen,
+        from  := h.from,
+        space := h.space,
+        shown := h.shown,
+        yes   := h.yes,
+        on    := by_case (still h.t h.mine).did (
+          | (same : a.now = b.now) -> carry (is_at_home h.t h.u h.look) same h.on
+        ) (
+          | (d : harmless_call wanted.uid h.t a.now b.now) ->
+            one_call_at_home h.t h.u h.look a.now b.now (
+              t       := d.t,
+              call    := d.call,
+              outcome := d.outcome,
+              put     :=
+                | (same : h.t = d.t) ->
+                  harmless_stays wanted.uid (is_bound d.t a.now) d.call (d.put same),
+              did := d.did,
+            ) h.on
+        ),
+      )

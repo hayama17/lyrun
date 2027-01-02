@@ -1,0 +1,45 @@
+// The world of the examples of calls, see trying_calls.lyr.
+let env.core.(
+  bool.(bool, false, true),
+  num.(nat),
+  proof.(elim),
+)
+
+let env.package.(
+  model.environment.(environment),
+  model.objects.(task_id, user_id),
+  model.syscalls.(errno,  syscall_outcome),
+  model.table.(none,      some),
+  records.record.(world),
+)
+
+// Everything new gets a number that nothing had before. They are small, since the checker
+// counts to each of them.
+let {pub} now_and_then : nat -> environment :=
+  | i -> world_with_programs (world true 5 5 5 6 (i + 2))
+
+let world_with_programs : environment -> environment :=
+  | w -> (
+    shows_task         := w.shows_task,
+    can_open_other     := w.can_open_other,
+    can_write_proc_sys := w.can_write_proc_sys,
+    single_thread_and_private_fs := w.single_thread_and_private_fs,
+    can_make_user_namespace      := w.can_make_user_namespace,
+    keeps_capabilities           := w.keeps_capabilities,
+    no_setuid_fixup              := w.no_setuid_fixup,
+    may_raise_ambient            := w.may_raise_ambient,
+    program :=
+      | (t : task_id) ->
+        some (
+          owner_if_set_user_id := none {a := user_id},
+          changes_group        := false,
+          capabilities         := none,
+        ),
+    dies_in_execve           := w.dies_in_execve,
+    unsafe_to_gain_in_execve := w.unsafe_to_gain_in_execve,
+    root_is_ordinary         := w.root_is_ordinary,
+    candidates               := w.candidates,
+  )
+
+let {pub} went_well : syscall_outcome -> bool :=
+  | o -> elim (| (o : syscall_outcome) -> bool) true (| (why : errno) -> false) o

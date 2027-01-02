@@ -1,0 +1,119 @@
+// Between two system calls of a run the child is never anywhere but in its user namespace: what
+// lyrun does leaves it there, and nobody else can take it away.
+let env.core.(
+  num.(nat),
+  bool.(bool),
+  proof.(refl),
+  universe.(type),
+)
+
+let env.std.proof.(truth.(carry, either, left, right))
+
+let env.package.(
+  model.history.(call_transition, reachable),
+  model.objects.(namespace_kind, hostname, task_id, user_namespace_id),
+  model.operations.(apply_operations),
+  model.state.(linux_state),
+  model.syscalls.(
+    clone, syscall, evaluate_syscall, exit, sethostname, success, syscall_outcome,
+  ),
+  model.table.(some),
+  runtime.linux.calls.(ends_now),
+  runtime.linux.calls_stay.(is_bound, is_harmless),
+  runtime.linux.looked_back.(looked_back),
+  runtime.linux.meaning.(renames),
+  runtime.linux.starts.(separating, is_a_call, starts),
+  runtime.permit.(process),
+  runtime.tasks.(checks_name, keeps_tasks, machine, starts_child, writes_name),
+)
+
+// By anybody. What the task x itself calls is harmless.
+let {pub} harmless_call : nat -> task_id -> linux_state -> linux_state -> type 0 :=
+  | uid x a b -> (
+    t       : task_id,
+    call    : syscall,
+    outcome : syscall_outcome,
+    put     : x = t -> is_harmless uid (is_bound t a) call,
+    did     : call_transition t call outcome a b,
+  )
+
+let {pub} quiet :=
+  | {start : linux_state} (uid : nat) (x : task_id) (a b : machine reachable start)
+    : type 0 -> (
+      kept : keeps_tasks reachable start a b,
+      did  : either (a.now = b.now) (harmless_call uid x a.now b.now),
+    )
+
+let {pub} nothing_moves :
+  ∀ {start : linux_state} (uid : nat) (x : task_id) (a b : machine reachable start) ->
+    a = b -> quiet uid x a b := opaque
+      | {start : linux_state} (uid : nat) (x : task_id) (a b : machine reachable start)
+        (same : a = b) -> carry (quiet uid x a) same (
+          kept :=
+            | (w : process) (t : task_id) (h : a.task_of w = some t) -> h,
+          did := left refl,
+        )
+
+let {pub} an_end_is_quiet :
+  ∀ (uid : nat) (start : linux_state) (x : task_id) (w : process)
+      (a b : machine reachable start) ->
+    ends_now start w a b -> quiet uid x a b := opaque
+      | uid start x w a b d -> (
+        kept := d.kept,
+        did  := right (
+          t       := d.t,
+          call    := exit,
+          outcome := success,
+          put     :=
+            | (same : x = d.t) -> refl,
+          did := d.did,
+        ),
+      )
+
+let {pub} a_start_is_quiet :
+  ∀ (uid : nat) (separate : namespace_kind -> bool) (start : linux_state) (x : task_id)
+      (w : process) (a b : machine reachable start) ->
+    starts_child reachable (starts separate) start w a b -> quiet uid x a b := opaque
+      | uid separate start x w a b d -> (
+        kept := d.kept,
+        did  := right (
+          t       := d.t,
+          call    := clone (separating separate),
+          outcome := success,
+          put     :=
+            | (same : x = d.t) -> refl,
+          did := is_a_call evaluate_syscall apply_operations (
+            separating separate
+          ) d.t d.x a.now b.now d.did,
+        ),
+      )
+
+let {pub} a_write_is_quiet :
+  ∀ (uid : nat) (name : hostname) (start : linux_state) (x : task_id) (w : process)
+      (a b : machine reachable start) ->
+    writes_name reachable (renames name) start w a b -> quiet uid x a b := opaque
+      | uid name start x w a b d -> (
+        kept := d.kept,
+        did  := right (
+          t       := d.t,
+          call    := sethostname name,
+          outcome := success,
+          put     :=
+            | (same : x = d.t) -> refl,
+          did := d.did,
+        ),
+      )
+
+let {pub} a_look_is_quiet :
+  ∀ {k : type 0} (uid : nat) (same : k -> k -> bool) (key : user_namespace_id -> k)
+      (maker : user_namespace_id) (start : linux_state) (x : task_id) (w : process)
+      (a b : machine reachable start) ->
+    checks_name reachable (looked_back same key maker start) start w a b ->
+    quiet uid x a b := opaque
+      | {k : type 0} (uid : nat) (same : k -> k -> bool) (key : user_namespace_id -> k)
+        (maker : user_namespace_id) (start : linux_state) (x : task_id) (w : process)
+        (a b : machine reachable start)
+        (d : checks_name reachable (looked_back same key maker start) start w a b) -> (
+          kept := d.kept,
+          did  := left d.did.still,
+        )

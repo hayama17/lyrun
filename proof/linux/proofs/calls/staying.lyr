@@ -1,0 +1,144 @@
+// The calls that leave a task in its user namespace, and what they do to who it is.
+let env.core.(
+  bool.(bool),
+  num.(nat),
+  proof.(elim, refl),
+  universe.(type),
+)
+
+let env.std.proof.path.(symm)
+
+let env.package.(
+  model.access.(may_set_hostname, may_write_hostname_file, user_with_number),
+  model.environment.(environment, executable),
+  model.execve.(credentials_after_execve),
+  model.objects.(
+    credential, file_descriptor, hostname, other_file, task_id, task_object, user_id,
+  ),
+  model.operations.(change_task, finish_task, one),
+  model.privileges.(capability_sets, credentials_after_setresuid, privilege_change),
+  model.state.(linux_state),
+  model.syscalls.(
+    clone_unshare_flags, dispatch_syscall, eacces, eperm, evaluate_clone_or_unshare,
+    evaluate_setns, namespace_selector, succeed_with_operations, syscall,
+    syscall_result, clone, unshare, setns, sethostname, write_hostname_file,
+    write_uid_map_file, open_namespace, open_other, close, capset, prctl, setresuid,
+    execve, exit,
+  ),
+  model.table.(impossible, some),
+  model.uid_maps.(uid_map),
+  proofs.calls.at_home.(
+    clone_is_fine, close_is_fine, fine_capset, fine_execve, fine_look, fine_prctl,
+    fine_uid_map, keeps_the_person, name_is_fine, open_is_fine, result_is_fine,
+    setresuid_is_fine,
+  ),
+  proofs.calls.bounds.(seal, sealed),
+  proofs.calls.each_known_call.(for_each_known_call),
+)
+
+let {pub} stays_put : syscall -> type 0 :=
+  | call ->
+    elim (| (call : syscall) -> type 0) (| (f : clone_unshare_flags) -> 0 = 0) (
+      | (f : clone_unshare_flags) -> 1 ≤ 0
+    ) (
+      | (d : file_descriptor) -> 1 ≤ 0
+    ) (| (name : hostname) -> 0 = 0) (| (name : hostname) -> 0 = 0) (
+      | (m : (target : task_id, lines : uid_map)) -> 0 = 0
+    ) (
+      | (m : (target : task_id, which : namespace_selector)) -> 0 = 0
+    ) (| (close_on_exec : bool) -> 0 = 0) (| (d : file_descriptor) -> 0 = 0) (
+      | (sets : capability_sets) -> 0 = 0
+    ) (
+      | (change : privilege_change) -> 0 = 0
+    ) (| (number : nat) -> 0 = 0) (0 = 0) (0 = 0) call
+
+let fine_if_it_stays : (credential -> type 0) -> syscall -> syscall_result -> type 0 :=
+  | claim call r -> stays_put call -> sealed (result_is_fine claim) r
+
+// What has to be known of the two calls that may make a task another user.
+let {pub} becomes_well :
+  (credential -> type 0) -> syscall -> environment -> linux_state -> task_id ->
+    task_object -> type 0 :=
+  | claim call world now t o -> (
+    user :
+      ∀ (number : nat) (new : user_id) ->
+        call = setresuid number ->
+        user_with_number now o.credential.user_namespace_id number = some new ->
+        claim (credentials_after_setresuid world now t o.credential new),
+    program :
+      ∀ (file : executable) ->
+        call = execve -> claim (credentials_after_execve world now t o file),
+  )
+
+let {pub} a_call_that_stays_is_fine :
+  ∀ (claim : credential -> type 0) (world : environment) (now : linux_state)
+      (t : task_id) (o : task_object) (call : syscall) ->
+    keeps_the_person claim -> claim o.credential ->
+    becomes_well claim call world now t o -> stays_put call ->
+    sealed (result_is_fine claim) (dispatch_syscall world now t o call) := opaque
+      | claim world now t o call keeps was becomes put ->
+        for_each_known_call (
+          | (x : syscall) (r : syscall_result) -> x = call -> fine_if_it_stays claim x r
+        ) world now t o (
+          | (f : clone_unshare_flags) (e : clone f = call) (h : 0 = 0) ->
+            seal (clone_is_fine claim world now t o f)
+        ) (
+          | (f : clone_unshare_flags) (e : unshare f = call) (h : 1 ≤ 0) ->
+            impossible (
+              sealed (result_is_fine claim) (
+                evaluate_clone_or_unshare world now t o f (
+                  | (new : task_object) -> change_task (t := t, o := new)
+                )
+              )
+            ) h
+        ) (
+          | (d : file_descriptor) (e : setns d = call) (h : 1 ≤ 0) ->
+            impossible (
+              sealed (result_is_fine claim) (evaluate_setns world now t o d)
+            ) h
+        ) (
+          | (new : hostname) (e : sethostname new = call) (h : 0 = 0) ->
+            seal (name_is_fine claim now o new eperm (may_set_hostname now o))
+        ) (
+          | (new : hostname) (e : write_hostname_file new = call) (h : 0 = 0) ->
+            seal (
+              name_is_fine claim now o new eacces (
+                may_write_hostname_file world t o.credential
+              )
+            )
+        ) (
+          | (m : (target : task_id, lines : uid_map)) (e : write_uid_map_file m = call)
+            (h : 0 = 0) -> fine_uid_map claim world now t o m.target m.lines
+        ) (
+          | (m : (target : task_id, which : namespace_selector))
+            (e : open_namespace m = call) (h : 0 = 0) ->
+              fine_look claim world now t o m.target m.which
+        ) (
+          | (close_on_exec : bool) (e : open_other close_on_exec = call) (h : 0 = 0) ->
+            seal (
+              open_is_fine claim world now o (
+                world.can_open_other t
+              ) other_file close_on_exec
+            )
+        ) (
+          | (d : file_descriptor) (e : close d = call) (h : 0 = 0) ->
+            seal (close_is_fine claim now o d)
+        ) (
+          | (sets : capability_sets) (e : capset sets = call) (h : 0 = 0) ->
+            fine_capset claim now t o sets keeps was
+        ) (
+          | (change : privilege_change) (e : prctl change = call) (h : 0 = 0) ->
+            fine_prctl claim world now t o change keeps was
+        ) (
+          | (number : nat) (e : setresuid number = call) (h : 0 = 0) ->
+            seal (
+              setresuid_is_fine claim world now t o number (
+                | (new : user_id) -> becomes.user number new (symm e)
+              )
+            )
+        ) (
+          | (e : execve = call) (h : 0 = 0) ->
+            fine_execve claim world now t o (
+              | (file : executable) -> becomes.program file (symm e)
+            )
+        ) (| (e : exit = call) (h : 0 = 0) -> seal refl) call refl put

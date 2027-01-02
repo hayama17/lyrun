@@ -1,0 +1,321 @@
+// Where a capability reaches, and where it does not.
+let env.core.(
+  bool.(bool, true),
+  num.(nat),
+  proof.(elim, refl),
+  universe.(type),
+)
+
+let env.std.(
+  proof.numbers.(at_least, at_most),
+  proof.path.(cong, symm, trans),
+  proof.set.(decision, yes),
+  proof.truth.(carry, either, left, right),
+)
+
+let env.package.(
+  model.capable.(
+    check_parent_if_present, as_creator, has_capability, check_capability_up_tree,
+    user_namespace_depth_or_zero, check_effective_or_fallback, check_capability,
+    user_namespace_for_creator, check_creator_or_fallback, check_via_parent,
+  ),
+  model.objects.(
+    capability, credential, user_decided, user_id, user_namespace, user_namespace_id,
+    userns_decided,
+  ),
+  model.state.(linux_state),
+  model.table.(holds_if_present, impossible, option, some),
+  model.updates.(put_user_namespace),
+  model.well_formed.(valid_user_namespace_depth, depth_is_parent_plus_one, well_formed),
+  proofs.table.(put_here),
+  theorems.capability.(check_capability_sound, climb_at_home),
+)
+
+// Power never reaches up. cap_capable stops early at this depth, and that changes no answer.
+let {pub} only_from_above :
+  ∀ (now : linux_state) (who : credential) (c : capability) ->
+    well_formed now ->
+    ∀ (u : user_namespace_id) ->
+    has_capability now who c u -> target_at_least_as_deep now who.user_namespace_id u :=
+  opaque
+    | now who c h u reason ->
+      elim (
+        | (u : user_namespace_id) (reason : has_capability now who c u) ->
+          target_at_least_as_deep now who.user_namespace_id u
+      ) (| (has : who.effective c = true) -> refl) (
+        | {u : user_namespace_id} {o : user_namespace} (
+          m : (
+            now.user_namespaces u = some o,
+            o.parent = some who.user_namespace_id,
+            o.creator = who.user,
+          )
+        ) ->
+          one_up (
+            at_least (one_deeper now h u who.user_namespace_id o m.0 m.1.0)
+          ) (at_itself now who.user_namespace_id)
+      ) (
+        | {u p : user_namespace_id} {o : user_namespace} (
+          m : (
+            has_capability now who c p,
+            now.user_namespaces u = some o,
+            o.parent = some p,
+          )
+        ) (known : target_at_least_as_deep now who.user_namespace_id p) ->
+          one_up (at_least (one_deeper now h u p o m.1.0 m.1.1)) known
+      ) reason
+
+// A task in a deeper user namespace is powerless here, whatever capabilities it has.
+let {pub} check_rejects_shallower_namespace :
+  ∀ (now : linux_state) (who : credential) (c : capability) (u : user_namespace_id) ->
+    well_formed now ->
+    user_namespace_depth_or_zero now.user_namespaces u < user_namespace_depth_or_zero now.user_namespaces who.user_namespace_id ->
+    check_capability now who c u = true -> 1 ≤ 0 := opaque
+      | now who c u h deeper ok ->
+        deeper + only_from_above now who c h u (check_capability_sound now who c u ok)
+
+let {pub} target_at_least_as_deep :
+  linux_state -> user_namespace_id -> user_namespace_id -> type 0 :=
+  | now home u ->
+    user_namespace_depth_or_zero now.user_namespaces home
+      ≤ user_namespace_depth_or_zero now.user_namespaces u
+
+let at_itself :
+  ∀ (now : linux_state) (u : user_namespace_id) -> target_at_least_as_deep now u u :=
+  | now u -> refl
+
+let one_up : ∀ {home p u : nat} -> p + 1 ≤ u -> home ≤ p -> home ≤ u := opaque
+  | {home p u : nat} (step : p + 1 ≤ u) (known : home ≤ p) -> step + known
+
+// The user who makes a namespace has every capability over it, whatever they had before.
+let {pub} creator_has_capability :
+  ∀ (now : linux_state) (who : credential) (c : capability) (u : user_namespace_id)
+      (depth : nat) ->
+    has_capability (
+      put_user_namespace now u (user_namespace_for_creator who depth)
+    ) who c u :=
+  opaque
+    | now who c u depth ->
+      as_creator {
+        now := put_user_namespace now u (user_namespace_for_creator who depth)
+      } {who := who} {c := c} {u := u} {o := user_namespace_for_creator who depth} (
+        put_here userns_decided now.user_namespaces u (
+          some (user_namespace_for_creator who depth)
+        ),
+        refl,
+        refl,
+      )
+
+// Every reason is found, if the state is well formed.
+let {pub} check_capability_complete :
+  ∀ (now : linux_state) (who : credential) (c : capability) ->
+    well_formed now ->
+    ∀ (u : user_namespace_id) ->
+    has_capability now who c u -> check_capability now who c u = true := opaque
+      | now who c h u reason ->
+        elim (
+          | (u : user_namespace_id) (reason : has_capability now who c u) ->
+            check_capability now who c u = true
+        ) (
+          | (has : who.effective c = true) ->
+            trans (
+              climb_at_home now.user_namespaces who c (
+                user_namespace_depth_or_zero now.user_namespaces who.user_namespace_id
+              )
+            ) has
+        ) (
+          | {u : user_namespace_id} {o : user_namespace} (
+            m : (
+              now.user_namespaces u = some o,
+              o.parent = some who.user_namespace_id,
+              o.creator = who.user,
+            )
+          ) ->
+            child_is_capable now who c h u who.user_namespace_id o m.0 m.1.0 (
+              below_is_not_home now who h u who.user_namespace_id o m.0 m.1.0 refl
+            ) (right (refl, m.1.1))
+        ) (
+          | {u p : user_namespace_id} {o : user_namespace} (
+            m : (
+              has_capability now who c p,
+              now.user_namespaces u = some o,
+              o.parent = some p,
+            )
+          ) (known : check_capability now who c p = true) ->
+            child_is_capable now who c h u p o m.1.0 m.1.1 (
+              below_is_not_home now who h u p o m.1.0 m.1.1 (
+                only_from_above now who c h p m.0
+              )
+            ) (left known)
+        ) reason
+
+let child_is_capable :
+  ∀ (now : linux_state) (who : credential) (c : capability) ->
+    well_formed now ->
+    ∀ (u p : user_namespace_id) (o : user_namespace) ->
+    now.user_namespaces u = some o -> o.parent = some p ->
+    (u = who.user_namespace_id -> 1 ≤ 0) ->
+    either (check_capability now who c p = true) (
+      p = who.user_namespace_id,
+      o.creator = who.user,
+    ) ->
+    check_capability now who c u = true := opaque
+      | now who c h u p o found up away why ->
+        carry (
+          | (steps : nat) ->
+            check_capability_up_tree now.user_namespaces who c steps u = true
+        ) (symm (one_deeper now h u p o found up)) (
+          here_away who c u (
+            check_parent_if_present who (
+              check_capability_up_tree now.user_namespaces who c (
+                user_namespace_depth_or_zero now.user_namespaces p
+              )
+            ) (now.user_namespaces u)
+          ) away (
+            carry (
+              | (space : option user_namespace) ->
+                check_parent_if_present who (
+                  check_capability_up_tree now.user_namespaces who c (
+                    user_namespace_depth_or_zero now.user_namespaces p
+                  )
+                ) space = true
+            ) (symm found) (
+              carry (
+                | (parent : option user_namespace_id) ->
+                  check_via_parent who (
+                    check_capability_up_tree now.user_namespaces who c (
+                      user_namespace_depth_or_zero now.user_namespaces p
+                    )
+                  ) o.creator parent = true
+              ) (symm up) (
+                made_is_found who o.creator p (check_capability now who c p) why (
+                  userns_decided p who.user_namespace_id
+                ) (user_decided o.creator who.user)
+              )
+            )
+          ) (userns_decided u who.user_namespace_id)
+        )
+
+let made_is_found :
+  ∀ (who : credential) (creator : user_id) (p : user_namespace_id) (higher : bool) ->
+    either (higher = true) (p = who.user_namespace_id, creator = who.user) ->
+    ∀ (d : decision (p = who.user_namespace_id)) (e : decision (creator = who.user)) ->
+    check_creator_or_fallback who creator higher d e = true := opaque
+      | who creator p higher why d e ->
+        elim (
+          | (
+            why : either (higher = true) (p = who.user_namespace_id, creator = who.user)
+          ) -> check_creator_or_fallback who creator higher d e = true
+        ) (
+          | (known : higher = true) ->
+            elim (
+              | (d : decision (p = who.user_namespace_id)) ->
+                check_creator_or_fallback who creator higher d e = true
+            ) (
+              | (here : p = who.user_namespace_id) ->
+                elim (
+                  | (e : decision (creator = who.user)) ->
+                    check_creator_or_fallback who creator higher (yes here) e = true
+                ) (| (made : creator = who.user) -> refl) (
+                  | (other : creator = who.user -> 1 ≤ 0) -> known
+                ) e
+            ) (| (other : p = who.user_namespace_id -> 1 ≤ 0) -> known) d
+        ) (
+          | (m : (p = who.user_namespace_id, creator = who.user)) ->
+            elim (
+              | (d : decision (p = who.user_namespace_id)) ->
+                check_creator_or_fallback who creator higher d e = true
+            ) (
+              | (here : p = who.user_namespace_id) ->
+                elim (
+                  | (e : decision (creator = who.user)) ->
+                    check_creator_or_fallback who creator higher (yes here) e = true
+                ) (| (made : creator = who.user) -> refl) (
+                  | (other : creator = who.user -> 1 ≤ 0) ->
+                    impossible (higher = true) (other m.1)
+                ) e
+            ) (
+              | (other : p = who.user_namespace_id -> 1 ≤ 0) ->
+                impossible (higher = true) (other m.0)
+            ) d
+        ) why
+
+let here_away :
+  ∀ (who : credential) (c : capability) (u : user_namespace_id) (otherwise : bool) ->
+    (u = who.user_namespace_id -> 1 ≤ 0) -> otherwise = true ->
+    ∀ (d : decision (u = who.user_namespace_id)) ->
+    check_effective_or_fallback who c otherwise d = true := opaque
+      | who c u otherwise away known d ->
+        elim (
+          | (d : decision (u = who.user_namespace_id)) ->
+            check_effective_or_fallback who c otherwise d = true
+        ) (
+          | (same : u = who.user_namespace_id) ->
+            impossible (who.effective c = true) (away same)
+        ) (| (other : u = who.user_namespace_id -> 1 ≤ 0) -> known) d
+
+let below_is_not_home :
+  ∀ (now : linux_state) (who : credential) ->
+    well_formed now ->
+    ∀ (u p : user_namespace_id) (o : user_namespace) ->
+    now.user_namespaces u = some o -> o.parent = some p ->
+    target_at_least_as_deep now who.user_namespace_id p -> u = who.user_namespace_id ->
+    1 ≤ 0 := opaque
+      | now who h u p o found up deep same ->
+        no_circle (at_least (one_deeper now h u p o found up)) (
+          at_most (cong (user_namespace_depth_or_zero now.user_namespaces) same)
+        ) deep
+
+let no_circle : ∀ {home p u : nat} -> p + 1 ≤ u -> u ≤ home -> home ≤ p -> 1 ≤ 0 :=
+  opaque
+    | {home p u : nat} (step : p + 1 ≤ u) (same : u ≤ home) (deep : home ≤ p) ->
+      step + same + deep
+
+let {pub} one_deeper :
+  ∀ (now : linux_state) ->
+    well_formed now ->
+    ∀ (u p : user_namespace_id) (o : user_namespace) ->
+    now.user_namespaces u = some o -> o.parent = some p ->
+    user_namespace_depth_or_zero now.user_namespaces u
+      = user_namespace_depth_or_zero now.user_namespaces p + 1 :=
+  opaque
+    | now h u p o found up ->
+      trans (
+        cong (
+          | (space : option user_namespace) ->
+            elim (
+              | (o : option user_namespace) -> nat
+            ) 0 (| (o : user_namespace) -> o.depth) space
+        ) found
+      ) (
+        below_by_one o.depth (now.user_namespaces p) (
+          carry (
+            | (parent : option user_namespace_id) ->
+              elim (| (p : option user_namespace_id) -> type 0) (o.depth = 0) (
+                | (p : user_namespace_id) ->
+                  depth_is_parent_plus_one o.depth (now.user_namespaces p)
+              ) parent
+          ) up (
+            carry (
+              holds_if_present (valid_user_namespace_depth now.user_namespaces)
+            ) found (h.depths u)
+          )
+        )
+      )
+
+let below_by_one :
+  ∀ (depth : nat) (space : option user_namespace) ->
+    depth_is_parent_plus_one depth space ->
+    depth = elim (
+      | (o : option user_namespace) -> nat
+    ) 0 (| (o : user_namespace) -> o.depth) space + 1 :=
+  opaque
+    | depth space ->
+      elim (
+        | (space : option user_namespace) ->
+          depth_is_parent_plus_one depth space ->
+            depth = elim (
+              | (o : option user_namespace) -> nat
+            ) 0 (| (o : user_namespace) -> o.depth) space + 1
+      ) (| (h : 1 ≤ 0) -> impossible (depth = 1) h) (
+        | (o : user_namespace) (h : depth = o.depth + 1) -> h
+      ) space

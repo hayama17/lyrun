@@ -1,58 +1,33 @@
 // What stays true after may_rename said yes, whatever happens later. What is true at the
 // moment itself is in look.lyr.
 let env.core.(
-  bool.(bool, true),
+  bool.(bool),
   proof.(refl),
   universe.(type),
 )
 
-let env.std.proof.(path.(symm), truth.(and, carry, inverse))
+let env.std.proof.(truth.(carry))
 
 let env.package.(
   model.container.(confined, under),
   model.history.(reachable,  task_transition),
-  model.objects.(
-    namespace, namespace_id, task_id, user_namespace, user_namespace_id, uts,
-  ),
+  model.objects.(namespace, namespace_id, task_id, user_namespace_id, uts),
   model.state.(linux_state),
-  model.table.(has_entry, option, there_and),
+  model.table.(has_entry, there_and),
   model.well_formed.(well_formed),
-  proofs.confinement.history.(history_keeps, under_before),
+  proofs.confinement.history.(history_keeps),
+  proofs.confinement.before.(under_before),
   proofs.confinement.later.(under_both),
   proofs.histories.(one_after_another),
   proofs.table.(there_and_more),
   runtime.decisions.home.(at_home, no_kind, only_uts, with_its_name),
-  runtime.decisions.look.(
-    lives_in, name_owned_by, parent_is_shown, tells_apart, yes_owns, yes_sets_apart,
-  ),
-  runtime.decisions.rename.(may_rename),
+  runtime.decisions.look.(tells_apart, yes_owns, yes_sets_apart),
+  runtime.decisions.seen.(name_owned_by),
   theorems.isolation.(confinement_lasts, the_outside_is_safe),
   theorems.lasting.(reachable_preserves_well_formed),
+  runtime.decisions.three_looks.(looks),
+  runtime.decisions.space_stays.(still_there),
 )
-
-// Three calls of Linux see what may_rename is asked about, one after another, and anything
-// may happen between them.
-let {pub} looks :
-  ∀ {k : type 0} ->
-    (k -> k -> bool) -> (user_namespace_id -> k) -> user_namespace_id -> task_id ->
-    linux_state -> linux_state -> type 0 :=
-  | {k : type 0} (same : k -> k -> bool) (name : user_namespace_id -> k)
-    (maker : user_namespace_id) (x : task_id) (a b : linux_state) -> (
-      first  : linux_state,
-      second : linux_state,
-      own    : user_namespace_id,
-      owner  : user_namespace_id,
-      below  : bool,
-      begins : reachable a first,
-      lives  : lives_in first x own,
-      on     : reachable first second,
-      owned  : name_owned_by second x owner,
-      ends   : reachable second b,
-      shown  : parent_is_shown b own maker -> below = true,
-      yes    : may_rename same and inverse (name maker) (name own) (
-        name owner
-      ) below = true,
-    )
 
 // What may_rename is there for: the task is confined in a place where the maker is not. That
 // is true of a state, however the state came about.
@@ -136,15 +111,6 @@ let {pub} it_spares_the_maker :
               h.apart (under_both a h.own s.owner_user_namespace_id mine maker up)
         ) (a.namespaces uts m) above
       )
-
-let {pub} still_there :
-  ∀ (a b : linux_state) (u : user_namespace_id) ->
-    reachable a b -> has_entry (a.user_namespaces u) ->
-    has_entry (b.user_namespaces u) := opaque
-      | a b u past there ->
-        carry (| (e : option user_namespace) -> has_entry e) (
-          symm ((history_keeps a b past).spaces u there)
-        ) there
 
 let {pub} whole :
   ∀ {k : type 0} (same : k -> k -> bool) (name : user_namespace_id -> k)

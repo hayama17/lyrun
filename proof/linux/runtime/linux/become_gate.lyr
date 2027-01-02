@@ -1,0 +1,144 @@
+// The setresuid of lock_down is the gate of the one user that the child is from then on.
+let env.core.(
+  num.(nat),
+  proof.(refl),
+  universe.(type),
+)
+
+let env.std.proof.(path.(symm), truth.(by_case, carry, either, left, right))
+
+let env.package.(
+  model.history.(at_start, call_transition, reachable, syscall_transition),
+  model.objects.(active, task_id, task_object),
+  model.state.(linux_state),
+  model.syscalls.(setresuid, success, syscall, syscall_outcome),
+  model.table.(has_entry, some),
+  model.well_formed.(well_formed),
+  proofs.calls.becomes.(became, is_person, it_became),
+  proofs.calls.own_call.(its_credentials),
+  proofs.histories.(and_a_call),
+  runtime.call_by_call.(as_it_is, call_list, is_enough, planned_call, question),
+  runtime.decisions.space_stays.(still_there),
+  runtime.linux.became_user.(has_become_the_user, it_still_means),
+  runtime.linux.calls.(calls_of, is_planned, its_calls, makes_call, settings),
+  runtime.linux.from_then_on.(gives_it),
+  runtime.linux.users_gate.(its_user_namespace_is_there),
+  runtime.permit.(child_process),
+  runtime.program.(child),
+  runtime.programs.(instruction, lock_down),
+  runtime.proofs.locks_first.(the_lock_or_not),
+  runtime.proofs.seen_first.(is_ahead),
+  runtime.tasks.(machine),
+  theorems.lasting.(reachable_preserves_well_formed),
+)
+
+let {pub} becomes_it : nat -> planned_call -> type 0 :=
+  | uid p -> p = as_it_is (setresuid uid)
+
+let {pub} setresuid_gives_it :
+  ∀ (wanted : settings) (says : question -> task_id -> linux_state -> type 0)
+      (start : linux_state) ->
+    well_formed start ->
+    gives_it wanted says start lock_down (becomes_it wanted.uid) (
+      has_become_the_user wanted.uid
+    ) :=
+  opaque
+    | wanted says start whole -> (
+      gated := lock_down_has_it wanted,
+      opens :=
+        | (c : planned_call) (o : syscall_outcome) (a b : machine reachable start)
+          (it : becomes_it wanted.uid c) (enough : is_enough c o)
+          (d : makes_call start says child_process c o a b) ->
+            right {a := has_become_the_user wanted.uid a} {
+              b := has_become_the_user wanted.uid b
+            } (
+              it_has_become wanted.uid start a b d.t whole (
+                and_a_call a.now a.now b.now d.t d.c o (
+                  at_start {
+                    link := syscall_transition
+                  } {start := a.now} {now := a.now} refl
+                ) d.did
+              ) (d.kept child_process d.t d.actor) (
+                it_was_setresuid says wanted.uid a b d.t c d.c o it enough d.plan d.did
+              )
+            ),
+    )
+
+let lock_down_has_it :
+  ∀ (wanted : settings) (i : instruction) (l : call_list) ->
+    its_calls wanted child_process i l ->
+    either (i = lock_down -> 1 ≤ 0) (is_ahead (becomes_it wanted.uid) l) := opaque
+      | wanted i l h ->
+        by_case (the_lock_or_not i) (
+          | (it : i = lock_down) ->
+            right {a := i = lock_down -> 1 ≤ 0} {
+              b := is_ahead (becomes_it wanted.uid) l
+            } (
+              carry (is_ahead (becomes_it wanted.uid)) (symm h.same) (
+                carry (
+                  | (x : instruction) ->
+                    is_ahead (becomes_it wanted.uid) (calls_of wanted h.d child x)
+                ) (symm it) (left refl)
+              )
+            )
+        ) (
+          | (no : i = lock_down -> 1 ≤ 0) ->
+            left {a := i = lock_down -> 1 ≤ 0} {
+              b := is_ahead (becomes_it wanted.uid) l
+            } no
+        )
+
+// What was made by the gate with success was setresuid.
+let it_was_setresuid :
+  ∀ {start : linux_state} (says : question -> task_id -> linux_state -> type 0)
+      (uid : nat) (a b : machine reachable start) (t : task_id) (p : planned_call)
+      (c : syscall) (o : syscall_outcome) ->
+    becomes_it uid p -> is_enough p o -> is_planned says a t p c ->
+    call_transition t c o a.now b.now -> became uid t a.now b.now := opaque
+      | {start : linux_state} (says : question -> task_id -> linux_state -> type 0)
+        (uid : nat) (a b : machine reachable start) (t : task_id) (p : planned_call)
+        (c : syscall) (o : syscall_outcome) (it : becomes_it uid p)
+        (enough : is_enough p o) (plan : is_planned says a t p c)
+        (did : call_transition t c o a.now b.now) ->
+          it_became uid t a.now b.now (
+            carry (| (x : syscall) -> call_transition t x success a.now b.now) (
+              carry (| (q : planned_call) -> is_planned says a t q c) it plan
+            ) (
+              carry (
+                | (r : syscall_outcome) -> call_transition t c r a.now b.now
+              ) (carry (| (q : planned_call) -> is_enough q o) it enough) did
+            )
+          )
+
+let it_has_become :
+  ∀ (uid : nat) (start : linux_state) (a b : machine reachable start) (t : task_id) ->
+    well_formed start -> reachable a.now b.now -> b.task_of child_process = some t ->
+    became uid t a.now b.now -> has_become_the_user uid b := opaque
+      | uid start a b t whole past mine h -> (
+        t    := t,
+        mine := mine,
+        u    := h.o.credential.user_namespace_id,
+        v    := h.v,
+        on   := (
+          space := still_there a.now b.now h.o.credential.user_namespace_id past (
+            it_is_there start a t h.o whole h.here
+          ),
+          meant :=
+            it_still_means a.now b.now h.o.credential.user_namespace_id uid h.v past (
+              it_is_there start a t h.o whole h.here
+            ) h.meant,
+          is := carry (
+            its_credentials (is_person h.o.credential.user_namespace_id h.v)
+          ) (symm h.there) h.is,
+        ),
+      )
+
+let it_is_there :
+  ∀ (start : linux_state) (a : machine reachable start) (t : task_id)
+      (o : task_object) ->
+    well_formed start -> a.now.tasks t = some (active o) ->
+    has_entry (a.now.user_namespaces o.credential.user_namespace_id) := opaque
+      | start a t o whole here ->
+        its_user_namespace_is_there a.now t o (
+          reachable_preserves_well_formed start a.now whole a.past
+        ) here

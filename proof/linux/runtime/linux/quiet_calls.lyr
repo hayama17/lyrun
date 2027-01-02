@@ -1,0 +1,107 @@
+// What the lists plan is quiet, and so is a break in the middle of a list.
+let env.core.universe.(type)
+
+let env.std.proof.(path.(symm), truth.(by_case, carry, right))
+
+let env.package.(
+  model.history.(reachable),
+  model.objects.(task_id),
+  model.state.(linux_state),
+  model.syscalls.(errno, failed, syscall_outcome),
+  runtime.call_by_call.(breaks_off, call_list, planned_call, question, then_call),
+  runtime.linux.calls.(its_calls, makes_call, settings),
+  runtime.linux.calls_stay.(
+    bounds_who_runs, all_stay, every_list_stays, its_rest_stays, what_is_planned_stays,
+  ),
+  runtime.permit.(process, role_of),
+  runtime.programs.(instruction),
+  runtime.proofs.at_its_calls.(is_rest_of),
+  runtime.tasks.(machine),
+  runtime.linux.quiet.(nothing_moves, quiet),
+)
+
+// The call is one of the list, and no list has a call that leaves.
+let {pub} a_planned_call_is_quiet :
+  ∀ (start : linux_state) (says : question -> task_id -> linux_state -> type 0)
+      (wanted : settings) (x : task_id) (w : process) (i : instruction)
+      (all rest : call_list) (c : planned_call) (o : syscall_outcome)
+      (a b : machine reachable start) ->
+    bounds_who_runs says -> its_calls wanted w i all ->
+    is_rest_of (then_call (c, rest)) all -> makes_call start says w c o a b ->
+    quiet wanted.uid x a b := opaque
+      | start says wanted x w i all rest c o a b binds its part d -> (
+        kept := d.kept,
+        did  := right (
+          t       := d.t,
+          call    := d.c,
+          outcome := o,
+          put     :=
+            | (same : x = d.t) ->
+              what_is_planned_stays wanted.uid says a d.t c d.c binds (
+                (
+                  its_rest_stays wanted.uid (then_call (c, rest)) all part (
+                    carry (all_stay wanted.uid) (symm its.same) (
+                      every_list_stays wanted its.d (role_of w) i
+                    )
+                  )
+                ).0
+              ) d.plan,
+          did := d.did,
+        ),
+      )
+
+let {pub} a_break_is_quiet :
+  ∀ (start : linux_state) (says : question -> task_id -> linux_state -> type 0)
+      (wanted : settings) (x : task_id) (w : process) (i : instruction)
+      (all now_left : call_list) (a b : machine reachable start) ->
+    bounds_who_runs says -> its_calls wanted w i all -> is_rest_of now_left all ->
+    breaks_off (makes_call start says) w now_left a b -> quiet wanted.uid x a b :=
+  opaque
+    | start says wanted x w i all now_left a b binds its part d ->
+      it_moved_or_not {
+        s := machine reachable start
+      } (makes_call start says) w now_left a b (quiet wanted.uid x a b) (
+        nothing_moves wanted.uid x a b
+      ) (
+        | (c : planned_call) (rest : call_list) (why : errno)
+          (due : now_left = then_call (c, rest)) ->
+            a_planned_call_is_quiet start says wanted x w i all rest c (
+              failed why
+            ) a b binds its (the_same_part now_left (then_call (c, rest)) all due part)
+      ) d
+
+// The claim is a variable here, so that the checker does not look into it.
+let it_moved_or_not :
+  ∀ {s : type 0}
+      (makes : process -> planned_call -> syscall_outcome -> s -> s -> type 0)
+      (w : process) (l : call_list) (a b : s) (claim : type 0) ->
+    (a = b -> claim) ->
+    (
+      ∀ (c : planned_call) (rest : call_list) (why : errno) ->
+        l = then_call (c, rest) -> makes w c (failed why) a b -> claim
+    ) ->
+    breaks_off makes w l a b -> claim := opaque
+      | {s : type 0}
+        (makes : process -> planned_call -> syscall_outcome -> s -> s -> type 0)
+        (w : process) (l : call_list) (a b : s) (claim : type 0)
+        (still : a = b -> claim) (
+          moved :
+            ∀ (c : planned_call) (rest : call_list) (why : errno) ->
+              l = then_call (c, rest) -> makes w c (failed why) a b -> claim
+        ) (d : breaks_off makes w l a b) ->
+          by_case d still (
+            | (
+              h : (
+                c    : planned_call,
+                rest : call_list,
+                why  : errno,
+                due  : l = then_call (c, rest),
+                did  : makes w c (failed why) a b,
+              )
+            ) -> moved h.c h.rest h.why h.due h.did
+          )
+
+let the_same_part :
+  ∀ (one two all : call_list) ->
+    one = two -> is_rest_of one all -> is_rest_of two all := opaque
+      | one two all same part -> carry (| (l : call_list) -> is_rest_of l all) same part

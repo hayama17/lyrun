@@ -1,0 +1,83 @@
+// The order proof for a run of lyrun: what the gate of one instruction gives holds whenever a
+// later one has its turn, if every quiet step keeps it.
+let env.core.(bool.(bool), universe.(type))
+
+let env.std.proof.truth.(either)
+
+let env.package.(
+  model.history.(reachable),
+  model.objects.(hostname, task_id, user_namespace_id),
+  model.state.(linux_state),
+  model.syscalls.(syscall_outcome),
+  runtime.call_by_call.(call_list, in_calls, is_enough, planned_call, question),
+  runtime.linux.calls.(ends_now, its_calls, makes_call, outsider_calls, settings),
+  runtime.linux.calls_stay.(bounds_who_runs),
+  runtime.linux.it_lasts.(it_is_kept),
+  runtime.linux.lasting_claims.(lasts_quietly),
+  runtime.linux.looked_back.(looked_back),
+  runtime.linux.lyrun_runs.(closed_run, lyrun_runs),
+  runtime.linux.meaning.(renames),
+  runtime.linux.starts.(starts),
+  runtime.permit.(child_process, process),
+  runtime.program.(program, then),
+  runtime.programs.(instruction),
+  runtime.proofs.comes_first.(comes_first),
+  runtime.proofs.seen_first.(is_ahead, nobody_gets_there_unseen),
+  runtime.tasks.(checks_name, machine, starts_child, writes_name),
+)
+
+// What a gate has to be for the lists of lyrun.
+let {pub} gives_it :=
+  | (wanted : settings) (says : question -> task_id -> linux_state -> type 0)
+    (start : linux_state) (before : instruction) (gate : planned_call -> type 0)
+    (claim : machine reachable start -> type 0) : type 0 -> (
+      gated :
+        ∀ (i : instruction) (l : call_list) ->
+          its_calls wanted child_process i l ->
+          either (i = before -> 1 ≤ 0) (is_ahead gate l),
+      opens :
+        ∀ (c : planned_call) (o : syscall_outcome) (a b : machine reachable start) ->
+          gate c -> is_enough c o -> makes_call start says child_process c o a b ->
+          either (claim a) (claim b),
+    )
+
+let {pub} it_holds_from_then_on :
+  ∀ {k : type 0} (same : k -> k -> bool) (key : user_namespace_id -> k)
+      (maker : user_namespace_id) (wanted : settings)
+      (says : question -> task_id -> linux_state -> type 0) (name : hostname)
+      (start : linux_state) (before : instruction) (late : instruction -> type 0)
+      (gate : planned_call -> type 0) (claim : machine reachable start -> type 0) ->
+    bounds_who_runs says -> lasts_quietly wanted.uid claim ->
+    gives_it wanted says start before gate claim ->
+    ∀ (ps : process -> program) (first : machine reachable start)
+      (now : in_calls (machine reachable start)) ->
+    comes_first before late (ps child_process) ->
+    lyrun_runs same key maker wanted says name start ps first now ->
+    ∀ (i otherwise : instruction) (rest : program) ->
+    late i -> now.run.left child_process = then (i, otherwise, rest) ->
+    claim now.run.linux := opaque
+      | {k : type 0} (same : k -> k -> bool) (key : user_namespace_id -> k)
+        (maker : user_namespace_id) (wanted : settings)
+        (says : question -> task_id -> linux_state -> type 0) (name : hostname)
+        (start : linux_state) (before : instruction) (late : instruction -> type 0)
+        (gate : planned_call -> type 0) (claim : machine reachable start -> type 0)
+        (binds : bounds_who_runs says) (lasts : lasts_quietly wanted.uid claim)
+        (g : gives_it wanted says start before gate claim) (ps : process -> program)
+        (first : machine reachable start) (now : in_calls (machine reachable start))
+        (order : comes_first before late (ps child_process))
+        (past : lyrun_runs same key maker wanted says name start ps first now)
+        (i otherwise : instruction) (rest : program) (its : late i)
+        (turn : now.run.left child_process = then (i, otherwise, rest)) ->
+          nobody_gets_there_unseen {
+            s := machine reachable start
+          } (outsider_calls start) (makes_call start says) (ends_now start) (
+            starts_child reachable (starts wanted.separate) start
+          ) (writes_name reachable (renames name) start) (
+            checks_name reachable (looked_back same key maker start) start
+          ) (its_calls wanted) before late gate claim ps first now (
+            stays := it_is_kept same key maker wanted says name start claim binds lasts,
+            opens := g.opens,
+            gated := g.gated,
+          ) order (
+            closed_run.open same key maker wanted says name start ps first now past
+          ) i otherwise rest its turn

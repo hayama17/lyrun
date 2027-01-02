@@ -1,7 +1,9 @@
 // The real clone in every environment. Alone here because of the size of evaluate_syscall.
+let env.core.bool.(bool)
+
 let env.package.(
   model.environment.(environment),
-  model.objects.(active, task_id, task_object),
+  model.objects.(active, namespace_kind, task_id, task_object),
   model.operations.(start_task),
   model.state.(linux_state),
   model.syscalls.(clone, dispatch_syscall, esrch, evaluate_syscall),
@@ -10,21 +12,25 @@ let env.package.(
   proofs.calls.each_call.(by_running),
   runtime.linux.born.(each_world, in_each, sealed_child),
   runtime.linux.spawn.(clone_gives_a_child, gives_a_child, refused_gives_no_child),
-  runtime.linux.starts.(everything),
+  runtime.linux.starts.(separating),
 )
 
 let {pub} clone_in_each_world :
-  ∀ (now : linux_state) (t : task_id) ->
-    each_world evaluate_syscall (sealed_child now) now t (clone everything) := opaque
-      | now t ->
-        in_each {go := evaluate_syscall} {
-          claim := sealed_child now
-        } {now := now} {t := t} {call := clone everything} (
-          | (world : environment) ->
-            by_running (sealed (gives_a_child now world)) now t (
-              | (o : task_object) -> dispatch_syscall world now t o (clone everything)
-            ) (seal (refused_gives_no_child now world esrch)) (
-              | (o : task_object) (found : now.tasks t = some (active o)) ->
-                seal (clone_gives_a_child world now t o)
-            )
-        )
+  ∀ (separate : namespace_kind -> bool) (now : linux_state) (t : task_id) ->
+    each_world evaluate_syscall (sealed_child separate now) now t (
+      clone (separating separate)
+    ) :=
+  opaque
+    | separate now t ->
+      in_each {go := evaluate_syscall} {
+        claim := sealed_child separate now
+      } {now := now} {t := t} {call := clone (separating separate)} (
+        | (world : environment) ->
+          by_running (sealed (gives_a_child separate now world)) now t (
+            | (o : task_object) ->
+              dispatch_syscall world now t o (clone (separating separate))
+          ) (seal (refused_gives_no_child separate now world esrch)) (
+            | (o : task_object) (found : now.tasks t = some (active o)) ->
+              seal (clone_gives_a_child separate world now t o)
+          )
+      )

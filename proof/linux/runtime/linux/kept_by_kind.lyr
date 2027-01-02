@@ -1,0 +1,98 @@
+// What holds of the child and is kept by every quiet step is kept by each kind of step. Each is
+// one claim, so that the checker need not look into them to put them together.
+let env.core.(bool.(bool), universe.(type))
+
+let env.package.(
+  model.history.(reachable),
+  model.objects.(hostname, task_id, user_namespace_id),
+  model.state.(linux_state),
+  model.table.(some),
+  runtime.linux.calls.(ends_now, settings),
+  runtime.linux.looked_back.(looked_back),
+  runtime.linux.meaning.(renames),
+  runtime.linux.quiet.(
+    a_look_is_quiet, a_start_is_quiet, a_write_is_quiet, an_end_is_quiet, nothing_moves,
+  ),
+  runtime.linux.starts.(starts),
+  runtime.permit.(child_process, process),
+  runtime.proofs.every_step.(kept_over, keeps),
+  runtime.tasks.(checks_name, machine, starts_child, writes_name),
+  runtime.linux.lasting_claims.(lasts_quietly),
+)
+
+let {pub} nothing_keeps :
+  ∀ (wanted : settings) (start : linux_state)
+      (claim : machine reachable start -> type 0) ->
+    lasts_quietly wanted.uid claim ->
+    ∀ (a b : machine reachable start) -> a = b -> keeps claim a b := opaque
+      | wanted start claim lasts a b e ->
+        kept_over {s := machine reachable start} {claim := claim} {a := a} {b := b} (
+          lasts a b (
+            | (x : task_id) (mine : a.task_of child_process = some x) ->
+              nothing_moves wanted.uid x a b e
+          )
+        )
+
+let {pub} a_start_keeps :
+  ∀ (wanted : settings) (start : linux_state)
+      (claim : machine reachable start -> type 0) ->
+    lasts_quietly wanted.uid claim ->
+    ∀ (w : process) (a b : machine reachable start) ->
+    starts_child reachable (starts wanted.separate) start w a b -> keeps claim a b :=
+  opaque
+    | wanted start claim lasts w a b e ->
+      kept_over {s := machine reachable start} {claim := claim} {a := a} {b := b} (
+        lasts a b (
+          | (x : task_id) (mine : a.task_of child_process = some x) ->
+            a_start_is_quiet wanted.uid wanted.separate start x w a b e
+        )
+      )
+
+let {pub} a_write_keeps :
+  ∀ (name : hostname) (wanted : settings) (start : linux_state)
+      (claim : machine reachable start -> type 0) ->
+    lasts_quietly wanted.uid claim ->
+    ∀ (w : process) (a b : machine reachable start) ->
+    writes_name reachable (renames name) start w a b -> keeps claim a b := opaque
+      | name wanted start claim lasts w a b e ->
+        kept_over {s := machine reachable start} {claim := claim} {a := a} {b := b} (
+          lasts a b (
+            | (x : task_id) (mine : a.task_of child_process = some x) ->
+              a_write_is_quiet wanted.uid name start x w a b e
+          )
+        )
+
+let {pub} a_look_keeps :
+  ∀ {k : type 0} (same : k -> k -> bool) (key : user_namespace_id -> k)
+      (maker : user_namespace_id) (wanted : settings) (start : linux_state)
+      (claim : machine reachable start -> type 0) ->
+    lasts_quietly wanted.uid claim ->
+    ∀ (w : process) (a b : machine reachable start) ->
+    checks_name reachable (looked_back same key maker start) start w a b ->
+    keeps claim a b := opaque
+      | {k : type 0} (same : k -> k -> bool) (key : user_namespace_id -> k)
+        (maker : user_namespace_id) (wanted : settings) (start : linux_state)
+        (claim : machine reachable start -> type 0)
+        (lasts : lasts_quietly wanted.uid claim) (w : process)
+        (a b : machine reachable start)
+        (e : checks_name reachable (looked_back same key maker start) start w a b) ->
+          kept_over {s := machine reachable start} {claim := claim} {a := a} {b := b} (
+            lasts a b (
+              | (x : task_id) (mine : a.task_of child_process = some x) ->
+                a_look_is_quiet wanted.uid same key maker start x w a b e
+            )
+          )
+
+let {pub} an_end_keeps :
+  ∀ (wanted : settings) (start : linux_state)
+      (claim : machine reachable start -> type 0) ->
+    lasts_quietly wanted.uid claim ->
+    ∀ (w : process) (a b : machine reachable start) ->
+    ends_now start w a b -> keeps claim a b := opaque
+      | wanted start claim lasts w a b e ->
+        kept_over {s := machine reachable start} {claim := claim} {a := a} {b := b} (
+          lasts a b (
+            | (x : task_id) (mine : a.task_of child_process = some x) ->
+              an_end_is_quiet wanted.uid start x w a b e
+          )
+        )

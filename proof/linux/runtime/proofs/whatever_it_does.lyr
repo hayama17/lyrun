@@ -1,0 +1,39 @@
+// To show something of what an instruction does when its calls are behind it, show it of the
+// three that do anything then.
+let env.core.(proof.(elim), universe.(type))
+
+let env.package.runtime.(
+  acting.(does),
+  call_by_call.(stands_still),
+  permit.(process),
+  programs.(instruction),
+)
+
+let {pub} whatever_it_does :
+  ∀ {s : type 0} (claim : s -> s -> type 0)
+      (starts writes checks : process -> s -> s -> type 0) ->
+    (∀ (a b : s) -> a = b -> claim a b) ->
+    (∀ (w : process) (a b : s) -> starts w a b -> claim a b) ->
+    (∀ (w : process) (a b : s) -> writes w a b -> claim a b) ->
+    (∀ (w : process) (a b : s) -> checks w a b -> claim a b) ->
+    ∀ (w : process) (i : instruction) (a b : s) ->
+    does (stands_still {s := s}) starts writes checks w i a b -> claim a b := opaque
+      | {s : type 0} (claim : s -> s -> type 0)
+        (starts writes checks : process -> s -> s -> type 0)
+        (still : ∀ (a b : s) -> a = b -> claim a b)
+        (starting : ∀ (w : process) (a b : s) -> starts w a b -> claim a b)
+        (writing : ∀ (w : process) (a b : s) -> writes w a b -> claim a b)
+        (checking : ∀ (w : process) (a b : s) -> checks w a b -> claim a b)
+        (w : process) (i : instruction) (a b : s) ->
+          elim (
+            | (i : instruction) ->
+              does (stands_still {s := s}) starts writes checks w i a b -> claim a b
+          ) (
+            starting w a b
+          ) (still a b) (still a b) (still a b) (still a b) (still a b) (still a b) (
+            checking w a b
+          ) (
+            writing w a b
+          ) (still a b) (still a b) (still a b) (still a b) (still a b) (still a b) (
+            still a b
+          ) (still a b) (still a b) (still a b) i

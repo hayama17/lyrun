@@ -3,24 +3,27 @@
 let env.core.(proof.(elim, refl), universe.(type))
 
 let env.package.(
+  model.capable.(user_namespace_for_creator, user_namespace_depth_or_zero),
   model.environment.(environment),
   model.objects.(
-    file_table, namespace_id, namespace_kind, namespace, network, task_object, uts
+    file_table, namespace_id, namespace_kind, namespace, network, task_object, uts,
   ),
-  model.operations.(create_namespace, one, operation_sequence, sequence, start_task),
+  model.operations.(
+    create_file_table, create_user_namespace, create_namespace, one, operation_sequence,
+    sequence, start_task,
+  ),
   model.state.(id_unused, linux_state, the_namespace),
   model.syscalls.(
-    clone_unshare_operations, credentials_after_clone_or_unshare,
+    clone_unshare_flags, clone_unshare_operations, credentials_after_clone_or_unshare,
     file_table_copy_operations, namespace_creation_operations,
-    task_after_clone_or_unshare, user_namespace_creation_operations
+    task_after_clone_or_unshare, user_namespace_creation_operations,
   ),
   model.table.(has_entry, impossible, option, some),
   proofs.calls.offer.(all_unused),
   proofs.confinement.stages.(
-    both_keep, hidden, hide, keep, leads, led_to, one_keeps, show
+    both_keep, if_keeps, hidden, hide, keep, leads, led_to, one_keeps, show,
   ),
   proofs.table.(at_put_by_identity),
-  runtime.linux.starts.(everything),
 )
 
 let env.std.proof.truth.(carry)
@@ -31,77 +34,99 @@ let {pub} unchanged : linux_state -> linux_state -> type 0 :=
       has_entry (now.namespaces k n) -> later.namespaces k n = now.namespaces k n
 
 let {pub} clone_changes_nothing :
-  ∀ (world : environment) (now later : linux_state) (o : task_object)
-      (a : namespace uts) (b : namespace network) (table : file_table) ->
+  ∀ (f : clone_unshare_flags) (world : environment) (now later : linux_state)
+      (o : task_object) (a : namespace uts) (b : namespace network)
+      (table : file_table) ->
     all_unused world now ->
     leads now (
-      clone_unshare_operations world now o everything (
+      clone_unshare_operations world now o f (
         | (new : task_object) -> start_task (t := world.candidates.task, o := new)
       ) a b table
     ) later ->
     unchanged now later := opaque
-      | world now later o a b table free same ->
+      | f world now later o a b table free same ->
         carry (unchanged now) (
           led_to now (
-            clone_unshare_operations world now o everything (
+            clone_unshare_operations world now o f (
               | (new : task_object) -> start_task (t := world.candidates.task, o := new)
             ) a b table
           ) later same
         ) (
           show (keep (unchanged now)) (
-            clone_unshare_operations world now o everything (
+            clone_unshare_operations world now o f (
               | (new : task_object) -> start_task (t := world.candidates.task, o := new)
             ) a b table
-          ) (all_keep world now o a b table free) now (
+          ) (all_keep f world now o a b table free) now (
             | (k : namespace_kind) (n : namespace_id k)
               (there : has_entry (now.namespaces k n)) -> refl
           )
         )
 
 let all_keep :
-  ∀ (world : environment) (now : linux_state) (o : task_object) (a : namespace uts)
-      (b : namespace network) (table : file_table) ->
+  ∀ (f : clone_unshare_flags) (world : environment) (now : linux_state)
+      (o : task_object) (a : namespace uts) (b : namespace network)
+      (table : file_table) ->
     all_unused world now ->
     hidden (keep (unchanged now)) (
-      clone_unshare_operations world now o everything (
+      clone_unshare_operations world now o f (
         | (new : task_object) -> start_task (t := world.candidates.task, o := new)
       ) a b table
     ) :=
   opaque
-    | world now o a b table free ->
+    | f world now o a b table free ->
       five (unchanged now) (
-        user_namespace_creation_operations world now o everything
-      ) (namespace_creation_operations world o everything uts a) (
-        namespace_creation_operations world o everything network b
-      ) (file_table_copy_operations world everything table) (
+        user_namespace_creation_operations world now o f
+      ) (namespace_creation_operations world o f uts a) (
+        namespace_creation_operations world o f network b
+      ) (file_table_copy_operations world f table) (
         one (
           start_task (
             t := world.candidates.task,
-            o := task_after_clone_or_unshare world o everything
+            o := task_after_clone_or_unshare world o f,
           )
         )
-      ) (hide (| (s : linux_state) (h : unchanged now s) -> h)) (
-        hide (
-          | (s : linux_state) ->
-            one_new now uts (world.candidates.namespaces uts) (
-              owner_user_namespace_id := (
-                credentials_after_clone_or_unshare world o everything
-              ).user_namespace_id,
-              content := a.content
-            ) free.uts s
+      ) (
+        if_keeps (unchanged now) f.new_user_namespace (
+          create_user_namespace (
+            u := world.candidates.user_namespace,
+            o := user_namespace_for_creator o.credential (
+              user_namespace_depth_or_zero now.user_namespaces o.credential.user_namespace_id + 1
+            ),
+          )
+        ) (| (s : linux_state) (h : unchanged now s) -> h)
+      ) (one_made f world now o uts a free.uts) (
+        one_made f world now o network b free.network
+      ) (
+        if_keeps (unchanged now) f.new_file_table (
+          create_file_table (f := world.candidates.file_table, o := table)
+        ) (| (s : linux_state) (h : unchanged now s) -> h)
+      ) (hide (| (s : linux_state) (h : unchanged now s) -> h))
+
+let one_made :
+  ∀ (f : clone_unshare_flags) (world : environment) (now : linux_state)
+      (o : task_object) (k : namespace_kind) (old : namespace k) ->
+    id_unused now (the_namespace (k := k, n := world.candidates.namespaces k)) ->
+    hidden (keep (unchanged now)) (namespace_creation_operations world o f k old) :=
+  opaque
+    | f world now o k old free ->
+      if_keeps (unchanged now) (f.new_namespace k) (
+        create_namespace (
+          k := k,
+          n := world.candidates.namespaces k,
+          o := (
+            owner_user_namespace_id := (
+              credentials_after_clone_or_unshare world o f
+            ).user_namespace_id,
+            content := old.content,
+          ),
         )
       ) (
-        hide (
-          | (s : linux_state) ->
-            one_new now network (world.candidates.namespaces network) (
-              owner_user_namespace_id := (
-                credentials_after_clone_or_unshare world o everything
-              ).user_namespace_id,
-              content := b.content
-            ) free.network s
-        )
-      ) (hide (| (s : linux_state) (h : unchanged now s) -> h)) (
-        hide (| (s : linux_state) (h : unchanged now s) -> h)
+        one_new now k (world.candidates.namespaces k) (
+          owner_user_namespace_id := (
+            credentials_after_clone_or_unshare world o f
+          ).user_namespace_id,
+          content := old.content,
+        ) free
       )
 
 let five :

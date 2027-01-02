@@ -1,0 +1,53 @@
+// The same for the calls that the lists plan, and for a break in the middle of a list.
+let env.core.universe.(type)
+
+let env.package.(
+  model.history.(reachable),
+  model.objects.(task_id),
+  model.state.(linux_state),
+  model.syscalls.(syscall_outcome),
+  model.table.(some),
+  runtime.call_by_call.(breaks_off, call_list, planned_call, then_call, question),
+  runtime.linux.calls.(its_calls, makes_call, settings),
+  runtime.linux.calls_stay.(bounds_who_runs),
+  runtime.linux.quiet_calls.(a_break_is_quiet, a_planned_call_is_quiet),
+  runtime.permit.(child_process, process),
+  runtime.programs.(instruction),
+  runtime.proofs.at_its_calls.(is_rest_of),
+  runtime.proofs.every_step.(kept_over, keeps),
+  runtime.tasks.(machine),
+  runtime.linux.lasting_claims.(lasts_quietly),
+)
+
+let {pub} a_call_keeps :
+  ∀ (says : question -> task_id -> linux_state -> type 0) (wanted : settings)
+      (start : linux_state) (claim : machine reachable start -> type 0) ->
+    bounds_who_runs says -> lasts_quietly wanted.uid claim ->
+    ∀ (w : process) (i : instruction) (all rest : call_list) (c : planned_call)
+      (o : syscall_outcome) (a b : machine reachable start) ->
+    its_calls wanted w i all -> is_rest_of (then_call (c, rest)) all ->
+    makes_call start says w c o a b -> keeps claim a b := opaque
+      | says wanted start claim binds lasts w i all rest c o a b e part d ->
+        kept_over {s := machine reachable start} {claim := claim} {a := a} {b := b} (
+          lasts a b (
+            | (x : task_id) (mine : a.task_of child_process = some x) ->
+              a_planned_call_is_quiet
+                start says wanted x w i all rest c o a b binds e part d
+          )
+        )
+
+let {pub} a_break_keeps :
+  ∀ (says : question -> task_id -> linux_state -> type 0) (wanted : settings)
+      (start : linux_state) (claim : machine reachable start -> type 0) ->
+    bounds_who_runs says -> lasts_quietly wanted.uid claim ->
+    ∀ (w : process) (i : instruction) (all now_left : call_list)
+      (a b : machine reachable start) ->
+    its_calls wanted w i all -> is_rest_of now_left all ->
+    breaks_off (makes_call start says) w now_left a b -> keeps claim a b := opaque
+      | says wanted start claim binds lasts w i all now_left a b e part d ->
+        kept_over {s := machine reachable start} {claim := claim} {a := a} {b := b} (
+          lasts a b (
+            | (x : task_id) (mine : a.task_of child_process = some x) ->
+              a_break_is_quiet start says wanted x w i all now_left a b binds e part d
+          )
+        )

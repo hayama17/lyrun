@@ -1,0 +1,92 @@
+// Whatever a process at run calls with success, it is the execve that follows a yes, and the
+// program that it starts stays in the limit. This is so in every run.
+let env.core.(bool.(bool), universe.(type))
+
+let env.std.proof.truth.(carry)
+
+let env.package.(
+  model.history.(reachable),
+  model.objects.(active, capability, hostname, task_object, user_namespace_id),
+  model.state.(linux_state),
+  model.syscalls.(lookup_active_task, success),
+  model.table.(some),
+  runtime.call_by_call.(call_list, in_calls, planned_call, then_call),
+  runtime.decisions.limited_run.(compares_sets),
+  runtime.linux.answers.(answers, comparing, limit_of),
+  runtime.linux.calls.(ends_now, its_calls, makes_call, outsider_calls, settings),
+  runtime.linux.looked_back.(looked_back),
+  runtime.linux.lyrun_runs.(closed_run, lyrun_runs),
+  runtime.linux.meaning.(renames),
+  runtime.linux.run_limited.(the_program_is_limited),
+  runtime.linux.starts.(starts),
+  runtime.permit.(process),
+  runtime.program.(program, then),
+  runtime.programs.(instruction, run),
+  runtime.proofs.at_its_calls.(always_at_its_calls, at_its_calls, is_rest_of),
+  runtime.tasks.(checks_name, machine, starts_child, writes_name),
+  theorems.execve.(is_limited),
+)
+
+let {pub} every_program_is_limited :=
+  | (wanted : settings) (by : comparing) (start : linux_state)
+    (now : in_calls (machine reachable start)) : type 0 ->
+      ∀ (w : process) (otherwise : instruction) (rest : program) (c : planned_call)
+          (later : call_list) (next : machine reachable start) ->
+        now.run.left w = then (run, otherwise, rest) ->
+        now.doing w = then_call (c, later) ->
+        ∀ (
+          d : makes_call start (answers by wanted start) w c success now.run.linux next
+        ) (o new : task_object) ->
+        now.run.linux.now.tasks d.t = some (active o) ->
+        lookup_active_task next.now d.t = some new ->
+        is_limited (limit_of wanted) o.credential.user_namespace_id new
+
+let {pub} nobody_runs_with_more :
+  ∀ {k : type 0} (same : k -> k -> bool) (key : user_namespace_id -> k)
+      (maker : user_namespace_id) (wanted : settings) (by : comparing) (name : hostname)
+      (start : linux_state) ->
+    compares_sets by.sets (| (set : capability -> bool) -> set) ->
+    ∀ (ps : process -> program) (first : machine reachable start)
+      (now : in_calls (machine reachable start)) ->
+    lyrun_runs same key maker wanted (
+      answers by wanted start
+    ) name start ps first now ->
+    every_program_is_limited wanted by start now := opaque
+      | {k : type 0} (same : k -> k -> bool) (key : user_namespace_id -> k)
+        (maker : user_namespace_id) (wanted : settings) (by : comparing)
+        (name : hostname) (start : linux_state)
+        (right : compares_sets by.sets (| (set : capability -> bool) -> set))
+        (ps : process -> program) (first : machine reachable start)
+        (now : in_calls (machine reachable start)) (
+          past : lyrun_runs same key maker wanted (
+            answers by wanted start
+          ) name start ps first now
+        ) ->
+          at_run wanted by start right now (
+            always_at_its_calls {s := machine reachable start} (outsider_calls start) (
+              makes_call start (answers by wanted start)
+            ) (ends_now start) (
+              starts_child reachable (starts wanted.separate) start
+            ) (writes_name reachable (renames name) start) (
+              checks_name reachable (looked_back same key maker start) start
+            ) (its_calls wanted) ps first now (
+              closed_run.open same key maker wanted (
+                answers by wanted start
+              ) name start ps first now past
+            )
+          )
+
+let at_run :
+  ∀ (wanted : settings) (by : comparing) (start : linux_state) ->
+    compares_sets by.sets (| (set : capability -> bool) -> set) ->
+    ∀ (now : in_calls (machine reachable start)) ->
+    at_its_calls (its_calls wanted) now ->
+    every_program_is_limited wanted by start now := opaque
+      | wanted by start right now its w otherwise rest c later next turn due ->
+        the_program_is_limited by wanted start right w (
+          its w (run, otherwise, rest) turn
+        ).all later c now.run.linux next (its w (run, otherwise, rest) turn).its (
+          carry (
+            | (l : call_list) -> is_rest_of l (its w (run, otherwise, rest) turn).all
+          ) due (its w (run, otherwise, rest) turn).part
+        )

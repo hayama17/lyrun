@@ -1,0 +1,89 @@
+// A run of lyrun on the Linux model, one system call after another.
+let env.core.(bool.(bool), universe.(type))
+
+let env.package.(
+  model.history.(reachable),
+  model.objects.(hostname, task_id, user_namespace_id),
+  model.state.(linux_state),
+  runtime.call_by_call.(call_history, in_calls, question),
+  runtime.linux.calls.(ends_now, its_calls, makes_call, outsider_calls, settings),
+  runtime.linux.looked_back.(looked_back),
+  runtime.linux.meaning.(renames),
+  runtime.linux.starts.(starts),
+  runtime.permit.(process),
+  runtime.program.(program),
+  runtime.tasks.(checks_name, machine, starts_child, writes_name),
+)
+
+// From start to now, as its steps make it. says is what each yes stands for, see
+// answers.lyr.
+let {pub} steps_of_a_run :=
+  | {k : type 0} (same : k -> k -> bool) (key : user_namespace_id -> k)
+    (maker : user_namespace_id) (wanted : settings)
+    (says : question -> task_id -> linux_state -> type 0) (name : hostname)
+    (start : linux_state) (ps : process -> program) (first : machine reachable start)
+    (now : in_calls (machine reachable start)) : type 0 ->
+      call_history {
+        s := machine reachable start
+      } (outsider_calls start) (makes_call start says) (ends_now start) (
+        starts_child reachable (starts wanted.separate) start
+      ) (writes_name reachable (renames name) start) (
+        checks_name reachable (looked_back same key maker start) start
+      ) (its_calls wanted) ps first now
+
+// The same, closed. Otherwise the checker unfolds all steps whenever it compares two runs,
+// which takes more than its budget.
+let {pub} closed_run :
+  (
+    runs :
+      ∀ {k : type 0} ->
+        (k -> k -> bool) -> (user_namespace_id -> k) -> user_namespace_id -> settings ->
+        (question -> task_id -> linux_state -> type 0) -> hostname ->
+        ∀ (start : linux_state) ->
+        (process -> program) -> machine reachable start ->
+        in_calls (machine reachable start) -> type 0,
+    close :
+      ∀ {k : type 0} (same : k -> k -> bool) (key : user_namespace_id -> k)
+          (maker : user_namespace_id) (wanted : settings)
+          (says : question -> task_id -> linux_state -> type 0) (name : hostname)
+          (start : linux_state) (ps : process -> program)
+          (first : machine reachable start)
+          (now : in_calls (machine reachable start)) ->
+        steps_of_a_run same key maker wanted says name start ps first now ->
+        runs same key maker wanted says name start ps first now,
+    open :
+      ∀ {k : type 0} (same : k -> k -> bool) (key : user_namespace_id -> k)
+          (maker : user_namespace_id) (wanted : settings)
+          (says : question -> task_id -> linux_state -> type 0) (name : hostname)
+          (start : linux_state) (ps : process -> program)
+          (first : machine reachable start)
+          (now : in_calls (machine reachable start)) ->
+        runs same key maker wanted says name start ps first now ->
+        steps_of_a_run same key maker wanted says name start ps first now,
+  ) :=
+  opaque (
+    runs :=
+      | {k : type 0} -> steps_of_a_run {k := k},
+    close :=
+      | {k : type 0} (same : k -> k -> bool) (key : user_namespace_id -> k)
+        (maker : user_namespace_id) (wanted : settings)
+        (says : question -> task_id -> linux_state -> type 0) (name : hostname)
+        (start : linux_state) (ps : process -> program)
+        (first : machine reachable start) (now : in_calls (machine reachable start))
+        (h : steps_of_a_run same key maker wanted says name start ps first now) -> h,
+    open :=
+      | {k : type 0} (same : k -> k -> bool) (key : user_namespace_id -> k)
+        (maker : user_namespace_id) (wanted : settings)
+        (says : question -> task_id -> linux_state -> type 0) (name : hostname)
+        (start : linux_state) (ps : process -> program)
+        (first : machine reachable start) (now : in_calls (machine reachable start))
+        (h : steps_of_a_run same key maker wanted says name start ps first now) -> h,
+  )
+
+let {pub} lyrun_runs :=
+  | {k : type 0} (same : k -> k -> bool) (key : user_namespace_id -> k)
+    (maker : user_namespace_id) (wanted : settings)
+    (says : question -> task_id -> linux_state -> type 0) (name : hostname)
+    (start : linux_state) (ps : process -> program) (first : machine reachable start)
+    (now : in_calls (machine reachable start)) : type 0 ->
+      closed_run.runs same key maker wanted says name start ps first now

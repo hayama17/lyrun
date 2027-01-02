@@ -1,0 +1,14 @@
+// What the runtime asks of a task right before execve.
+let env.core.(bool.(bool, true), universe.(type))
+
+let env.package.(
+  model.access.(required_capabilities_covered),
+  model.objects.(capability, task_object),
+)
+
+// The question before execve: no_new_privs is on, and the permitted set is in the limit.
+let {pub} is_ready : (capability -> bool) -> task_object -> type 0 :=
+  | limit o -> (
+    bound : o.no_new_privs = true,
+    fits  : required_capabilities_covered o.credential.permitted limit = true,
+  )

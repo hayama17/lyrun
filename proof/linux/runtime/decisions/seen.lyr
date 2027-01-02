@@ -1,0 +1,42 @@
+// What the calls of Linux show of a task and its name.
+let env.core.(proof.(elim), universe.(type))
+
+let env.package.(
+  model.container.(under),
+  model.objects.(
+    namespace, task_entry, task_id, task_object, user_namespace, user_namespace_id, uts,
+  ),
+  model.state.(linux_state),
+  model.table.(there_and),
+)
+
+let {pub} lives_in : linux_state -> task_id -> user_namespace_id -> type 0 :=
+  | now x u ->
+    there_and (
+      | (life : task_entry) ->
+        elim (| (life : task_entry) -> type 0) (
+          | (o : task_object) -> o.credential.user_namespace_id = u
+        ) (1 ≤ 0) life
+    ) (now.tasks x)
+
+let {pub} name_owned_by : linux_state -> task_id -> user_namespace_id -> type 0 :=
+  | now x u ->
+    there_and (
+      | (life : task_entry) ->
+        elim (| (life : task_entry) -> type 0) (
+          | (o : task_object) ->
+            there_and (
+              | (s : namespace uts) -> s.owner_user_namespace_id = u
+            ) (now.namespaces uts (o.namespaces uts))
+        ) (1 ≤ 0) life
+    ) (now.tasks x)
+
+// NS_GET_PARENT shows a task the parent of a user namespace only if that parent is where
+// the task is, or under it.
+let {pub} parent_is_shown :
+  linux_state -> user_namespace_id -> user_namespace_id -> type 0 :=
+  | now own u ->
+    there_and (
+      | (o : user_namespace) ->
+        there_and (| (p : user_namespace_id) -> under now own p) o.parent
+    ) (now.user_namespaces u)

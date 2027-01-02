@@ -1,0 +1,45 @@
+// After a yes of may_run the program stays in the limit.
+let env.core.(
+  bool.(bool),
+  proof.(refl),
+  universe.(type),
+)
+
+let env.std.proof.(truth.(carry))
+
+let env.package.(
+  model.environment.(environment),
+  model.objects.(active, capability, task_id, task_object),
+  model.state.(linux_state),
+  model.syscalls.(
+    evaluate_syscall, execve, lookup_active_task, state_after_syscall, success,
+  ),
+  model.table.(some),
+  theorems.execve.(a_program_stays_in_the_limit, is_limited),
+  runtime.decisions.limited_run.(compares_sets, looks_at_itself, yes_is_ready),
+)
+
+// The program of the container has no capability outside the limit.
+let {pub} a_yes_limits_the_program :
+  ∀ {k : type 0} (fits : k -> k -> bool) (set : (capability -> bool) -> k)
+      (limit : capability -> bool) (world : environment) (x : task_id)
+      (now : linux_state) ->
+    compares_sets fits set ->
+    ∀ (l : looks_at_itself fits set limit x now) ->
+    (evaluate_syscall world now x execve).outcome = success ->
+    ∀ (new : task_object) ->
+    lookup_active_task (state_after_syscall world now x execve) x = some new ->
+    is_limited limit l.p.credential.user_namespace_id new := opaque
+      | {k : type 0} (fits : k -> k -> bool) (set : (capability -> bool) -> k)
+        (limit : capability -> bool) (world : environment) (x : task_id)
+        (now : linux_state) (right : compares_sets fits set)
+        (l : looks_at_itself fits set limit x now) ->
+          a_program_stays_in_the_limit limit l.p.credential.user_namespace_id world now x (
+            | (q : task_object) (here : now.tasks x = some (active q)) -> (
+              ready := (yes_is_ready fits set limit x now right l q here).ready,
+              place := carry (
+                | (o : task_object) ->
+                  o.credential.user_namespace_id = l.p.credential.user_namespace_id
+              ) (yes_is_ready fits set limit x now right l q here).same refl,
+            )
+          )

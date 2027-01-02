@@ -1,0 +1,69 @@
+// Who is at run is the child, and it is where a clone of lyrun puts it. What that place is
+// stays open here, or the checker would work out what a clone does.
+let env.core.(bool.(bool), universe.(type))
+
+let env.package.(
+  model.history.(reachable),
+  model.objects.(hostname, task_id, user_namespace_id),
+  model.state.(linux_state),
+  runtime.begins.(all_verified),
+  runtime.call_by_call.(in_calls, question),
+  runtime.fit.(fit),
+  runtime.linux.calls.(ends_now, its_calls, makes_call, outsider_calls, settings),
+  runtime.linux.kernel_fits.(anybody),
+  runtime.linux.looked_back.(looked_back),
+  runtime.linux.lyrun_runs.(closed_run, lyrun_runs),
+  runtime.linux.meaning.(renames),
+  runtime.linux.small_steps.(linux_is_small),
+  runtime.linux.starts.(starts),
+  runtime.only_child_runs.(only_the_child_runs),
+  runtime.permit.(process),
+  runtime.program.(program),
+  runtime.tasks.(checks_name, goes_on, inside, machine, starts_child, writes_name),
+  runtime.linux.what_child_runs.(closed_place, the_child_runs),
+)
+
+let {pub} who_runs_is_in :
+  ∀ {k : type 0} (same : k -> k -> bool) (key : user_namespace_id -> k)
+      (maker : user_namespace_id) (wanted : settings)
+      (says : question -> task_id -> linux_state -> type 0) (name : hostname)
+      (start : linux_state) (rooted : linux_state -> task_id -> type 0) ->
+    fit {s := machine reachable start} (goes_on reachable start) (
+      starts_child reachable (starts wanted.separate) start
+    ) (writes_name reachable (renames name) start) (
+      checks_name reachable (looked_back same key maker start) start
+    ) (inside reachable rooted start) (inside reachable anybody start) ->
+    the_child_runs same key maker wanted says name start (
+      inside reachable rooted start
+    ) :=
+  opaque
+    | {k : type 0} (same : k -> k -> bool) (key : user_namespace_id -> k)
+      (maker : user_namespace_id) (wanted : settings)
+      (says : question -> task_id -> linux_state -> type 0) (name : hostname)
+      (start : linux_state) (rooted : linux_state -> task_id -> type 0) (
+        fits : fit {s := machine reachable start} (goes_on reachable start) (
+          starts_child reachable (starts wanted.separate) start
+        ) (writes_name reachable (renames name) start) (
+          checks_name reachable (looked_back same key maker start) start
+        ) (inside reachable rooted start) (inside reachable anybody start)
+      ) ->
+        closed_place.close same key maker wanted says name start (
+          inside reachable rooted start
+        ) (
+          | (ps : process -> program) (first : machine reachable start)
+            (now : in_calls (machine reachable start)) (ok : all_verified ps)
+            (past : lyrun_runs same key maker wanted says name start ps first now) ->
+              only_the_child_runs {
+                s := machine reachable start
+              } (
+                goes_on reachable start
+              ) (outsider_calls start) (makes_call start says) (ends_now start) (
+                starts_child reachable (starts wanted.separate) start
+              ) (writes_name reachable (renames name) start) (
+                checks_name reachable (looked_back same key maker start) start
+              ) (its_calls wanted) (inside reachable rooted start) (
+                inside reachable anybody start
+              ) (linux_is_small start says) fits ps first now ok (
+                closed_run.open same key maker wanted says name start ps first now past
+              )
+        )

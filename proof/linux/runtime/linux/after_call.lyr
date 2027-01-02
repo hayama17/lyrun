@@ -1,0 +1,20 @@
+// What a real call makes of a state, one after another. Whether it succeeds is asked as a
+// bool, since the checker cannot compare the whole answer.
+let env.core.bool.(bool)
+
+let env.package.(
+  model.environment.(environment),
+  model.objects.(task_id),
+  model.operations.(apply_operations),
+  model.state.(linux_state),
+  model.syscalls.(evaluate_syscall, syscall),
+  runtime.linux.world_of_calls.(went_well),
+)
+
+let {pub} after_call :
+  environment -> linux_state -> task_id -> syscall -> linux_state :=
+  | world now t call ->
+    apply_operations now (evaluate_syscall world now t call).operations
+
+let {pub} succeeds : environment -> linux_state -> task_id -> syscall -> bool :=
+  | world now t call -> went_well (evaluate_syscall world now t call).outcome

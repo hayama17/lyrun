@@ -243,7 +243,7 @@ let places :
       | (u : user_namespace_id) -> 0 = 0
     ) (| (f : file_table_id) -> 0 = 0) (| (f : open_file_id) -> 0 = 0) o
 
-let power_reaches :
+let {pub} power_reaches :
   ∀ (now : linux_state) (root : user_namespace_id) (who : credential)
       (k : namespace_kind) (n : namespace_id k) ->
     under now root who.user_namespace_id -> has_sys_admin_on_owner now who k n = true ->

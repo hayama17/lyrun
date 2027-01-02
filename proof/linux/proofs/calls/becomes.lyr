@@ -1,0 +1,139 @@
+// A task that setresuid has made another user is that user in all three ways, and it is the
+// one that its map means by the number.
+let env.core.(
+  bool.(true),
+  num.(nat),
+  proof.(elim, refl),
+  universe.(type),
+)
+
+let env.std.proof.(truth.(carry))
+
+let env.package.(
+  model.access.(may_take_user, user_with_number),
+  model.environment.(environment),
+  model.history.(call_transition),
+  model.objects.(
+    active, credential, task_decided, task_id, task_object, user_id, user_namespace_id,
+  ),
+  model.operations.(apply_operations, change_task, one),
+  model.privileges.(credentials_after_setresuid),
+  model.state.(linux_state),
+  model.syscalls.(
+    einval, eperm, errno, esrch, evaluate_setresuid, evaluate_syscall, failed,
+    reject_without_operations, require_condition_or_fail, succeed_with_operations,
+    replace_task_credentials, setresuid, success, syscall_outcome, syscall_result,
+  ),
+  model.table.(impossible, some),
+  proofs.calls.bounds.(seal, sealed, unseal),
+  proofs.calls.each_call.(by_running),
+  proofs.calls.rules.(by_ask, by_find),
+  proofs.moves.any_move.(by_this_call),
+  proofs.table.(put_here),
+)
+
+let {pub} is_person : user_namespace_id -> user_id -> credential -> type 0 :=
+  | u v who -> (
+    home  : who.user_namespace_id = u,
+    user  : who.user       = v,
+    real  : who.real_user  = v,
+    saved : who.saved_user = v,
+  )
+
+let {pub} became :=
+  | (number : nat) (t : task_id) (now later : linux_state) : type 0 -> (
+    o     : task_object,
+    new   : task_object,
+    v     : user_id,
+    here  : now.tasks t = some (active o),
+    meant : user_with_number now o.credential.user_namespace_id number = some v,
+    there : later.tasks t = some (active new),
+    is    : is_person o.credential.user_namespace_id v new.credential,
+  )
+
+let {pub} it_became :
+  ∀ (number : nat) (t : task_id) (now later : linux_state) ->
+    call_transition t (setresuid number) success now later ->
+    became number t now later := opaque
+      | number t now later did ->
+        by_this_call evaluate_syscall apply_operations (became number t now later) (
+          sealed (if_it_did number t now)
+        ) now later t (setresuid number) success (
+          | (world : environment) ->
+            by_running (sealed (if_it_did number t now)) now t (
+              | (o : task_object) -> evaluate_setresuid world now t o number
+            ) (seal (a_refusal number t now esrch)) (
+              | (o : task_object) (here : now.tasks t = some (active o)) ->
+                seal (if_it_ran number t now world o here)
+            )
+        ) (
+          | (r : syscall_result) (well : r.outcome = success)
+            (ends : apply_operations now r.operations = later)
+            (h : sealed (if_it_did number t now) r) ->
+              carry (became number t now) ends (
+                unseal (if_it_did number t now) r h well
+              )
+        ) did
+
+let if_it_did : nat -> task_id -> linux_state -> syscall_result -> type 0 :=
+  | number t now r ->
+    r.outcome = success -> became number t now (apply_operations now r.operations)
+
+let a_refusal :
+  ∀ (number : nat) (t : task_id) (now : linux_state) (why : errno) ->
+    if_it_did number t now (reject_without_operations why) := opaque
+      | number t now why h ->
+        impossible (became number t now now) (
+          carry (
+            | (x : syscall_outcome) ->
+              elim (
+                | (x : syscall_outcome) -> type 0
+              ) (1 ≤ 0) (| (why : errno) -> 0 = 0) x
+          ) h refl
+        )
+
+let if_it_ran :
+  ∀ (number : nat) (t : task_id) (now : linux_state) (world : environment)
+      (o : task_object) ->
+    now.tasks t = some (active o) ->
+    if_it_did number t now (evaluate_setresuid world now t o number) := opaque
+      | number t now world o here ->
+        by_find (if_it_did number t now) (
+          user_with_number now o.credential.user_namespace_id number
+        ) einval (
+          | (new : user_id) ->
+            require_condition_or_fail (may_take_user now o.credential new) eperm (
+              succeed_with_operations (
+                one (change_task (t := t, o := as_this_user world now t o new))
+              )
+            )
+        ) (a_refusal number t now einval) (
+          | (new : user_id) (
+            meant : user_with_number now o.credential.user_namespace_id number = some new
+          ) ->
+            by_ask (if_it_did number t now) (may_take_user now o.credential new) eperm (
+              succeed_with_operations (
+                one (change_task (t := t, o := as_this_user world now t o new))
+              )
+            ) (a_refusal number t now eperm) (
+              | (ok : may_take_user now o.credential new = true)
+                (well : success = success) -> (
+                  o     := o,
+                  new   := as_this_user world now t o new,
+                  v     := new,
+                  here  := here,
+                  meant := meant,
+                  there := put_here task_decided now.tasks t (
+                    some (active (as_this_user world now t o new))
+                  ),
+                  is := (home := refl, user := refl, real := refl, saved := refl),
+                )
+            )
+        )
+
+let as_this_user :
+  environment -> linux_state -> task_id -> task_object -> user_id -> task_object :=
+  | world now t o new ->
+    replace_task_credentials o (
+      credentials_after_setresuid world now t o.credential new
+    )

@@ -1,0 +1,139 @@
+// What holds of a task holds after some operations if they create no task of that name and
+// every change of it keeps the claim.
+let env.core.(proof.(elim, refl), universe.(type))
+
+let env.std.proof.truth.(carry)
+
+let env.package.(
+  model.objects.(
+    active, file_table, file_table_id, finished, namespace, namespace_id,
+    namespace_kind, open_file, open_file_id, task_decided, task_entry, task_id,
+    task_object, user_namespace, user_namespace_id,
+  ),
+  model.operations.(apply_operation, apply_operations, operation, operation_sequence),
+  model.state.(id_unused, linux_state),
+  model.table.(has_entry, impossible, option, some),
+  model.uid_maps.(uid_map),
+  proofs.operations.(creates_within, every),
+  proofs.table.(at_put_or_other),
+)
+
+let {pub} changes_well :
+  task_id -> (option task_entry -> type 0) -> operation -> type 0 :=
+  | x claim op ->
+    elim (| (op : operation) -> type 0) (
+      | (m : (t : task_id, o : task_object)) -> 0 = 0
+    ) (
+      | (m : (t : task_id, o : task_object)) -> x = m.t -> claim (some (active m.o))
+    ) (| (t : task_id) -> 0 = 0) (
+      | (m : (k : namespace_kind, n : namespace_id k, o : namespace k)) -> 0 = 0
+    ) (
+      | (m : (k : namespace_kind, n : namespace_id k, o : namespace k)) -> 0 = 0
+    ) (
+      | (m : (u : user_namespace_id, o : user_namespace)) -> 0 = 0
+    ) (| (m : (f : file_table_id, o : file_table)) -> 0 = 0) (
+      | (m : (f : file_table_id, o : file_table)) -> 0 = 0
+    ) (| (m : (f : open_file_id, o : open_file)) -> 0 = 0) (
+      | (m : (u : user_namespace_id, map : uid_map)) -> 0 = 0
+    ) op
+
+let {pub} still_true :
+  ∀ (now : linux_state) (x : task_id) (claim : option task_entry -> type 0) ->
+    claim (some finished) -> has_entry (now.tasks x) ->
+    ∀ (ops : operation_sequence) ->
+    every (creates_within (id_unused now)) ops -> every (changes_well x claim) ops ->
+    ∀ (s : linux_state) ->
+    claim (s.tasks x) -> claim ((apply_operations s ops).tasks x) := opaque
+      | now x claim ended there ops ->
+        elim (
+          | (ops : operation_sequence) ->
+            every (creates_within (id_unused now)) ops ->
+              every (changes_well x claim) ops ->
+              ∀ (s : linux_state) ->
+              claim (s.tasks x) -> claim ((apply_operations s ops).tasks x)
+        ) (
+          | (a b : 0 = 0) (s : linux_state) (h : claim (s.tasks x)) -> h
+        ) (after_one now x claim ended there) (
+          | (m : (operation_sequence, operation_sequence)) (
+            before :
+              every (creates_within (id_unused now)) m.0 ->
+                every (changes_well x claim) m.0 ->
+                ∀ (s : linux_state) ->
+                claim (s.tasks x) -> claim ((apply_operations s m.0).tasks x)
+          ) (
+            after :
+              every (creates_within (id_unused now)) m.1 ->
+                every (changes_well x claim) m.1 ->
+                ∀ (s : linux_state) ->
+                claim (s.tasks x) -> claim ((apply_operations s m.1).tasks x)
+          ) (
+            a : (
+              every (creates_within (id_unused now)) m.0,
+              every (creates_within (id_unused now)) m.1,
+            )
+          ) (b : (every (changes_well x claim) m.0, every (changes_well x claim) m.1))
+            (s : linux_state) (h : claim (s.tasks x)) ->
+              after a.1 b.1 (apply_operations s m.0) (before a.0 b.0 s h)
+        ) ops
+
+let after_one :
+  ∀ (now : linux_state) (x : task_id) (claim : option task_entry -> type 0) ->
+    claim (some finished) -> has_entry (now.tasks x) ->
+    ∀ (op : operation) ->
+    creates_within (id_unused now) op -> changes_well x claim op ->
+    ∀ (s : linux_state) ->
+    claim (s.tasks x) -> claim ((apply_operation s op).tasks x) := opaque
+      | now x claim ended there op ->
+        elim (
+          | (op : operation) ->
+            creates_within (id_unused now) op -> changes_well x claim op ->
+              ∀ (s : linux_state) ->
+              claim (s.tasks x) -> claim ((apply_operation s op).tasks x)
+        ) (
+          | (m : (t : task_id, o : task_object))
+            (new : has_entry (now.tasks m.t) -> 1 ≤ 0) (b : 0 = 0) (s : linux_state)
+            (h : claim (s.tasks x)) ->
+              at_put_or_other task_decided claim s.tasks m.t (some (active m.o)) x (
+                | (same : x = m.t) ->
+                  impossible (claim (some (active m.o))) (
+                    new (carry (| (y : task_id) -> has_entry (now.tasks y)) same there)
+                  )
+              ) (| (no : x = m.t -> 1 ≤ 0) -> h)
+        ) (
+          | (m : (t : task_id, o : task_object)) (a : 0 = 0)
+            (b : x = m.t -> claim (some (active m.o))) (s : linux_state)
+            (h : claim (s.tasks x)) ->
+              at_put_or_other task_decided claim s.tasks m.t (some (active m.o)) x b (
+                | (no : x = m.t -> 1 ≤ 0) -> h
+              )
+        ) (
+          | (y : task_id) (a b : 0 = 0) (s : linux_state) (h : claim (s.tasks x)) ->
+            at_put_or_other task_decided claim s.tasks y (some finished) x (
+              | (same : x = y) -> ended
+            ) (| (no : x = y -> 1 ≤ 0) -> h)
+        ) (
+          | (m : (k : namespace_kind, n : namespace_id k, o : namespace k))
+            (a : has_entry (now.namespaces m.k m.n) -> 1 ≤ 0) (b : 0 = 0)
+            (s : linux_state) (h : claim (s.tasks x)) -> h
+        ) (
+          | (m : (k : namespace_kind, n : namespace_id k, o : namespace k))
+            (a b : 0 = 0) (s : linux_state) (h : claim (s.tasks x)) -> h
+        ) (
+          | (m : (u : user_namespace_id, o : user_namespace))
+            (a : has_entry (now.user_namespaces m.u) -> 1 ≤ 0) (b : 0 = 0)
+            (s : linux_state) (h : claim (s.tasks x)) -> h
+        ) (
+          | (m : (f : file_table_id, o : file_table))
+            (a : has_entry (now.file_tables m.f) -> 1 ≤ 0) (b : 0 = 0) (s : linux_state)
+            (h : claim (s.tasks x)) -> h
+        ) (
+          | (m : (f : file_table_id, o : file_table)) (a b : 0 = 0) (s : linux_state)
+            (h : claim (s.tasks x)) -> h
+        ) (
+          | (m : (f : open_file_id, o : open_file))
+            (a : has_entry (now.open_files m.f) -> 1 ≤ 0) (b : 0 = 0) (s : linux_state)
+            (h : claim (s.tasks x)) -> h
+        ) (
+          | (m : (u : user_namespace_id, map : uid_map)) (a b : 0 = 0) (s : linux_state)
+            (h : claim (s.tasks x)) -> h
+        ) op

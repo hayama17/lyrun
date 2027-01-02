@@ -1,0 +1,31 @@
+// What has to be so when the program of a container begins. Every later guarantee, such as
+// the root directory, is one more field here.
+let env.core.universe.(type)
+
+let env.package.(
+  model.objects.(active, task_id, task_object),
+  model.state.(linux_state),
+  model.table.(some),
+  proofs.launch.given.(new_root),
+  runtime.linux.answers.(limit_of),
+  runtime.linux.calls.(settings),
+  runtime.linux.ready_user.(is_the_user),
+  runtime.linux.starts.(are_separate),
+  theorems.ready.(is_ready),
+)
+
+// The task t at this moment. start is the host before lyrun began.
+//
+// isolated: below a user namespace that was not there at the start, and so are the owners of
+//           its namespaces of the kinds that the config separates. It says nothing about files.
+// limited:  no_new_privs is on, and no capability is beyond the limit. For root the limit is
+//           still every capability, so there it says no more than no_new_privs.
+// user:     up to execve. What a file with the setuid bit does is not in here.
+let {pub} container_ready :=
+  | (wanted : settings) (start now : linux_state) (t : task_id) : type 0 -> (
+    o        : task_object,
+    here     : now.tasks t = some (active o),
+    isolated : new_root (are_separate wanted.separate) start now t,
+    limited  : is_ready (limit_of wanted) o,
+    user     : is_the_user wanted now o,
+  )

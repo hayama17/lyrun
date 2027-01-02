@@ -1,0 +1,88 @@
+// In a program of the child one instruction comes before some others, if the check finds that
+// what the others need is not known without it.
+let env.core.(
+  bool.(bool, true),
+  proof.(elim, refl),
+  universe.(type),
+)
+
+let env.std.proof.truth.(absurd, either)
+
+let env.package.(
+  runtime.program.(
+    adds, child, covers, ends, facts, gives, has_after, leaves_it, move, needs,
+    permit_move, program, then, verify,
+  ),
+  runtime.programs.(instruction),
+  runtime.proofs.parts.(parts),
+)
+
+let {pub} comes_first :=
+  | (before : instruction) (late : instruction -> type 0) (p : program) : type 0 ->
+    elim (| (p : program) -> type 0) (0 = 0) (
+      | (m : (instruction, instruction, program)) (rest : type 0) -> (
+        now_  : late m.0 -> 1 ≤ 0,
+        or_   : late m.1.0 -> 1 ≤ 0,
+        after : either (m.0 = before) rest,
+      )
+    ) p
+
+// unknown says what the process does not know until then.
+let {pub} tells_first :=
+  | (before : instruction) (late : instruction -> type 0) (unknown : facts -> type 0)
+    : type 1 -> (
+      not_yet :
+        ∀ (i : instruction) (known : facts) ->
+          covers (needs child i) known = true -> unknown known -> late i -> 1 ≤ 0,
+      it_or_not :
+        ∀ (i : instruction) (known : facts) (claim : type 0) ->
+          covers (needs child i) known = true -> unknown known ->
+          (unknown (adds known (gives child i)) -> claim) -> either (i = before) claim,
+    )
+
+let {pub} verified_comes_first :
+  ∀ (before : instruction) (late : instruction -> type 0) (unknown : facts -> type 0) ->
+    tells_first before late unknown ->
+    ∀ (p : program) (known : facts) (has : bool) ->
+    verify child p known has = true -> unknown known -> comes_first before late p :=
+  opaque
+    | before late unknown t p ->
+      elim (
+        | (p : program) ->
+          ∀ (known : facts) (has : bool) ->
+            verify child p known has = true -> unknown known ->
+            comes_first before late p
+      ) (| (known : facts) (has : bool) (h : true = true) (n : unknown known) -> refl) (
+        | (m : (instruction, instruction, program)) (
+          rest :
+            ∀ (known : facts) (has : bool) ->
+              verify child m.1.1 known has = true -> unknown known ->
+              comes_first before late m.1.1
+        ) (known : facts) (has : bool) (h : verify child (then m) known has = true)
+          (n : unknown known) -> (
+            now_ := t.not_yet m.0 known (parts child m known has h).needed n,
+            or_  := t.not_yet m.1.0 known (
+              only_if_covered (
+                covers (needs child m.1.0) known
+              ) (move m.1.0) (parts child m known has h).out
+            ) n,
+            after := t.it_or_not m.0 known (
+              comes_first before late m.1.1
+            ) (parts child m known has h).needed n (
+              rest (
+                adds known (gives child m.0)
+              ) (has_after (move m.0) has) (parts child m known has h).rest
+            ),
+          )
+      ) p
+
+let only_if_covered :
+  ∀ (c : bool) (m : permit_move) -> leaves_it c m = true -> c = true := opaque
+    | c m ->
+      elim (
+        | (m : permit_move) -> leaves_it c m = true -> c = true
+      ) (
+        | (h : c = true) -> h
+      ) (absurd (c = true)) (absurd (c = true)) (absurd (c = true)) (
+        absurd (c = true)
+      ) (absurd (c = true)) m

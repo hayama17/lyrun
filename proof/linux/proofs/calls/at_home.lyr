@@ -1,0 +1,391 @@
+// What each call but unshare and setns does to where a task is and who it is: nothing, except
+// that setresuid and execve may make it another user. claim is anything to say of its credentials.
+let env.core.(
+  bool.(bool, false, true),
+  num.(nat),
+  proof.(elim, refl),
+  universe.(type),
+)
+
+let env.package.(
+  model.access.(may_open_task_namespace, may_take_user, user_with_number),
+  model.capable.(user_namespace_depth_or_zero, user_namespace_for_creator),
+  model.environment.(environment, executable),
+  model.execve.(credentials_after_execve, may_execve),
+  model.objects.(
+    credential, descriptor_entry, fd_decided, file_descriptor, file_table,
+    file_table_id, file_target, hostname, namespace, namespace_id, namespace_kind,
+    network, open_file, open_file_id, other_file, task_id, task_object, user_id,
+    user_namespace, user_namespace_id, uts,
+  ),
+  model.operations.(
+    change_task, create_file_table, create_namespace, create_user_namespace, one,
+    operation, start_task, write_file_table, write_namespace,
+  ),
+  model.privileges.(
+    capability_sets, credentials_after_capset, credentials_after_setresuid,
+    may_change_privileges, may_set_capabilities, privilege_change, task_after_prctl,
+  ),
+  model.state.(linux_state),
+  model.syscalls.(
+    all_candidate_ids_are_free, clone_unshare_flags, credentials_after_clone_or_unshare,
+    eacces, ebadf, einval, emfile, enoent, enomem, eperm, errno, esrch, evaluate_capset,
+    evaluate_clone_or_unshare, evaluate_close, evaluate_execve, evaluate_hostname_write,
+    evaluate_open, evaluate_open_namespace, evaluate_prctl, evaluate_setresuid,
+    evaluate_uid_map_write, lookup_active_task, namespace_creation_operations,
+    namespace_selector, open_operations, replace_task_credentials,
+    require_condition_or_fail, require_entry_or_fail, selected_namespace_target,
+    slot_is_empty, succeed_with_operations, syscall_result,
+  ),
+  model.table.(none, put, some),
+  model.uid_maps.(uid_map),
+  proofs.calls.bounds.(seal, sealed),
+  proofs.calls.execve.(by_execve),
+  proofs.calls.offer.(all_unused),
+  proofs.calls.relocate.(refused_or_done),
+  proofs.calls.rules.(by_ask, by_find, only_if_every),
+  proofs.calls.uid_map.(by_writing),
+  proofs.operations.(every),
+)
+
+// The same user namespace and the same three users.
+let {pub} same_person : credential -> credential -> type 0 :=
+  | who new -> (
+    home  : new.user_namespace_id = who.user_namespace_id,
+    user  : new.user       = who.user,
+    real  : new.real_user  = who.real_user,
+    saved : new.saved_user = who.saved_user,
+  )
+
+let {pub} keeps_the_person : (credential -> type 0) -> type 0 :=
+  | claim -> ∀ (who new : credential) -> same_person who new -> claim who -> claim new
+
+let {pub} leaves_it_there : (credential -> type 0) -> operation -> type 0 :=
+  | claim op ->
+    elim (| (op : operation) -> type 0) (
+      | (m : (t : task_id, o : task_object)) -> 0 = 0
+    ) (
+      | (m : (t : task_id, o : task_object)) -> claim m.o.credential
+    ) (| (t : task_id) -> 0 = 0) (
+      | (m : (k : namespace_kind, n : namespace_id k, o : namespace k)) -> 0 = 0
+    ) (
+      | (m : (k : namespace_kind, n : namespace_id k, o : namespace k)) -> 0 = 0
+    ) (
+      | (m : (u : user_namespace_id, o : user_namespace)) -> 0 = 0
+    ) (| (m : (f : file_table_id, o : file_table)) -> 0 = 0) (
+      | (m : (f : file_table_id, o : file_table)) -> 0 = 0
+    ) (| (m : (f : open_file_id, o : open_file)) -> 0 = 0) (
+      | (m : (u : user_namespace_id, map : uid_map)) -> 0 = 0
+    ) op
+
+let {pub} result_is_fine : (credential -> type 0) -> syscall_result -> type 0 :=
+  | claim r -> every (leaves_it_there claim) r.operations
+
+let {pub} clone_is_fine :
+  ∀ (claim : credential -> type 0) (world : environment) (now : linux_state)
+      (t : task_id) (o : task_object) (f : clone_unshare_flags) ->
+    result_is_fine claim (
+      evaluate_clone_or_unshare world now t o f (
+        | (new : task_object) -> start_task (t := world.candidates.task, o := new)
+      )
+    ) :=
+  opaque
+    | claim world now t o f ->
+      refused_or_done (result_is_fine claim) world now t o f (
+        | (new : task_object) -> start_task (t := world.candidates.task, o := new)
+      ) (| (why : errno) -> refl) (
+        | (names : namespace uts) (net : namespace network) (table : file_table)
+          (held : now.file_tables o.file_table = some table)
+          (new : all_unused world now) -> (
+            only_if_every (leaves_it_there claim) f.new_user_namespace (
+              create_user_namespace (
+                u := world.candidates.user_namespace,
+                o := user_namespace_for_creator o.credential (
+                  user_namespace_depth_or_zero now.user_namespaces o.credential.user_namespace_id + 1
+                ),
+              )
+            ) refl,
+            (
+              (
+                fine_new claim world o f uts     names,
+                fine_new claim world o f network net,
+              ),
+              (
+                only_if_every (leaves_it_there claim) f.new_file_table (
+                  create_file_table (f := world.candidates.file_table, o := table)
+                ) refl,
+                refl,
+              ),
+            ),
+          )
+      )
+
+let {pub} fine_new :
+  ∀ (claim : credential -> type 0) (world : environment) (o : task_object)
+      (f : clone_unshare_flags) (k : namespace_kind) (old : namespace k) ->
+    every (leaves_it_there claim) (namespace_creation_operations world o f k old) :=
+  opaque
+    | claim world o f k old ->
+      only_if_every (leaves_it_there claim) (f.new_namespace k) (
+        create_namespace (
+          k := k,
+          n := world.candidates.namespaces k,
+          o := (
+            owner_user_namespace_id := (
+              credentials_after_clone_or_unshare world o f
+            ).user_namespace_id,
+            content := old.content,
+          ),
+        )
+      ) refl
+
+let {pub} name_is_fine :
+  ∀ (claim : credential -> type 0) (now : linux_state) (o : task_object)
+      (new : hostname) (why : errno) (allowed : bool) ->
+    result_is_fine claim (evaluate_hostname_write now o new why allowed) := opaque
+      | claim now o new why allowed ->
+        by_find (result_is_fine claim) (now.namespaces uts (o.namespaces uts)) esrch (
+          | (old : namespace uts) ->
+            require_condition_or_fail allowed why (
+              succeed_with_operations (one (renaming o old new))
+            )
+        ) refl (
+          | (old : namespace uts)
+            (there : now.namespaces uts (o.namespaces uts) = some old) ->
+              by_ask (result_is_fine claim) allowed why (
+                succeed_with_operations (one (renaming o old new))
+              ) refl (| (ok : allowed = true) -> refl)
+        )
+
+let renaming : task_object -> namespace uts -> hostname -> operation :=
+  | o old new ->
+    write_namespace (
+      k := uts,
+      n := o.namespaces uts,
+      o := (owner_user_namespace_id := old.owner_user_namespace_id, content := new),
+    )
+
+let {pub} open_is_fine :
+  ∀ (claim : credential -> type 0) (world : environment) (now : linux_state)
+      (o : task_object) (allowed : bool) (target : file_target)
+      (close_on_exec : bool) ->
+    result_is_fine claim (evaluate_open world now o allowed target close_on_exec) :=
+  opaque
+    | claim world now o allowed target close_on_exec ->
+      by_find (result_is_fine claim) (now.file_tables o.file_table) ebadf (
+        | (table : file_table) ->
+          require_condition_or_fail allowed eacces (
+            require_condition_or_fail (all_candidate_ids_are_free world now) enomem (
+              require_condition_or_fail (
+                slot_is_empty (table world.candidates.descriptor)
+              ) emfile (opened world o target close_on_exec table)
+            )
+          )
+      ) refl (
+        | (table : file_table) (there : now.file_tables o.file_table = some table) ->
+          by_ask (result_is_fine claim) allowed eacces (
+            require_condition_or_fail (all_candidate_ids_are_free world now) enomem (
+              require_condition_or_fail (
+                slot_is_empty (table world.candidates.descriptor)
+              ) emfile (opened world o target close_on_exec table)
+            )
+          ) refl (
+            | (ok : allowed = true) ->
+              by_ask (result_is_fine claim) (
+                all_candidate_ids_are_free world now
+              ) enomem (
+                require_condition_or_fail (
+                  slot_is_empty (table world.candidates.descriptor)
+                ) emfile (opened world o target close_on_exec table)
+              ) refl (
+                | (free : all_candidate_ids_are_free world now = true) ->
+                  by_ask (result_is_fine claim) (
+                    slot_is_empty (table world.candidates.descriptor)
+                  ) emfile (opened world o target close_on_exec table) refl (
+                    | (empty : slot_is_empty (table world.candidates.descriptor) = true) -> (
+                      refl,
+                      refl,
+                    )
+                  )
+              )
+          )
+      )
+
+let opened :
+  environment -> task_object -> file_target -> bool -> file_table -> syscall_result :=
+  | world o target close_on_exec table ->
+    succeed_with_operations (open_operations world o target close_on_exec table)
+
+let {pub} close_is_fine :
+  ∀ (claim : credential -> type 0) (now : linux_state) (o : task_object)
+      (d : file_descriptor) ->
+    result_is_fine claim (evaluate_close now o d) := opaque
+      | claim now o d ->
+        by_find (result_is_fine claim) (now.file_tables o.file_table) ebadf (
+          | (table : file_table) ->
+            require_entry_or_fail (table d) ebadf (
+              | (entry : descriptor_entry) -> without o table d
+            )
+        ) refl (
+          | (table : file_table) (there : now.file_tables o.file_table = some table) ->
+            by_find (result_is_fine claim) (table d) ebadf (
+              | (entry : descriptor_entry) -> without o table d
+            ) refl (| (entry : descriptor_entry) (used : table d = some entry) -> refl)
+        )
+
+let without : task_object -> file_table -> file_descriptor -> syscall_result :=
+  | o table d ->
+    succeed_with_operations (
+      one (write_file_table (f := o.file_table, o := put fd_decided table d none))
+    )
+
+let {pub} setresuid_is_fine :
+  ∀ (claim : credential -> type 0) (world : environment) (now : linux_state)
+      (t : task_id) (o : task_object) (number : nat) ->
+    (
+      ∀ (new : user_id) ->
+        user_with_number now o.credential.user_namespace_id number = some new ->
+        claim (credentials_after_setresuid world now t o.credential new)
+    ) ->
+    result_is_fine claim (evaluate_setresuid world now t o number) := opaque
+      | claim world now t o number becomes ->
+        by_find (result_is_fine claim) (
+          user_with_number now o.credential.user_namespace_id number
+        ) einval (
+          | (new : user_id) ->
+            require_condition_or_fail (
+              may_take_user now o.credential new
+            ) eperm (as_user world now t o new)
+        ) refl (
+          | (new : user_id) (
+            there : user_with_number now o.credential.user_namespace_id number = some new
+          ) ->
+            by_ask (result_is_fine claim) (
+              may_take_user now o.credential new
+            ) eperm (as_user world now t o new) refl (
+              | (ok : may_take_user now o.credential new = true) -> becomes new there
+            )
+        )
+
+let as_user :
+  environment -> linux_state -> task_id -> task_object -> user_id -> syscall_result :=
+  | world now t o new ->
+    succeed_with_operations (
+      one (
+        change_task (
+          t := t,
+          o := replace_task_credentials o (
+            credentials_after_setresuid world now t o.credential new
+          ),
+        )
+      )
+    )
+
+let {pub} fine_uid_map :
+  ∀ (claim : credential -> type 0) (world : environment) (now : linux_state)
+      (t : task_id) (o : task_object) (target : task_id) (lines : uid_map) ->
+    sealed (result_is_fine claim) (evaluate_uid_map_write world now t o target lines) :=
+  opaque
+    | claim world now t o target lines ->
+      seal (
+        by_writing (result_is_fine claim) world now t o target lines (
+          | (why : errno) -> refl
+        ) (
+          | (whom : task_object) (map : uid_map)
+            (there : lookup_active_task now target = some whom) (
+              empty : slot_is_empty (
+                now.uid_maps whom.credential.user_namespace_id
+              ) = true
+            ) -> refl
+        )
+      )
+
+let {pub} fine_look :
+  ∀ (claim : credential -> type 0) (world : environment) (now : linux_state)
+      (t : task_id) (o : task_object) (target : task_id) (which : namespace_selector) ->
+    sealed (result_is_fine claim) (
+      evaluate_open_namespace world now t o target which
+    ) :=
+  opaque
+    | claim world now t o target which ->
+      seal (
+        by_find (result_is_fine claim) (lookup_active_task now target) enoent (
+          | (whom : task_object) ->
+            evaluate_open world now o (
+              may_open_task_namespace world now t target
+            ) (selected_namespace_target whom which) false
+        ) refl (
+          | (whom : task_object) (there : lookup_active_task now target = some whom) ->
+            open_is_fine claim world now o (
+              may_open_task_namespace world now t target
+            ) (selected_namespace_target whom which) false
+        )
+      )
+
+// What a task does to its own privileges.
+let {pub} fine_in_place :
+  ∀ (claim : credential -> type 0) (t : task_id) (new : task_object) (allowed : bool) ->
+    claim new.credential ->
+    sealed (result_is_fine claim) (
+      require_condition_or_fail allowed eperm (
+        succeed_with_operations (one (change_task (t := t, o := new)))
+      )
+    ) :=
+  opaque
+    | claim t new allowed same ->
+      seal (
+        by_ask (result_is_fine claim) allowed eperm (
+          succeed_with_operations (one (change_task (t := t, o := new)))
+        ) refl (| (ok : allowed = true) -> same)
+      )
+
+let {pub} fine_execve :
+  ∀ (claim : credential -> type 0) (world : environment) (now : linux_state)
+      (t : task_id) (o : task_object) ->
+    (∀ (file : executable) -> claim (credentials_after_execve world now t o file)) ->
+    sealed (result_is_fine claim) (evaluate_execve world now t o) := opaque
+      | claim world now t o becomes ->
+        seal (
+          by_execve (result_is_fine claim) world now t o (
+            | (why : errno) -> refl
+          ) refl (
+            | (file : executable) (table : file_table)
+              (held : now.file_tables o.file_table = some table)
+              (free : all_candidate_ids_are_free world now = true)
+              (may : may_execve o file = true) -> (refl, becomes file)
+          )
+        )
+
+let {pub} fine_capset :
+  ∀ (claim : credential -> type 0) (now : linux_state) (t : task_id) (o : task_object)
+      (sets : capability_sets) ->
+    keeps_the_person claim -> claim o.credential ->
+    sealed (result_is_fine claim) (evaluate_capset now t o sets) := opaque
+      | claim now t o sets keeps was ->
+        fine_in_place claim t (
+          replace_task_credentials o (credentials_after_capset o.credential sets)
+        ) (may_set_capabilities now o.credential sets) (
+          keeps o.credential (credentials_after_capset o.credential sets) (
+            home  := refl,
+            user  := refl,
+            real  := refl,
+            saved := refl,
+          ) was
+        )
+
+let {pub} fine_prctl :
+  ∀ (claim : credential -> type 0) (world : environment) (now : linux_state)
+      (t : task_id) (o : task_object) (change : privilege_change) ->
+    keeps_the_person claim -> claim o.credential ->
+    sealed (result_is_fine claim) (evaluate_prctl world now t o change) := opaque
+      | claim world now t o change keeps was ->
+        fine_in_place claim t (task_after_prctl o change) (
+          may_change_privileges world now t o.credential change
+        ) (
+          keeps o.credential (task_after_prctl o change).credential (
+            home  := refl,
+            user  := refl,
+            real  := refl,
+            saved := refl,
+          ) was
+        )

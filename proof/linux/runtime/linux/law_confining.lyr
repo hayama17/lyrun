@@ -1,26 +1,33 @@
 // A clone confines the child, and it stays confined.
+let env.core.bool.(bool)
+
 let env.package.(
   model.history.(reachable),
-  model.objects.(task_id),
+  model.objects.(namespace_kind, task_id),
   model.state.(linux_state),
   runtime.linux.child_of_clone.(child_of_clone),
   runtime.linux.meaning.(newly_rooted),
-  runtime.linux.roots.(new_since, root_lasts),
-  runtime.linux.starts.(starts),
+  runtime.linux.roots.(new_since,     root_lasts),
+  runtime.linux.starts.(are_separate, starts),
   runtime.tasks.(are_confining, confining),
 )
 
 let {pub} linux_confines :
-  ∀ (start : linux_state) -> confining reachable starts (newly_rooted start) start :=
-  opaque
-    | start ->
-      are_confining {s := linux_state} {reached := reachable} {started := starts} {
-        rooted := newly_rooted start
-      } {start := start} (
-        (
-          | (t x : task_id) (a b : linux_state) (past : reachable start a)
-            (did : starts t x a b) ->
-              new_since start a b x past (child_of_clone a b t x did).here
-        ),
-        (| (t : task_id) (a b : linux_state) -> root_lasts start a b t)
-      )
+  ∀ (separate : namespace_kind -> bool) (start : linux_state) ->
+    confining reachable (starts separate) (newly_rooted separate start) start := opaque
+      | separate start ->
+        are_confining {s := linux_state} {reached := reachable} {
+          started := starts separate
+        } {rooted := newly_rooted separate start} {start := start} (
+          (
+            | (t x : task_id) (a b : linux_state) (past : reachable start a)
+              (did : starts separate t x a b) ->
+                new_since (
+                  are_separate separate
+                ) start a b x past (child_of_clone separate a b t x did).here
+          ),
+          (
+            | (t : task_id) (a b : linux_state) ->
+              root_lasts (are_separate separate) start a b t
+          ),
+        )

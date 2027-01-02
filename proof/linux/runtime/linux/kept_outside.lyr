@@ -1,0 +1,78 @@
+// What every quiet step keeps is kept by everybody who is not the child.
+let env.core.(num.(nat), universe.(type))
+
+let env.std.proof.(truth.(by_case, carry, either, left, right))
+
+let env.package.(
+  model.history.(reachable),
+  model.objects.(task_id),
+  model.state.(linux_state),
+  model.table.(impossible, some),
+  runtime.linux.calls.(outsider_calls, settings),
+  runtime.linux.calls_stay.(is_bound,  is_harmless),
+  runtime.linux.quiet.(quiet),
+  runtime.permit.(child_process, process),
+  runtime.program.(ends, program),
+  runtime.proofs.every_step.(kept_over, keeps),
+  runtime.tasks.(machine),
+  runtime.linux.lasting_claims.(lasts_quietly),
+)
+
+// Whoever is outside is not the child, unless the child has nothing left to do.
+let {pub} nobody_outside_takes_it :
+  ∀ (wanted : settings) (start : linux_state)
+      (claim : machine reachable start -> type 0) ->
+    lasts_quietly wanted.uid claim ->
+    ∀ (left_to_do : process -> program) (a b : machine reachable start) ->
+    outsider_calls start left_to_do a b ->
+    either (left_to_do child_process = ends) (
+      keeps {s := machine reachable start} claim a b
+    ) :=
+  opaque
+    | wanted start claim lasts left_to_do a b d ->
+      by_case (d.other child_process) (
+        or_at_its_end (left_to_do child_process) (
+          keeps {s := machine reachable start} claim a b
+        )
+      ) (
+        | (other : a.task_of child_process = some d.t -> 1 ≤ 0) ->
+          or_it_keeps (left_to_do child_process) (
+            keeps {s := machine reachable start} claim a b
+          ) (
+            kept_over {
+              s := machine reachable start
+            } {claim := claim} {a := a} {b := b} (
+              lasts a b (an_outsider_is_quiet wanted.uid start left_to_do a b d other)
+            )
+          )
+      )
+
+let or_at_its_end :
+  ∀ (p : program) (claim : type 0) -> p = ends -> either (p = ends) claim := opaque
+    | p claim h -> left h
+
+let or_it_keeps :
+  ∀ (p : program) (claim : type 0) -> claim -> either (p = ends) claim := opaque
+    | p claim h -> right h
+
+let an_outsider_is_quiet :
+  ∀ (uid : nat) (start : linux_state) (left_to_do : process -> program)
+      (a b : machine reachable start) (d : outsider_calls start left_to_do a b) ->
+    (a.task_of child_process = some d.t -> 1 ≤ 0) ->
+    ∀ (x : task_id) -> a.task_of child_process = some x -> quiet uid x a b := opaque
+      | uid start left_to_do a b d other x mine -> (
+        kept := d.kept,
+        did  := right (
+          t       := d.t,
+          call    := d.did.call,
+          outcome := d.did.outcome,
+          put     :=
+            | (same : x = d.t) ->
+              impossible (is_harmless uid (is_bound d.t a.now) d.did.call) (
+                other (
+                  carry (| (y : task_id) -> a.task_of child_process = some y) same mine
+                )
+              ),
+          did := d.did.did,
+        ),
+      )

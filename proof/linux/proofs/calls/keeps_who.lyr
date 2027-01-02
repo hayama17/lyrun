@@ -1,0 +1,60 @@
+// Nobody but itself makes a task another user or moves it to another user namespace, and it
+// does so only by a few of its calls.
+let env.core.(proof.(elim, refl), universe.(type))
+
+let env.std.proof.set.(decision)
+
+let env.package.(
+  proofs.calls.own_call.(it_is_there, its_credentials, its_own_call),
+  model.environment.(environment),
+  model.history.(call_transition),
+  model.objects.(active, credential, task_decided, task_entry, task_id, task_object),
+  model.state.(linux_state),
+  model.syscalls.(syscall, syscall_outcome),
+  model.table.(has_entry, none, option, some),
+  proofs.calls.at_home.(keeps_the_person),
+  proofs.calls.other_tasks.(another_call_keeps),
+  proofs.calls.staying.(becomes_well, stays_put),
+)
+
+let {pub} a_call_keeps_it :
+  ∀ (x t : task_id) (claim : credential -> type 0) (call : syscall)
+      (outcome : syscall_outcome) (now later : linux_state) ->
+    keeps_the_person claim -> (x = t -> stays_put call) ->
+    (
+      x = t ->
+        ∀ (world : environment) (o : task_object) ->
+          now.tasks t = some (active o) -> claim o.credential ->
+          becomes_well claim call world now t o
+    ) ->
+    call_transition t call outcome now later -> its_credentials claim (now.tasks x) ->
+    its_credentials claim (later.tasks x) := opaque
+      | x t claim call outcome now later keeps put becomes did was ->
+        it_or_another x t (its_credentials claim (later.tasks x)) (
+          | (same : x = t) ->
+            its_own_call x t claim call outcome now later same keeps (put same) (
+              becomes same
+            ) did was
+        ) (
+          | (other : x = t -> 1 ≤ 0) ->
+            somebody_elses x t claim call outcome now later other did was
+        )
+
+let it_or_another :
+  ∀ (x t : task_id) (claim : type 0) ->
+    (x = t -> claim) -> ((x = t -> 1 ≤ 0) -> claim) -> claim := opaque
+      | x t claim mine others ->
+        elim (| (d : decision (x = t)) -> claim) mine others (task_decided x t)
+
+let somebody_elses :
+  ∀ (x t : task_id) (claim : credential -> type 0) (call : syscall)
+      (outcome : syscall_outcome) (now later : linux_state) ->
+    (x = t -> 1 ≤ 0) -> call_transition t call outcome now later ->
+    its_credentials claim (now.tasks x) -> its_credentials claim (later.tasks x) :=
+  opaque
+    | x t claim call outcome now later other did was ->
+      another_call_keeps x (its_credentials claim) now later refl (
+        t     := t,
+        other := other,
+        did   := (call := call, outcome := outcome, did := did),
+      ) (it_is_there claim (now.tasks x) was) was

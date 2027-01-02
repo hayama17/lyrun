@@ -1,0 +1,62 @@
+// What the calls of the examples make of a machine that has booted. Written in a plain form,
+// since the checker would work out a call again each time it meets the state after it.
+let env.core.bool.(bool, false, true)
+
+let env.package.(
+  examples.booted.(acting, booted, one_descriptor),
+  model.objects.(
+    files, name, namespace_kind, network, not_modelled, ns, task, task_object, user,
+    userns, uts,
+  ),
+  model.state.(linux_state),
+  model.table.(some),
+  model.uid_maps.(last_line),
+  model.updates.(
+    put_file_table, put_namespace, put_task, put_uid_map, put_user_namespace,
+  ),
+)
+
+let with_user : linux_state := put_user_namespace booted (userns 1) (
+  parent              := some (userns 0),
+  creator             := user 0,
+  depth               := 1,
+  creator_had_setfcap := true,
+)
+
+let with_uts : linux_state := put_namespace with_user uts (ns 1) (
+  owner_user_namespace_id := userns 1,
+  content                 := name 0,
+)
+
+let with_network : linux_state := put_namespace with_uts network (ns 1) (
+  owner_user_namespace_id := userns 1,
+  content                 := not_modelled,
+)
+
+let {pub} after_clone : linux_state := put_task (
+  put_file_table with_network (files 1) one_descriptor
+) (task 1) (
+  credential := acting (user 0) (userns 1) true,
+  namespaces :=
+    | (k : namespace_kind) -> ns 1,
+  file_table   := files 1,
+  no_new_privs := false,
+)
+
+// The user 5 outside is root inside.
+let {pub} after_maps : linux_state := put_uid_map after_clone (userns 1) (
+  last_line (inside := 0, outside := 5, count := 1)
+)
+
+let {pub} the_child : bool -> task_object :=
+  | bound -> (
+    credential := acting (user 5) (userns 1) true,
+    namespaces :=
+      | (k : namespace_kind) -> ns 1,
+    file_table   := files 1,
+    no_new_privs := bound,
+  )
+
+let {pub} after_user : linux_state := put_task after_maps (task 1) (the_child false)
+
+let {pub} after_lock_down : linux_state := put_task after_user (task 1) (the_child true)

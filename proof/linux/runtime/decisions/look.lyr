@@ -6,7 +6,6 @@ let env.core.(
 )
 
 let env.std.proof.(
-  path.(symm),
   truth.(
     absurd, and, by_case, carry, either, first, inverse, left, right, second, together,
   ),
@@ -14,35 +13,13 @@ let env.std.proof.(
 
 let env.package.(
   model.container.(at_root, one_below, under),
-  model.objects.(
-    namespace, task_entry, task_id, task_object, user_namespace, user_namespace_id, uts,
-  ),
+  model.objects.(task_id, user_namespace, user_namespace_id),
   model.state.(linux_state),
   model.table.(impossible, none, option, some, there_and),
   runtime.decisions.rename.(may_rename),
   runtime.present.(there_at),
+  runtime.decisions.seen.(lives_in, name_owned_by, parent_is_shown),
 )
-
-let {pub} lives_in : linux_state -> task_id -> user_namespace_id -> type 0 :=
-  | now x u ->
-    there_and (
-      | (life : task_entry) ->
-        elim (| (life : task_entry) -> type 0) (
-          | (o : task_object) -> o.credential.user_namespace_id = u
-        ) (1 ≤ 0) life
-    ) (now.tasks x)
-
-let {pub} name_owned_by : linux_state -> task_id -> user_namespace_id -> type 0 :=
-  | now x u ->
-    there_and (
-      | (life : task_entry) ->
-        elim (| (life : task_entry) -> type 0) (
-          | (o : task_object) ->
-            there_and (
-              | (s : namespace uts) -> s.owner_user_namespace_id = u
-            ) (now.namespaces uts (o.namespaces uts))
-        ) (1 ≤ 0) life
-    ) (now.tasks x)
 
 // At this moment the task has its name for itself: the name belongs to where the task is,
 // and the one who made the container is not in there. It does not matter how that came about.
@@ -62,16 +39,6 @@ let {pub} tells_apart :
     only_one : ∀ (u v : user_namespace_id) -> same (name u) (name v) = true -> u = v,
     itself   : ∀ (u : user_namespace_id) -> same (name u) (name u) = true,
   )
-
-// NS_GET_PARENT shows a task the parent of a user namespace only if that parent is where
-// the task is, or under it.
-let {pub} parent_is_shown :
-  linux_state -> user_namespace_id -> user_namespace_id -> type 0 :=
-  | now own u ->
-    there_and (
-      | (o : user_namespace) ->
-        there_and (| (p : user_namespace_id) -> under now own p) o.parent
-    ) (now.user_namespaces u)
 
 // What the task saw, and that may_rename said yes to it.
 let {pub} said_yes :

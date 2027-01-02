@@ -1,14 +1,18 @@
 // Part of what the calls of the programs are and give.
-let env.core.(proof.(elim, refl), universe.(type))
+let env.core.(
+  bool.(bool),
+  proof.(elim, refl),
+  universe.(type),
+)
 
 let env.package.(
   model.history.(at_start, call_transition, reachable, syscall_transition),
-  model.objects.(task_id),
+  model.objects.(namespace_kind, task_id),
   model.operations.(apply_operations),
   model.state.(linux_state),
   model.syscalls.(clone, evaluate_syscall, success, syscall),
   proofs.histories.(and_a_call),
-  runtime.linux.starts.(everything, is_a_call, starts),
+  runtime.linux.starts.(separating, is_a_call, starts),
 )
 
 let {pub} one_call :
@@ -20,8 +24,9 @@ let {pub} one_call :
         )
 
 let {pub} one_clone :
-  ∀ (a b : linux_state) (t x : task_id) -> starts t x a b -> reachable a b := opaque
-    | a b t x did ->
-      one_call a b t (clone everything) (
-        is_a_call evaluate_syscall apply_operations t x a b did
-      )
+  ∀ (separate : namespace_kind -> bool) (a b : linux_state) (t x : task_id) ->
+    starts separate t x a b -> reachable a b := opaque
+      | separate a b t x did ->
+        one_call a b t (clone (separating separate)) (
+          is_a_call evaluate_syscall apply_operations (separating separate) t x a b did
+        )

@@ -6,7 +6,7 @@ let env.package.(
   model.privileges.(credentials_after_capset, forbid_new_privileges, task_after_prctl),
   model.syscalls.(replace_task_credentials),
   runtime.linux.calls.(nothing_at_all),
-  theorems.execve.(is_ready),
+  theorems.ready.(is_ready),
 )
 
 let {pub} nothing_is_left :

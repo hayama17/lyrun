@@ -8,15 +8,14 @@ let env.core.(
 
 let env.package.(
   model.history.(reachable),
-  model.objects.(hostname, task_id, user_namespace_id),
+  model.objects.(hostname, namespace_kind, task_id, user_namespace_id),
   model.state.(linux_state),
   model.syscalls.(sethostname, success),
   model.table.(has_entry),
   model.well_formed.(well_formed),
   runtime.always_safe.(always_safe),
-  runtime.decisions.lasting.(
-    has_its_own_name, it_spares_the_maker, looks, spares_the_maker,
-  ),
+  runtime.decisions.lasting.(has_its_own_name, it_spares_the_maker, spares_the_maker),
+  runtime.decisions.three_looks.(looks),
   runtime.decisions.look.(tells_apart),
   runtime.linux.calls_wait.(one_call),
   runtime.linux.law_confining.(linux_confines),
@@ -34,19 +33,21 @@ let env.package.(
 // program of the container is run at most once. For the clone see host_clone.lyr. The check
 // may answer whatever it likes.
 let {pub} safe_on_linux :
-  ∀ (start : linux_state) (name : hostname) ->
+  ∀ (separate : namespace_kind -> bool) (start : linux_state) (name : hostname) ->
     well_formed start ->
-    safe reachable (renames name) starts any_look anything_holds (
+    safe reachable (renames name) (starts separate) any_look anything_holds (
       spares_the_host start
     ) start :=
   opaque
-    | start name h ->
-      always_safe {s := linux_state} reachable (renames name) starts any_look (
-        newly_rooted start
+    | separate start name h ->
+      always_safe {
+        s := linux_state
+      } reachable (renames name) (starts separate) any_look (
+        newly_rooted separate start
       ) anything_holds (spares_the_host start) start (
-        linux_is_ordinary name
-      ) (linux_confines start) (any_look_will_do start) (
-        linux_spares_the_host start name h
+        linux_is_ordinary separate name
+      ) (linux_confines separate start) (any_look_will_do start) (
+        linux_spares_the_host separate start name h
       )
 
 // Whatever the clone made, with any flags: no name is written before the check said yes, and

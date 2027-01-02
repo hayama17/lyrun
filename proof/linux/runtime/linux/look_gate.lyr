@@ -1,0 +1,36 @@
+// The look at its map is the gate of the right users of the child.
+let env.std.proof.(truth.(left))
+
+let env.package.(
+  model.history.(reachable),
+  model.state.(linux_state),
+  model.syscalls.(syscall_outcome),
+  model.well_formed.(well_formed),
+  runtime.call_by_call.(is_enough, planned_call),
+  runtime.linux.answers.(answers,  comparing),
+  runtime.linux.calls.(makes_call, settings),
+  runtime.linux.users_first.(has_right_users),
+  runtime.linux.users_gate.(hear_mapped_has_the_gate, is_the_gate, the_gate_gives_it),
+  runtime.permit.(child_process),
+  runtime.programs.(hear_mapped),
+  runtime.tasks.(machine),
+  runtime.linux.from_then_on.(gives_it),
+)
+
+let {pub} the_look_gives_it :
+  ∀ (by : comparing) (wanted : settings) (start : linux_state) ->
+    well_formed start ->
+    gives_it wanted (answers by wanted start) start hear_mapped is_the_gate (
+      has_right_users by wanted start
+    ) :=
+  opaque
+    | by wanted start whole -> (
+      gated := hear_mapped_has_the_gate wanted,
+      opens :=
+        | (c : planned_call) (o : syscall_outcome) (a b : machine reachable start)
+          (it : is_the_gate c) (enough : is_enough c o)
+          (did : makes_call start (answers by wanted start) child_process c o a b) ->
+            left {a := has_right_users by wanted start a} {
+              b := has_right_users by wanted start b
+            } (the_gate_gives_it by wanted start whole c o a b it did),
+    )

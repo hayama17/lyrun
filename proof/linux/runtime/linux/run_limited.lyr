@@ -1,0 +1,110 @@
+// After a yes of may_run the program of the container has no capability outside the limit.
+let env.core.bool.(bool)
+
+let env.std.proof.(path.(symm), truth.(carry))
+
+let env.package.(
+  model.environment.(environment),
+  model.history.(call_transition, reachable),
+  model.objects.(active, capability, task_id, task_object),
+  model.operations.(apply_operations),
+  model.state.(linux_state),
+  model.syscalls.(
+    evaluate_syscall, execve, lookup_active_task, success, syscall, syscall_result,
+  ),
+  model.table.(some),
+  proofs.moves.any_move.(by_this_call),
+  runtime.call_by_call.(may_i_run, call_list, planned_call, then_call),
+  runtime.decisions.limited_run.(compares_sets, looks_at_itself, yes_is_ready),
+  runtime.decisions.limited_program.(a_yes_limits_the_program),
+  runtime.linux.answers.(closed_answers, answers, comparing, limit_of),
+  runtime.linux.calls.(its_calls, makes_call, settings),
+  runtime.linux.asks_to_run.(at_run_it_asked),
+  runtime.permit.(process),
+  runtime.programs.(run),
+  runtime.proofs.at_its_calls.(is_rest_of),
+  runtime.tasks.(machine),
+  theorems.execve.(is_limited),
+)
+
+let {pub} the_program_is_limited :
+  ∀ (by : comparing) (wanted : settings) (start : linux_state) ->
+    compares_sets by.sets (| (set : capability -> bool) -> set) ->
+    ∀ (w : process) (all rest : call_list) (c : planned_call)
+      (a b : machine reachable start) ->
+    its_calls wanted w run all -> is_rest_of (then_call (c, rest)) all ->
+    ∀ (d : makes_call start (answers by wanted start) w c success a b)
+      (o new : task_object) ->
+    a.now.tasks d.t = some (active o) -> lookup_active_task b.now d.t = some new ->
+    is_limited (limit_of wanted) o.credential.user_namespace_id new := opaque
+      | by wanted start right w all rest c a b its part d o new here there ->
+        asked_it by wanted start d.t d.c o new a.now b.now right (
+          at_run_it_asked wanted (
+            answers by wanted start
+          ) w all rest c a d.t d.c its part d.plan
+        ) d.did here there
+
+let asked_it :
+  ∀ (by : comparing) (wanted : settings) (start : linux_state) (t : task_id)
+      (c : syscall) (o new : task_object) (now later : linux_state) ->
+    compares_sets by.sets (| (set : capability -> bool) -> set) ->
+    (same : c = execve, answer : answers by wanted start may_i_run t now) ->
+    call_transition t c success now later -> now.tasks t = some (active o) ->
+    lookup_active_task later t = some new ->
+    is_limited (limit_of wanted) o.credential.user_namespace_id new := opaque
+      | by wanted start t c o new now later right asked did ->
+        after_execve by wanted t o new now later right (
+          closed_answers.open by wanted start may_i_run t now asked.answer
+        ) (
+          carry (
+            | (x : syscall) -> call_transition t x success now later
+          ) asked.same did
+        )
+
+let after_execve :
+  ∀ (by : comparing) (wanted : settings) (t : task_id) (o new : task_object)
+      (now later : linux_state) ->
+    compares_sets by.sets (| (set : capability -> bool) -> set) ->
+    looks_at_itself by.sets (
+      | (set : capability -> bool) -> set
+    ) (limit_of wanted) t now ->
+    call_transition t execve success now later -> now.tasks t = some (active o) ->
+    lookup_active_task later t = some new ->
+    is_limited (limit_of wanted) o.credential.user_namespace_id new := opaque
+      | by wanted t o new now later right l did here there ->
+        by_this_call evaluate_syscall apply_operations (
+          is_limited (limit_of wanted) o.credential.user_namespace_id new
+        ) (
+          | (r : syscall_result) ->
+            r.outcome = success ->
+              lookup_active_task (apply_operations now r.operations) t = some new ->
+              is_limited (limit_of wanted) l.p.credential.user_namespace_id new
+        ) now later t execve success (
+          | (world : environment)
+            (well : (evaluate_syscall world now t execve).outcome = success) ->
+              a_yes_limits_the_program by.sets (
+                | (set : capability -> bool) -> set
+              ) (limit_of wanted) world t now right l well new
+        ) (
+          | (r : syscall_result) (well : r.outcome = success)
+            (ends : apply_operations now r.operations = later) (
+              h :
+                r.outcome = success ->
+                  lookup_active_task (apply_operations now r.operations) t = some new ->
+                  is_limited (limit_of wanted) l.p.credential.user_namespace_id new
+            ) ->
+              carry (
+                | (p : task_object) ->
+                  is_limited (limit_of wanted) p.credential.user_namespace_id new
+              ) (
+                yes_is_ready by.sets (
+                  | (set : capability -> bool) -> set
+                ) (limit_of wanted) t now right l o here
+              ).same (
+                h well (
+                  carry (
+                    | (s : linux_state) -> lookup_active_task s t = some new
+                  ) (symm ends) there
+                )
+              )
+        ) did

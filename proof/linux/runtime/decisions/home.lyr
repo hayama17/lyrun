@@ -11,7 +11,7 @@ let env.package.(
   ),
   model.state.(linux_state),
   model.table.(impossible, option, some, there_and),
-  runtime.decisions.look.(lives_in, name_owned_by),
+  runtime.decisions.seen.(lives_in, name_owned_by),
 )
 
 let {pub} only_uts : namespace_kind -> type 0 :=

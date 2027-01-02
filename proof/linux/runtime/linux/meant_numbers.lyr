@@ -1,0 +1,74 @@
+// What the right users of the child are right about.
+let env.core.(
+  num.(nat),
+  proof.(elim, refl),
+  universe.(type),
+)
+
+let env.std.proof.(path.(symm, trans), truth.(carry))
+
+let env.package.(
+  model.access.(user_with_number),
+  model.history.(reachable),
+  model.objects.(active, task_id, task_object, user_namespace_id),
+  model.state.(linux_state),
+  model.table.(option, some),
+  proofs.calls.stays_home.(at_home_in),
+  runtime.decisions.asked_users.(a_yes_lasts, meant_by, reads_numbers),
+  runtime.linux.answers.(comparing),
+  runtime.linux.calls.(settings),
+  runtime.linux.users_first.(has_right_users),
+  runtime.permit.(child_process),
+  runtime.tasks.(machine),
+)
+
+// What the config means is what a line in the parent means, and the look is where that was
+// seen. No later call changes it.
+let {pub} numbers_are_meant :=
+  | (wanted : settings) (start : linux_state) (m : machine reachable start) : type 0 ->
+    ∀ (t : task_id) (o : task_object) ->
+      m.task_of child_process = some t -> m.now.tasks t = some (active o) ->
+      (
+        look  : linux_state,
+        from  : reachable start look,
+        on    : reachable look m.now,
+        users :
+          ∀ (n : nat) ->
+            user_with_number m.now o.credential.user_namespace_id n
+              = meant_by look o.credential.user_namespace_id wanted.uid_line n,
+      )
+
+let {pub} it_means :
+  ∀ (wanted : settings) (by : comparing) (start : linux_state)
+      (m : machine reachable start) ->
+    reads_numbers by.numbers (| (n : nat) -> n) -> has_right_users by wanted start m ->
+    numbers_are_meant wanted start m := opaque
+      | wanted by start m reads h t o mine here -> (
+        look  := h.look,
+        from  := h.from,
+        on    := h.on.past,
+        users :=
+          | (n : nat) ->
+            carry (
+              | (u : user_namespace_id) ->
+                user_with_number m.now u n = meant_by h.look u wanted.uid_line n
+            ) (
+              symm (
+                carry (at_home_in h.u) (
+                  trans (
+                    carry (
+                      | (e : option task_id) ->
+                        m.now.tasks h.t = m.now.tasks (the_one h.t e)
+                    ) (trans (symm h.mine) mine) refl
+                  ) here
+                ) h.on.home
+              )
+            ) (
+              a_yes_lasts by.numbers (
+                | (n : nat) -> n
+              ) wanted.uid_line h.seen h.u h.look m.now reads h.space h.shown h.yes h.on.past n
+            ),
+      )
+
+let the_one : task_id -> option task_id -> task_id :=
+  | t e -> elim (| (e : option task_id) -> task_id) t (| (x : task_id) -> x) e

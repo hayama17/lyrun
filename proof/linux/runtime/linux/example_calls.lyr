@@ -4,8 +4,8 @@ let env.core.(bool.(true), proof.(refl))
 
 let env.package.(
   model.objects.(task),
-  runtime.linux.example.(after_clone),
-  runtime.linux.trying_calls.(after_maps, all_go_well),
+  runtime.linux.example_states.(after_clone, after_maps),
+  runtime.linux.trying_calls.(all_go_well),
   runtime.program.(creator),
   runtime.programs.(kill_child, publish, write_maps),
 )

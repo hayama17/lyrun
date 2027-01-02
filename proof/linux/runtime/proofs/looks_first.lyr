@@ -1,0 +1,363 @@
+// A program of the child that passes the check looks at its users before it locks down or
+// runs anything.
+let env.core.(
+  bool.(bool, true),
+  proof.(elim, refl),
+  universe.(type),
+)
+
+let env.std.proof.(path.(symm), truth.(absurd, carry, either, left, right))
+
+let env.package.(
+  model.table.(impossible),
+  runtime.knowing.(each),
+  runtime.program.(
+    adds, child, confined, covers, facts, gives, locked, mapped, needs, nothing,
+    program, starter, verify,
+  ),
+  runtime.programs.(
+    spawn, write_maps, hear_ready, publish, kill_child, hear_born, hear_mapped,
+    check_name, set_name, say_ready, hear_published, take_permit, lock_down, run,
+    find_child, claim_permit, send_permit, hear_run, give_up, instruction,
+  ),
+  runtime.proofs.comes_first.(comes_first, verified_comes_first),
+)
+
+let {pub} needs_its_users : instruction -> type 0 :=
+  | i ->
+    elim (
+      | (i : instruction) -> type 0
+    ) (1 ≤ 0) (1 ≤ 0) (1 ≤ 0) (1 ≤ 0) (1 ≤ 0) (1 ≤ 0) (1 ≤ 0) (1 ≤ 0) (1 ≤ 0) (1 ≤ 0) (
+      1 ≤ 0
+    ) (1 ≤ 0) (0 = 0) (0 = 0) (1 ≤ 0) (1 ≤ 0) (1 ≤ 0) (1 ≤ 0) (1 ≤ 0) i
+
+// Neither its maps nor that it is locked down, nor what nobody can know.
+let has_not_looked : facts -> type 0 :=
+  | known -> (
+    maps  : known mapped = true -> 1 ≤ 0,
+    locks : known (locked   child)   = true -> 1 ≤ 0,
+    start : known (confined starter) = true -> 1 ≤ 0,
+  )
+
+let {pub} verified_looks_first :
+  ∀ (p : program) (has : bool) ->
+    verify child p nothing has = true -> comes_first hear_mapped needs_its_users p :=
+  opaque
+    | p has ok ->
+      verified_comes_first hear_mapped needs_its_users has_not_looked (
+        not_yet   := not_yet,
+        it_or_not := it_looks_or_not,
+      ) p nothing has ok (
+        maps  := absurd (1 ≤ 0),
+        locks := absurd (1 ≤ 0),
+        start := absurd (1 ≤ 0),
+      )
+
+let not_yet :
+  ∀ (i : instruction) (known : facts) ->
+    covers (needs child i) known = true -> has_not_looked known -> needs_its_users i ->
+    1 ≤ 0 := opaque
+      | i known ok n ->
+        elim (
+          | (i : instruction) ->
+            (needs child i mapped = true -> known mapped = true) ->
+              (needs child i (locked child) = true -> known (locked child) = true) ->
+              needs_its_users i -> 1 ≤ 0
+        ) (
+          | (h : needs child spawn mapped = true -> known mapped = true)
+            (k : needs child spawn (locked child) = true -> known (locked child) = true)
+            (l : 1 ≤ 0) -> l
+        ) (
+          | (h : needs child write_maps mapped = true -> known mapped = true) (
+            k :
+              needs child write_maps (locked child) = true ->
+                known (locked child) = true
+          ) (l : 1 ≤ 0) -> l
+        ) (
+          | (h : needs child hear_ready mapped = true -> known mapped = true) (
+            k :
+              needs child hear_ready (locked child) = true ->
+                known (locked child) = true
+          ) (l : 1 ≤ 0) -> l
+        ) (
+          | (h : needs child publish mapped = true -> known mapped = true) (
+            k : needs child publish (locked child) = true -> known (locked child) = true
+          ) (l : 1 ≤ 0) -> l
+        ) (
+          | (h : needs child kill_child mapped = true -> known mapped = true) (
+            k :
+              needs child kill_child (locked child) = true ->
+                known (locked child) = true
+          ) (l : 1 ≤ 0) -> l
+        ) (
+          | (h : needs child hear_born mapped = true -> known mapped = true) (
+            k :
+              needs child hear_born (locked child) = true -> known (locked child) = true
+          ) (l : 1 ≤ 0) -> l
+        ) (
+          | (h : needs child hear_mapped mapped = true -> known mapped = true) (
+            k :
+              needs child hear_mapped (locked child) = true ->
+                known (locked child) = true
+          ) (l : 1 ≤ 0) -> l
+        ) (
+          | (h : needs child check_name mapped = true -> known mapped = true) (
+            k :
+              needs child check_name (locked child) = true ->
+                known (locked child) = true
+          ) (l : 1 ≤ 0) -> l
+        ) (
+          | (h : needs child set_name mapped = true -> known mapped = true) (
+            k :
+              needs child set_name (locked child) = true -> known (locked child) = true
+          ) (l : 1 ≤ 0) -> l
+        ) (
+          | (h : needs child say_ready mapped = true -> known mapped = true) (
+            k :
+              needs child say_ready (locked child) = true -> known (locked child) = true
+          ) (l : 1 ≤ 0) -> l
+        ) (
+          | (h : needs child hear_published mapped = true -> known mapped = true) (
+            k :
+              needs child hear_published (locked child) = true ->
+                known (locked child) = true
+          ) (l : 1 ≤ 0) -> l
+        ) (
+          | (h : needs child take_permit mapped = true -> known mapped = true) (
+            k :
+              needs child take_permit (locked child) = true ->
+                known (locked child) = true
+          ) (l : 1 ≤ 0) -> l
+        ) (
+          | (h : needs child lock_down mapped = true -> known mapped = true) (
+            k :
+              needs child lock_down (locked child) = true -> known (locked child) = true
+          ) (l : 0 = 0) -> n.maps (h refl)
+        ) (
+          | (h : needs child run mapped = true -> known mapped = true)
+            (k : needs child run (locked child) = true -> known (locked child) = true)
+            (l : 0 = 0) -> n.locks (k refl)
+        ) (
+          | (h : needs child find_child mapped = true -> known mapped = true) (
+            k :
+              needs child find_child (locked child) = true ->
+                known (locked child) = true
+          ) (l : 1 ≤ 0) -> l
+        ) (
+          | (h : needs child claim_permit mapped = true -> known mapped = true) (
+            k :
+              needs child claim_permit (locked child) = true ->
+                known (locked child) = true
+          ) (l : 1 ≤ 0) -> l
+        ) (
+          | (h : needs child send_permit mapped = true -> known mapped = true) (
+            k :
+              needs child send_permit (locked child) = true ->
+                known (locked child) = true
+          ) (l : 1 ≤ 0) -> l
+        ) (
+          | (h : needs child hear_run mapped = true -> known mapped = true) (
+            k :
+              needs child hear_run (locked child) = true -> known (locked child) = true
+          ) (l : 1 ≤ 0) -> l
+        ) (
+          | (h : needs child give_up mapped = true -> known mapped = true) (
+            k : needs child give_up (locked child) = true -> known (locked child) = true
+          ) (l : 1 ≤ 0) -> l
+        ) i (each (needs child i) known ok mapped) (
+          each (needs child i) known ok (locked child)
+        )
+
+// Of all that the child may do, only the look tells it of its maps.
+let it_looks_or_not :
+  ∀ (i : instruction) (known : facts) (claim : type 0) ->
+    covers (needs child i) known = true -> has_not_looked known ->
+    (has_not_looked (adds known (gives child i)) -> claim) ->
+    either (i = hear_mapped) claim := opaque
+      | i known claim ok n ->
+        elim (
+          | (i : instruction) ->
+            (needs child i mapped = true -> known mapped = true) ->
+              (
+                needs child i (confined starter) = true ->
+                  known (confined starter) = true
+              ) ->
+              (has_not_looked (adds known (gives child i)) -> claim) ->
+              either (i = hear_mapped) claim
+        ) (
+          | (h : needs child spawn mapped = true -> known mapped = true) (
+            k :
+              needs child spawn (confined starter) = true ->
+                known (confined starter) = true
+          ) (go : has_not_looked (adds known (gives child spawn)) -> claim) ->
+            right (go n)
+        ) (
+          | (h : needs child write_maps mapped = true -> known mapped = true) (
+            k :
+              needs child write_maps (confined starter) = true ->
+                known (confined starter) = true
+          ) (go : has_not_looked (adds known (gives child write_maps)) -> claim) ->
+            impossible (either (write_maps = hear_mapped) claim) (n.start (k refl))
+        ) (
+          | (h : needs child hear_ready mapped = true -> known mapped = true) (
+            k :
+              needs child hear_ready (confined starter) = true ->
+                known (confined starter) = true
+          ) (go : has_not_looked (adds known (gives child hear_ready)) -> claim) ->
+            right (go n)
+        ) (
+          | (h : needs child publish mapped = true -> known mapped = true) (
+            k :
+              needs child publish (confined starter) = true ->
+                known (confined starter) = true
+          ) (go : has_not_looked (adds known (gives child publish)) -> claim) ->
+            right (go n)
+        ) (
+          | (h : needs child kill_child mapped = true -> known mapped = true) (
+            k :
+              needs child kill_child (confined starter) = true ->
+                known (confined starter) = true
+          ) (go : has_not_looked (adds known (gives child kill_child)) -> claim) ->
+            right (go n)
+        ) (
+          | (h : needs child hear_born mapped = true -> known mapped = true) (
+            k :
+              needs child hear_born (confined starter) = true ->
+                known (confined starter) = true
+          ) (go : has_not_looked (adds known (gives child hear_born)) -> claim) ->
+            right (go n)
+        ) (
+          | (h : needs child hear_mapped mapped = true -> known mapped = true) (
+            k :
+              needs child hear_mapped (confined starter) = true ->
+                known (confined starter) = true
+          ) (go : has_not_looked (adds known (gives child hear_mapped)) -> claim) ->
+            left refl
+        ) (
+          | (h : needs child check_name mapped = true -> known mapped = true) (
+            k :
+              needs child check_name (confined starter) = true ->
+                known (confined starter) = true
+          ) (go : has_not_looked (adds known (gives child check_name)) -> claim) ->
+            right (go n)
+        ) (
+          | (h : needs child set_name mapped = true -> known mapped = true) (
+            k :
+              needs child set_name (confined starter) = true ->
+                known (confined starter) = true
+          ) (go : has_not_looked (adds known (gives child set_name)) -> claim) ->
+            right (go n)
+        ) (
+          | (h : needs child say_ready mapped = true -> known mapped = true) (
+            k :
+              needs child say_ready (confined starter) = true ->
+                known (confined starter) = true
+          ) (go : has_not_looked (adds known (gives child say_ready)) -> claim) ->
+            right (go n)
+        ) (
+          | (h : needs child hear_published mapped = true -> known mapped = true) (
+            k :
+              needs child hear_published (confined starter) = true ->
+                known (confined starter) = true
+          ) (go : has_not_looked (adds known (gives child hear_published)) -> claim) ->
+            right (go n)
+        ) (
+          | (h : needs child take_permit mapped = true -> known mapped = true) (
+            k :
+              needs child take_permit (confined starter) = true ->
+                known (confined starter) = true
+          ) (go : has_not_looked (adds known (gives child take_permit)) -> claim) ->
+            right (go n)
+        ) (
+          | (h : needs child lock_down mapped = true -> known mapped = true) (
+            k :
+              needs child lock_down (confined starter) = true ->
+                known (confined starter) = true
+          ) (go : has_not_looked (adds known (gives child lock_down)) -> claim) ->
+            impossible (either (lock_down = hear_mapped) claim) (n.maps (h refl))
+        ) (
+          | (h : needs child run mapped = true -> known mapped = true) (
+            k :
+              needs child run (confined starter) = true ->
+                known (confined starter) = true
+          ) (go : has_not_looked (adds known (gives child run)) -> claim) ->
+            right (go n)
+        ) (
+          | (h : needs child find_child mapped = true -> known mapped = true) (
+            k :
+              needs child find_child (confined starter) = true ->
+                known (confined starter) = true
+          ) (go : has_not_looked (adds known (gives child find_child)) -> claim) ->
+            right (go n)
+        ) (
+          | (h : needs child claim_permit mapped = true -> known mapped = true) (
+            k :
+              needs child claim_permit (confined starter) = true ->
+                known (confined starter) = true
+          ) (go : has_not_looked (adds known (gives child claim_permit)) -> claim) ->
+            right (go n)
+        ) (
+          | (h : needs child send_permit mapped = true -> known mapped = true) (
+            k :
+              needs child send_permit (confined starter) = true ->
+                known (confined starter) = true
+          ) (go : has_not_looked (adds known (gives child send_permit)) -> claim) ->
+            right (go n)
+        ) (
+          | (h : needs child hear_run mapped = true -> known mapped = true) (
+            k :
+              needs child hear_run (confined starter) = true ->
+                known (confined starter) = true
+          ) (go : has_not_looked (adds known (gives child hear_run)) -> claim) ->
+            right (go n)
+        ) (
+          | (h : needs child give_up mapped = true -> known mapped = true) (
+            k :
+              needs child give_up (confined starter) = true ->
+                known (confined starter) = true
+          ) (go : has_not_looked (adds known (gives child give_up)) -> claim) ->
+            right (go n)
+        ) i (each (needs child i) known ok mapped) (
+          each (needs child i) known ok (confined starter)
+        )
+
+let {pub} the_look_or_not :
+  ∀ (i : instruction) -> either (i = hear_mapped) (i = hear_mapped -> 1 ≤ 0) := opaque
+    | i ->
+      elim (
+        | (i : instruction) -> either (i = hear_mapped) (i = hear_mapped -> 1 ≤ 0)
+      ) (right (| (h : spawn = hear_mapped) -> carry is_the_look (symm h) refl)) (
+        right (| (h : write_maps = hear_mapped) -> carry is_the_look (symm h) refl)
+      ) (
+        right (| (h : hear_ready = hear_mapped) -> carry is_the_look (symm h) refl)
+      ) (right (| (h : publish = hear_mapped) -> carry is_the_look (symm h) refl)) (
+        right (| (h : kill_child = hear_mapped) -> carry is_the_look (symm h) refl)
+      ) (
+        right (| (h : hear_born = hear_mapped) -> carry is_the_look (symm h) refl)
+      ) (left refl) (
+        right (| (h : check_name = hear_mapped) -> carry is_the_look (symm h) refl)
+      ) (right (| (h : set_name = hear_mapped) -> carry is_the_look (symm h) refl)) (
+        right (| (h : say_ready = hear_mapped) -> carry is_the_look (symm h) refl)
+      ) (
+        right (| (h : hear_published = hear_mapped) -> carry is_the_look (symm h) refl)
+      ) (
+        right (| (h : take_permit = hear_mapped) -> carry is_the_look (symm h) refl)
+      ) (
+        right (| (h : lock_down = hear_mapped) -> carry is_the_look (symm h) refl)
+      ) (right (| (h : run = hear_mapped) -> carry is_the_look (symm h) refl)) (
+        right (| (h : find_child = hear_mapped) -> carry is_the_look (symm h) refl)
+      ) (
+        right (| (h : claim_permit = hear_mapped) -> carry is_the_look (symm h) refl)
+      ) (
+        right (| (h : send_permit = hear_mapped) -> carry is_the_look (symm h) refl)
+      ) (
+        right (| (h : hear_run = hear_mapped) -> carry is_the_look (symm h) refl)
+      ) (right (| (h : give_up = hear_mapped) -> carry is_the_look (symm h) refl)) i
+
+let is_the_look : instruction -> type 0 :=
+  | i ->
+    elim (
+      | (i : instruction) -> type 0
+    ) (1 ≤ 0) (1 ≤ 0) (1 ≤ 0) (1 ≤ 0) (1 ≤ 0) (1 ≤ 0) (0 = 0) (1 ≤ 0) (1 ≤ 0) (1 ≤ 0) (
+      1 ≤ 0
+    ) (1 ≤ 0) (1 ≤ 0) (1 ≤ 0) (1 ≤ 0) (1 ≤ 0) (1 ≤ 0) (1 ≤ 0) (1 ≤ 0) i

@@ -14,7 +14,8 @@ let env.package.(
   proofs.confinement.results.(children_of_call, safe_call),
   proofs.histories.(induction_on_transitions),
   proofs.confinement.one_move.(one_move),
-  proofs.confinement.history.(history_keeps, outside_if_kept),
+  proofs.confinement.history.(history_keeps),
+  proofs.confinement.before.(outside_if_kept),
 )
 
 // A confined task changes no namespace that belongs outside. The host keeps its name.

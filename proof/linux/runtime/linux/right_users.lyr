@@ -1,0 +1,37 @@
+// From the look at its map on, the child has the users that config.json means, in every run.
+let env.core.(bool.(bool), universe.(type))
+
+let env.package.(
+  model.objects.(capability, hostname, user_namespace_id),
+  model.state.(linux_state),
+  model.well_formed.(well_formed),
+  runtime.linux.answers.(answers, comparing),
+  runtime.linux.calls.(settings),
+  runtime.linux.users_first.(a_quiet_step_keeps_it, has_right_users),
+  runtime.decisions.limited_run.(compares_sets),
+  runtime.linux.bound_answers.(the_answers_bind),
+  runtime.proofs.looks_first.(needs_its_users),
+  runtime.linux.look_gate.(the_look_gives_it),
+  runtime.linux.look_first.(from_the_look_on),
+  runtime.linux.what_child_holds.(holds_of_the_child),
+)
+
+let {pub} the_child_has_right_users :
+  ∀ {k : type 0} (same : k -> k -> bool) (key : user_namespace_id -> k)
+      (maker : user_namespace_id) (wanted : settings) (by : comparing) (name : hostname)
+      (start : linux_state) ->
+    compares_sets by.sets (| (set : capability -> bool) -> set) -> well_formed start ->
+    holds_of_the_child same key maker wanted (
+      answers by wanted start
+    ) name start needs_its_users (has_right_users by wanted start) :=
+  opaque
+    | {k : type 0} (same : k -> k -> bool) (key : user_namespace_id -> k)
+      (maker : user_namespace_id) (wanted : settings) (by : comparing) (name : hostname)
+      (start : linux_state)
+      (sets : compares_sets by.sets (| (set : capability -> bool) -> set))
+      (whole : well_formed start) ->
+        from_the_look_on same key maker wanted (answers by wanted start) name start (
+          has_right_users by wanted start
+        ) (the_answers_bind by wanted start sets) (
+          a_quiet_step_keeps_it by wanted start
+        ) (the_look_gives_it by wanted start whole)

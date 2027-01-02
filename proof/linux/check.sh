@@ -54,12 +54,12 @@ refuse() {
   turn; refuse "a name is written without a look" runtime/program '/^let {pub} needs :/,/^$/s/only (same_role me) nobody (same_role me) true/only (same_role me) nobody nobody true/' runtime/container told &
   turn; refuse "the child skips the look" runtime/hostname 's/step check_name give_up (step set_name give_up rest)/step set_name give_up rest/' runtime/hostname child_verifies &
   turn; refuse "create looks for the child" runtime/program '/^let {pub} child_is_checked :/,/^$/s/) nothing (/) (only nobody nobody (same_role child) false false false false) (/' runtime/acting look_vouches &
-  turn; refuse "a look finds what it likes" runtime/tasks '/^let {pub} checks_name :/,/^$/s/a.task_of w = some t/0 = 0/' runtime/always_safe a_kernel_fits &
+  turn; refuse "a look finds what it likes" runtime/tasks '/^let {pub} checks_name :/,/^$/s/a.task_of w = some t/0 = 0/' runtime/kernel_as_machine a_kernel_fits &
   turn; refuse "the owner is not asked for" runtime/decisions/rename 's/(same owner own)/(not below)/' runtime/decisions/look yes_owns &
-  turn; refuse "nobody asks where the maker is" runtime/decisions/lasting 's/shown  : parent_is_shown b own maker -> below = true/shown  : 0 = 0/' runtime/decisions/lasting a_yes_gives_it &
+  turn; refuse "nobody asks where the maker is" runtime/decisions/three_looks 's/shown  : parent_is_shown b own maker -> below = true/shown  : 0 = 0/' runtime/decisions/lasting a_yes_gives_it &
   turn; refuse "a place is not known again" runtime/decisions/look 's/itself   : ∀ (u : user_namespace_id) -> same (name u) (name u) = true/itself   : 0 = 0/' runtime/decisions/look yes_sets_apart &
   turn; refuse "another task writes the name" runtime/tasks '/^let {pub} writes_name :/,/^$/s/a.task_of w = some t/0 = 0/' runtime/always_safe always_safe &
-  turn; refuse "spawn makes no user namespace" runtime/linux/starts 's/new_user_namespace := true/new_user_namespace := false/;s/bool.(true)/bool.(false, true)/' runtime/linux/spawn fits &
+  turn; refuse "spawn makes no user namespace" runtime/linux/starts 's/new_user_namespace := true/new_user_namespace := false/;s/bool.(bool, true)/bool.(bool, false, true)/' runtime/linux/spawn fits &
   turn; refuse "the child writes its name first" runtime/programs 's/hear_born give_up (/set_name give_up (/' runtime/hostname child_verifies &
   turn; refuse "a map of users may be written again" model/syscalls '/^let {pub} write_uid_map_of :/,/^$/s/slot_is_empty (now.uid_maps u)/may_adjust_uid_map now who u/' examples/uid_maps the_second_write_fails &
   turn; refuse "two users need no power outside" model/access '/^let is_only_user :/,/^$/s/decision_to_bool (nat_decided line.count 1)/true/' examples/uid_maps two_users_are_refused &
@@ -67,11 +67,11 @@ refuse() {
   turn; refuse "anybody may become root" model/access '/^let {pub} may_take_user :/,/^$/s/is_same_user who.saved_user new/is_same_user new new/' examples/setresuid without_power_there_is_no_way_back &
   turn; refuse "no_new_privs does not hold execve back" model/execve '/^let {pub} is_downgraded :/,/^$/s/or o.no_new_privs (world.unsafe_to_gain_in_execve t)/world.unsafe_to_gain_in_execve t/' theorems/execve no_new_capability &
   turn; refuse "the ambient set need not be permitted" model/execve '/^let {pub} may_execve :/,/^$/s/and (o.credential.permitted c)/and true/' theorems/execve no_new_capability &
-  turn; refuse "the look before execve forgets no_new_privs" theorems/execve 's/bound : o.no_new_privs = true/bound : 0 = 0/' theorems/execve a_program_stays_in_the_limit &
+  turn; refuse "the look before execve forgets no_new_privs" theorems/ready 's/bound : o.no_new_privs = true/bound : 0 = 0/' theorems/execve a_program_stays_in_the_limit &
   turn; refuse "a call does what it likes" runtime/linux/calls '/^let {pub} makes_call :/,/^$/s/call_transition t c o a.now b.now/0 = 0/' runtime/linux/small_steps linux_is_small &
   turn; refuse "an instruction that breaks off does what it likes" runtime/call_by_call '/^let {pub} breaks_off :/,/^$/s/makes w c (failed why) a b/0 = 0/' runtime/proofs/calls_are_a_run broken_off &
   turn; refuse "a killed process does what it likes" runtime/linux/calls '/^let {pub} ends_now :/,/^$/s/call_transition t exit success a.now b.now/0 = 0/' runtime/linux/small_steps linux_is_small &
-  turn; refuse "the look is from another run" runtime/linux/law_looking_back '/^let {pub} looked_back :/,/^$/s/reachable start before/0 = 0/' runtime/linux/law_looking_back linux_looks_back &
+  turn; refuse "the look is from another run" runtime/linux/looked_back '/^let {pub} looked_back :/,/^$/s/reachable start before/0 = 0/' runtime/linux/law_looking_back linux_looks_back &
   turn; refuse "lock_down leaves a user its capabilities" runtime/linux/calls '/^let {pub} nothing_at_all :/,/^)/s/-> false/-> true/' runtime/linux/no_power nothing_is_left &
   turn; refuse "nobody asks who is meant outside" runtime/decisions/users 's/(same outside_now outside)/(same count_now count)/' runtime/decisions/asked_users yes_is_right &
   turn; refuse "one right number is enough" runtime/decisions/users 's/both (same inside_now inside)/both (same count_now count)/' runtime/decisions/asked_users yes_is_right &
@@ -79,7 +79,11 @@ refuse() {
   turn; refuse "the child becomes a user without a look at its map" runtime/programs 's/do hear_mapped give_up (/do hear_born give_up (/' runtime/hostname child_verifies &
   turn; refuse "the program runs without no_new_privs" runtime/decisions/run 's/both bound (fits held limit)/both (fits held limit) (fits held limit)/' runtime/decisions/limited_run ready_is_yes &
   turn; refuse "nobody asks for the limit" runtime/decisions/run 's/both bound (fits held limit)/both bound bound/' runtime/decisions/limited_run ready_is_yes &
-  turn; refuse "the task itself goes on after its look" proofs/calls/other_tasks '/^let {pub} by_another :/,/^$/s/other : x = t -> 1 ≤ 0/other : 0 = 0/' proofs/calls/other_tasks one_call_leaves_it &
+  turn; refuse "the child shares the namespaces of the host" runtime/linux/starts 's/new_namespace      := separate/new_namespace      := | (k : namespace_kind) -> false/;s/bool.(bool, true)/bool.(bool, false, true)/' runtime/linux/spawn fits &
+  turn; refuse "the program runs without the last question" runtime/linux/calls 's/after_a_yes (asked := may_i_run, next := execve)/as_it_is execve/' runtime/linux/asks_to_run at_run_it_asked &
+  turn; refuse "the child becomes another user than the asked one" runtime/linux/calls 's/setresuid wanted.uid/setresuid 0/' runtime/linux/calls_stay every_list_stays &
+  turn; refuse "the child goes on without a look at the numbers" runtime/linux/calls 's/after_a_yes (asked := are_my_users_right, next := open_other false)/as_it_is (open_other false)/' runtime/linux/users_gate hear_mapped_has_the_gate &
+  turn; refuse "the task itself goes on after its look" proofs/calls/other_tasks '/^let {pub} by_another :/,/^$/s/other : x = t -> 1 ≤ 0/other : 0 = 0/' proofs/calls/other_tasks another_call_keeps &
   turn; bash records/check.sh &
   wait
 } | tee "$work/all"

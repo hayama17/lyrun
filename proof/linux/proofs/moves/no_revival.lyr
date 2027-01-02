@@ -8,16 +8,17 @@ let env.package.(
   model.operations.(apply_operations),
   model.state.(
     alive, held, task_entry_is_active, linux_state, object_id, id_used,
-    directly_references, running, id_unused
+    directly_references, running, id_unused,
   ),
   model.syscalls.(syscall_result),
   model.table.(impossible),
   model.well_formed.(references_stay_in),
   proofs.calls.bounds.(
-    syscall_postconditions, makes_new, sealed, syscall_preserves_task_reference_closure
+    syscall_postconditions, makes_new, sealed, syscall_preserves_task_reference_closure,
   ),
   proofs.holding.(reference_closed_with_all_active_tasks),
-  proofs.references.(each_reference, living_are_in, nothing_leads_nowhere),
+  proofs.references.(living_are_in, nothing_leads_nowhere),
+  proofs.each_reference.(each_reference),
   proofs.used.(creates_in_more),
 )
 
@@ -80,5 +81,5 @@ let living_hold_together :
             ),
         tasks :=
           | (x : task_id) (runs : task_entry_is_active (now.tasks x)) ->
-            left (running runs)
+            left (running runs),
       )

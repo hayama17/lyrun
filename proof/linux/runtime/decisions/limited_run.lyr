@@ -13,16 +13,12 @@ let env.std.proof.(
 
 let env.package.(
   model.access.(required_capabilities_covered),
-  model.environment.(environment),
   model.objects.(active, capability, finished, task_entry, task_id, task_object),
   model.state.(linux_state),
-  model.syscalls.(
-    evaluate_syscall, execve, lookup_active_task, state_after_syscall, success,
-  ),
   model.table.(impossible, option, some),
   proofs.calls.other_tasks.(as_it_was, others_go_on, others_leave_it),
   runtime.decisions.run.(may_run),
-  theorems.execve.(a_program_stays_in_the_limit, is_limited, is_ready),
+  theorems.ready.(is_ready),
 )
 
 // What is trusted of the sets that the runtime compares: one fits into another if and only
@@ -113,31 +109,6 @@ let {pub} yes_is_ready :
           others_leave_it x l.p l.two now l.held l.ends
         ) here,
       )
-
-// The program of the container has no capability outside the limit.
-let {pub} a_yes_limits_the_program :
-  ∀ {k : type 0} (fits : k -> k -> bool) (set : (capability -> bool) -> k)
-      (limit : capability -> bool) (world : environment) (x : task_id)
-      (now : linux_state) ->
-    compares_sets fits set ->
-    ∀ (l : looks_at_itself fits set limit x now) ->
-    (evaluate_syscall world now x execve).outcome = success ->
-    ∀ (new : task_object) ->
-    lookup_active_task (state_after_syscall world now x execve) x = some new ->
-    is_limited limit l.p.credential.user_namespace_id new := opaque
-      | {k : type 0} (fits : k -> k -> bool) (set : (capability -> bool) -> k)
-        (limit : capability -> bool) (world : environment) (x : task_id)
-        (now : linux_state) (right : compares_sets fits set)
-        (l : looks_at_itself fits set limit x now) ->
-          a_program_stays_in_the_limit limit l.p.credential.user_namespace_id world now x (
-            | (q : task_object) (here : now.tasks x = some (active q)) -> (
-              ready := (yes_is_ready fits set limit x now right l q here).ready,
-              place := carry (
-                | (o : task_object) ->
-                  o.credential.user_namespace_id = l.p.credential.user_namespace_id
-              ) (yes_is_ready fits set limit x now right l q here).same refl,
-            )
-          )
 
 let still_the_same :
   ∀ (o q : task_object) (e : option task_entry) ->

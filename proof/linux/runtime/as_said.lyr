@@ -1,0 +1,112 @@
+// What the check of a program says holds in every run of it. For any machine.
+let env.core.(
+  bool.(false, true),
+  num.(nat),
+  proof.(elim, refl),
+  universe.(type),
+)
+
+let env.std.proof.truth.(absurd)
+
+let env.package.(
+  runtime.always.(always_good),
+  runtime.begins.(all_verified, at_first, can_become, has_it_first),
+  runtime.fit.(fit),
+  runtime.knowing.(holds),
+  runtime.acting.(does, machine_rules, means),
+  runtime.permit.(
+    child_process, creator_process, held, process, spent, starter_process,
+  ),
+  runtime.program.(checked, confined, fact, nothing, program, role, same_role),
+  runtime.together.(good, rules, together),
+)
+
+let {pub} always_as_said :
+  ∀ {s : type 0} (waits : s -> s -> type 0)
+      (starts writes checks : process -> s -> s -> type 0)
+      (inside vouched : process -> s -> type 0) ->
+    fit waits starts writes checks inside vouched ->
+    ∀ (ps : process -> program) (start : s) (now : together s) ->
+    all_verified ps -> can_become waits starts writes checks ps start now ->
+    good (means inside vouched) now := opaque
+      | {s : type 0} (waits : s -> s -> type 0)
+        (starts writes checks : process -> s -> s -> type 0)
+        (inside vouched : process -> s -> type 0)
+        (f : fit waits starts writes checks inside vouched) (ps : process -> program)
+        (start : s) (now : together s) (ok : all_verified ps)
+        (past : can_become waits starts writes checks ps start now) ->
+          always_good waits (does waits starts writes checks) (means inside vouched) (
+            as_rules waits starts writes checks inside vouched f
+          ) (at_first ps start) now (good_at_first inside vouched ps start ok) past
+
+let as_rules :
+  ∀ {s : type 0} (waits : s -> s -> type 0)
+      (starts writes checks : process -> s -> s -> type 0)
+      (inside vouched : process -> s -> type 0) ->
+    fit waits starts writes checks inside vouched ->
+    rules waits (does waits starts writes checks) (means inside vouched) := opaque
+      | {s : type 0} (waits : s -> s -> type 0)
+        (starts writes checks : process -> s -> s -> type 0)
+        (inside vouched : process -> s -> type 0)
+        (f : fit waits starts writes checks inside vouched) ->
+          elim (
+            | (f : fit waits starts writes checks inside vouched) ->
+              rules waits (does waits starts writes checks) (means inside vouched)
+          ) (
+            | (
+              m : (
+                (∀ (w : process) (a b : s) -> waits a b -> inside  w a -> inside  w b),
+                (∀ (w : process) (a b : s) -> waits a b -> vouched w a -> vouched w b),
+                (∀ (w : process) (a b : s) -> starts w a b -> waits a b),
+                (∀ (w : process) (a b : s) -> writes w a b -> waits a b),
+                (∀ (w : process) (a b : s) -> checks w a b -> waits a b),
+                (∀ (w : process) (a b : s) -> starts w a b -> inside child_process b),
+                (∀ (w : process) (a b : s) -> checks w a b -> vouched w b),
+              )
+            ) ->
+              machine_rules
+                waits starts writes checks inside vouched m.0 m.1.0 m.1.1.0 m.1.1.1.0
+                m.1.1.1.1.0 m.1.1.1.1.1.0 m.1.1.1.1.1.1
+          ) f
+
+let {pub} is_itself : ∀ (r : role) -> same_role r r = true :=
+  | r -> elim (| (r : role) -> same_role r r = true) refl refl refl r
+
+let good_at_first :
+  ∀ {s : type 0} (inside vouched : process -> s -> type 0) (ps : process -> program)
+      (start : s) ->
+    all_verified ps -> good (means inside vouched) (at_first ps start) := opaque
+      | {s : type 0} (inside vouched : process -> s -> type 0) (ps : process -> program)
+        (start : s) (ok : all_verified ps) -> (
+          each :=
+            | (w : process) -> (
+              known := nothing,
+              has   := has_it_first w,
+              ok    := ok w,
+              have  := nothing_is_known inside vouched start,
+              mine  := who_has_it w,
+            ),
+          sent := nothing_is_known inside vouched start,
+          once := absurd (held creator_process = spent),
+        )
+
+let who_has_it :
+  ∀ (w : process) -> has_it_first w = true -> held creator_process = held w := opaque
+    | w ->
+      elim (
+        | (w : process) -> has_it_first w = true -> held creator_process = held w
+      ) (| (h : true = true) -> refl) (
+        absurd (held creator_process = held child_process)
+      ) (| (k : nat) -> absurd (held creator_process = held (starter_process k))) w
+
+let nothing_is_known :
+  ∀ {s : type 0} (inside vouched : process -> s -> type 0) (now : s) ->
+    holds (means inside vouched) nothing now := opaque
+      | {s : type 0} (inside vouched : process -> s -> type 0) (now : s) (f : fact) ->
+        elim (| (f : fact) -> nothing f = true -> means inside vouched f now) (
+          | (r : role) -> absurd (means inside vouched (confined r) now)
+        ) (| (r : role) (h : false = true) -> refl) (
+          | (r : role) -> absurd (means inside vouched (checked r) now)
+        ) (| (h : false = true) -> refl) (| (h : false = true) -> refl) (
+          | (h : false = true) -> refl
+        ) (| (h : false = true) -> refl) f

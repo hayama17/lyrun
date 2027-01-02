@@ -12,7 +12,7 @@ let env.std.proof.truth.(either)
 
 let env.package.(
   model.history.(call_transition, reachable, task_transition),
-  model.objects.(capability, file_descriptor, task_id, uts),
+  model.objects.(namespace_kind, capability, file_descriptor, task_id, uts),
   model.privileges.(capability_sets, forbid_new_privileges),
   model.state.(linux_state),
   model.syscalls.(
@@ -21,10 +21,10 @@ let env.package.(
     namespace_selector,
   ),
   model.table.(some),
-  model.uid_maps.(uid_map),
+  model.uid_maps.(last_line, uid_line, uid_map),
   runtime.call_by_call.(
-    as_it_is, call_list, if_it_can, no_call, open_my_namespace, planned_call, then_call,
-    write_the_map_of_the_child,
+    after_a_yes, are_my_users_right, as_it_is, call_list, if_it_can, may_i_run, no_call,
+    open_my_namespace, question, planned_call, then_call, write_the_map_of_the_child,
   ),
   runtime.permit.(child_process, process, role_of),
   runtime.program.(ends, program, role),
@@ -34,8 +34,10 @@ let env.package.(
 
 // What config.json asks for.
 let {pub} settings : type 0 := (
-  uid       : nat,
-  uid_lines : uid_map,
+  // Which namespaces are new, besides the one for users.
+  separate : namespace_kind -> bool,
+  uid      : nat,
+  uid_line : uid_line,
 )
 
 // The descriptors that are closed. The model does not say that they are the right ones.
@@ -47,21 +49,31 @@ let {pub} closed : type 0 := (
 
 // One clone makes the child, so each side begins by closing what the other one has. The
 // last ioctl of check_name opens a user namespace only if the answer is no; the one before
-// it opens the one that owns the name, which has to be the caller's own.
+// it opens the one that owns the name, which has to be the caller's own. hear_mapped goes
+// on to the map of groups only if that of the users is right.
 let {pub} calls_of : settings -> closed -> role -> instruction -> call_list :=
   | wanted d me i ->
     elim (| (i : instruction) -> call_list) no_call (
       closes d.first (
         closes d.second (
           then_call (
-            write_the_map_of_the_child wanted.uid_lines,
+            write_the_map_of_the_child (last_line wanted.uid_line),
             opens false (closes d.third no_call),
           )
         )
       )
     ) no_call (opens false (closes d.first no_call)) (clears_up d me) (
       closes d.first (closes d.second no_call)
-    ) (opens false (closes d.first (opens false (closes d.first no_call)))) (
+    ) (
+      opens false (
+        closes d.first (
+          then_call (
+            after_a_yes (asked := are_my_users_right, next := open_other false),
+            closes d.first no_call,
+          )
+        )
+      )
+    ) (
       then_call (
         open_my_namespace of_user,
         then_call (
@@ -77,11 +89,11 @@ let {pub} calls_of : settings -> closed -> role -> instruction -> call_list :=
         ),
       )
     ) (
-      then_call (as_it_is execve, no_call)
+      then_call (after_a_yes (asked := may_i_run, next := execve), no_call)
     ) (opens true (opens true no_call)) no_call no_call no_call (clears_up d me) i
 
 // The user 0 keeps its capabilities, and nobody else has any.
-let drops_for : nat -> call_list -> call_list :=
+let {pub} drops_for : nat -> call_list -> call_list :=
   | uid rest ->
     elim (| (uid : nat) -> call_list) rest (
       | (below : nat) (r : call_list) ->
@@ -98,7 +110,7 @@ let {pub} nothing_at_all : capability_sets := (
 )
 
 // Only create takes the directory of the container away.
-let clears_up : closed -> role -> call_list :=
+let {pub} clears_up : closed -> role -> call_list :=
   | d me ->
     elim (| (me : role) -> call_list) (
       then_call (if_it_can (open_other true), closes d.first no_call)
@@ -114,8 +126,9 @@ let {pub} its_calls : settings -> process -> instruction -> call_list -> type 0 
   | wanted w i l -> (d : closed, same : l = calls_of wanted d (role_of w) i)
 
 let {pub} is_planned :=
-  | {start : linux_state} (a : machine reachable start) (t : task_id) (p : planned_call)
-    (c : syscall) : type 0 ->
+  | {start : linux_state} (says : question -> task_id -> linux_state -> type 0)
+    (a : machine reachable start) (t : task_id) (p : planned_call) (c : syscall)
+    : type 0 ->
       elim (
         | (p : planned_call) -> type 0
       ) (| (x : syscall) -> c = x) (| (x : syscall) -> c = x) (
@@ -126,15 +139,22 @@ let {pub} is_planned :=
           child : a.task_of child_process = some x,
           same  : c = write_uid_map_file (target := x, lines := lines),
         )
+      ) (
+        | (m : (asked : question, next : syscall)) -> (
+          same   : c = m.next,
+          answer : says m.asked t a.now,
+        )
       ) p
 
+// says is what has to be so for a yes, see answers.lyr.
 let {pub} makes_call :=
-  | (start : linux_state) (w : process) (p : planned_call) (o : syscall_outcome)
+  | (start : linux_state) (says : question -> task_id -> linux_state -> type 0)
+    (w : process) (p : planned_call) (o : syscall_outcome)
     (a b : machine reachable start) : type 0 -> (
       t     : task_id,
       c     : syscall,
       actor : a.task_of w = some t,
-      plan  : is_planned a t p c,
+      plan  : is_planned says a t p c,
       did   : call_transition t c o a.now b.now,
       kept  : keeps_tasks reachable start a b,
     )

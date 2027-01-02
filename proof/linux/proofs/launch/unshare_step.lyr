@@ -9,15 +9,15 @@ let env.package.(
   model.state.(linux_state),
   model.syscalls.(
     dispatch_syscall, esrch, clone_unshare_flags, reject_without_operations,
-    evaluate_clone_or_unshare, syscall_result, evaluate_syscall, unshare
+    evaluate_clone_or_unshare, syscall_result, evaluate_syscall, unshare,
   ),
   model.table.(some),
   proofs.calls.bounds.(seal, sealed),
   proofs.calls.each_call.(by_running),
   proofs.launch.unsharing.(
-    first_gives, gives_a_root, gives_the_rest, refused_gives_nothing,
-    refused_gives_no_rest, second_gives
+    first_gives, refused_gives_nothing, refused_gives_no_rest, second_gives,
   ),
+  proofs.launch.given.(gives_a_root, gives_the_rest),
 )
 
 let {pub} first_step :

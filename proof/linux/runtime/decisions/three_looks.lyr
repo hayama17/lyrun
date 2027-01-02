@@ -1,0 +1,36 @@
+// The three calls that see what may_rename is asked about.
+let env.core.(bool.(bool, true), universe.(type))
+
+let env.std.proof.(truth.(and, inverse))
+
+let env.package.(
+  model.history.(reachable),
+  model.objects.(task_id, user_namespace_id),
+  model.state.(linux_state),
+  runtime.decisions.seen.(lives_in, name_owned_by, parent_is_shown),
+  runtime.decisions.rename.(may_rename),
+)
+
+// Three calls of Linux see what may_rename is asked about, one after another, and anything
+// may happen between them.
+let {pub} looks :
+  ∀ {k : type 0} ->
+    (k -> k -> bool) -> (user_namespace_id -> k) -> user_namespace_id -> task_id ->
+    linux_state -> linux_state -> type 0 :=
+  | {k : type 0} (same : k -> k -> bool) (name : user_namespace_id -> k)
+    (maker : user_namespace_id) (x : task_id) (a b : linux_state) -> (
+      first  : linux_state,
+      second : linux_state,
+      own    : user_namespace_id,
+      owner  : user_namespace_id,
+      below  : bool,
+      begins : reachable a first,
+      lives  : lives_in first x own,
+      on     : reachable first second,
+      owned  : name_owned_by second x owner,
+      ends   : reachable second b,
+      shown  : parent_is_shown b own maker -> below = true,
+      yes    : may_rename same and inverse (name maker) (name own) (
+        name owner
+      ) below = true,
+    )

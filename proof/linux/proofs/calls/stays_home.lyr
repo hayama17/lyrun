@@ -1,0 +1,49 @@
+// Only unshare and setns take a task to another user namespace, and only the one that calls
+// them.
+let env.core.(num.(nat), universe.(type))
+
+let env.std.proof.path.(trans)
+
+let env.package.(
+  model.access.(user_with_number),
+  model.environment.(environment, executable),
+  model.history.(call_transition),
+  model.objects.(
+    active, credential, user_id, task_entry, task_id, task_object, user_namespace_id,
+  ),
+  model.state.(linux_state),
+  model.syscalls.(setresuid, execve, syscall, syscall_outcome),
+  model.table.(option, some),
+  proofs.calls.at_home.(same_person),
+  proofs.calls.staying.(stays_put),
+  proofs.calls.keeps_who.(a_call_keeps_it),
+  proofs.calls.own_call.(its_credentials),
+)
+
+let {pub} at_home_in : user_namespace_id -> option task_entry -> type 0 :=
+  | u -> its_credentials (is_in u)
+
+let is_in : user_namespace_id -> credential -> type 0 :=
+  | u who -> who.user_namespace_id = u
+
+// Whoever makes the call.
+let {pub} a_call_leaves_it_at_home :
+  ∀ (x t : task_id) (u : user_namespace_id) (call : syscall) (outcome : syscall_outcome)
+      (now later : linux_state) ->
+    (x = t -> stays_put call) -> call_transition t call outcome now later ->
+    at_home_in u (now.tasks x) -> at_home_in u (later.tasks x) := opaque
+      | x t u call outcome now later put did was ->
+        a_call_keeps_it x t (is_in u) call outcome now later (
+          | (who new : credential) (same : same_person who new) (h : is_in u who) ->
+            trans same.home h
+        ) put (
+          | (same : x = t) (world : environment) (o : task_object)
+            (here : now.tasks t = some (active o)) (h : is_in u o.credential) -> (
+              user :=
+                | (number : nat) (new : user_id) (is : call = setresuid number) (
+                  there : user_with_number now o.credential.user_namespace_id number = some new
+                ) -> h,
+              program :=
+                | (file : executable) (is : call = execve) -> h,
+            )
+        ) did was

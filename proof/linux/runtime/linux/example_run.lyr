@@ -16,15 +16,17 @@ let env.package.(
   model.container.(under),
   model.objects.(name, task, user_namespace_id, userns),
   model.table.(impossible),
-  runtime.decisions.lasting.(looks),
-  runtime.decisions.look.(here_or_shown, parent_is_shown, right_is_yes, tells_apart),
+  runtime.decisions.three_looks.(looks),
+  runtime.decisions.look.(here_or_shown, right_is_yes, tells_apart),
+  runtime.decisions.seen.(parent_is_shown),
   model.state.(linux_state),
   model.syscalls.(sethostname, success),
   runtime.kernel_runs.(begins_with, runs_on_a_kernel),
-  runtime.linux.example.(a_clone_succeeds, a_name_is_written, after_clone, after_name),
+  runtime.linux.example.(a_clone_succeeds, a_name_is_written, after_name),
+  runtime.linux.example_states.(after_clone),
   runtime.linux.calls_wait.(one_clone),
   runtime.linux.meaning.(renames),
-  runtime.linux.starts.(starts),
+  runtime.linux.starts.(everything, starts),
   runtime.reaches_run.(finishes),
   runtime.tasks.(checks_name, goes_on, machine, starts_child, writes_name),
 )
@@ -33,7 +35,7 @@ let {pub} a_container_reaches_its_program :
   ∀ {k : type 0} (same : k -> k -> bool) (key : user_namespace_id -> k) ->
     tells_apart same key ->
     finishes {s := machine reachable booted} (goes_on reachable booted) (
-      starts_child reachable starts booted
+      starts_child reachable (starts everything) booted
     ) (writes_name reachable (renames (name 5)) booted) (
       checks_name reachable (looks same key (userns 0)) booted
     ) (begins_with reachable booted (stands_still booted) (task 0)) :=
@@ -42,13 +44,15 @@ let {pub} a_container_reaches_its_program :
       (apart : tells_apart same key) ->
         runs_on_a_kernel {s := linux_state} reachable (renames (name 5)) (
           looks same key (userns 0)
-        ) starts booted after_clone (after_name) (task 0) (task 1) stands_still (
-          one_clone booted after_clone (task 0) (task 1) a_clone_succeeds
+        ) (
+          starts everything
+        ) booted after_clone (after_name) (task 0) (task 1) stands_still (
+          one_clone everything booted after_clone (task 0) (task 1) a_clone_succeeds
         ) (
           and_a_call booted after_clone after_name (task 1) (
             sethostname (name 5)
           ) success (
-            one_clone booted after_clone (task 0) (task 1) a_clone_succeeds
+            one_clone everything booted after_clone (task 0) (task 1) a_clone_succeeds
           ) a_name_is_written
         ) a_clone_succeeds (the_look_says_yes same key apart) a_name_is_written
 

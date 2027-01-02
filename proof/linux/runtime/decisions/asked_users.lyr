@@ -128,7 +128,7 @@ let {pub} meant_by :
   linux_state -> user_namespace_id -> uid_line -> nat -> option user_id :=
   | now u line n -> looked_up (uid_map_in_the_kernel now u (last_line line)) n
 
-let looked_up : option uid_map -> nat -> option user_id :=
+let {pub} looked_up : option uid_map -> nat -> option user_id :=
   | known n ->
     elim (
       | (known : option uid_map) -> option user_id

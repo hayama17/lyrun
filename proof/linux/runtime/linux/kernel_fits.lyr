@@ -1,0 +1,75 @@
+// The kernel fits whatever the look at the name vouches for: here that is nothing.
+let env.core.(
+  bool.(bool),
+  proof.(refl),
+  universe.(type),
+)
+
+let env.std.proof.truth.(carry)
+
+let env.package.(
+  model.history.(at_start, reachable, syscall_transition),
+  model.objects.(hostname, namespace_kind, task_id, user_namespace_id),
+  model.state.(linux_state),
+  runtime.kernel_as_machine.(a_kernel_fits),
+  runtime.fit.(fit),
+  runtime.linux.law_confining.(linux_confines),
+  runtime.linux.looked_back.(looked_back),
+  runtime.linux.law_ordinary.(linux_is_ordinary),
+  runtime.linux.meaning.(newly_rooted, renames),
+  runtime.linux.starts.(starts),
+  runtime.tasks.(
+    are_looking, checks_name, goes_on, inside, looking, machine, starts_child,
+    writes_name,
+  ),
+)
+
+let {pub} anybody : linux_state -> task_id -> type 0 :=
+  | now t -> 0 = 0
+
+let {pub} it_fits :
+  ∀ {k : type 0} (same : k -> k -> bool) (key : user_namespace_id -> k)
+      (maker : user_namespace_id) (separate : namespace_kind -> bool) (name : hostname)
+      (start : linux_state) ->
+    fit {s := machine reachable start} (goes_on reachable start) (
+      starts_child reachable (starts separate) start
+    ) (writes_name reachable (renames name) start) (
+      checks_name reachable (looked_back same key maker start) start
+    ) (
+      inside reachable (newly_rooted separate start) start
+    ) (inside reachable anybody start) :=
+  opaque
+    | {k : type 0} (same : k -> k -> bool) (key : user_namespace_id -> k)
+      (maker : user_namespace_id) (separate : namespace_kind -> bool) (name : hostname)
+      (start : linux_state) ->
+        a_kernel_fits {s := linux_state} reachable (renames name) (starts separate) (
+          looked_back same key maker start
+        ) (newly_rooted separate start) anybody start (
+          linux_is_ordinary separate name
+        ) (linux_confines separate start) (any_look same key maker start)
+
+let any_look :
+  ∀ {k : type 0} (same : k -> k -> bool) (key : user_namespace_id -> k)
+      (maker : user_namespace_id) (start : linux_state) ->
+    looking reachable (looked_back same key maker start) anybody start := opaque
+      | {k : type 0} (same : k -> k -> bool) (key : user_namespace_id -> k)
+        (maker : user_namespace_id) (start : linux_state) ->
+          are_looking {s := linux_state} {reached := reachable} {
+            looked := looked_back same key maker start
+          } {checked := anybody} {start := start} (
+            (
+              | (t : task_id) (a b : linux_state)
+                (l : looked_back same key maker start t a b) ->
+                  carry (reachable a) l.still (
+                    at_start {link := syscall_transition} {start := a} {now := a} refl
+                  )
+            ),
+            (
+              | (t : task_id) (a b : linux_state) (past : reachable start a)
+                (l : looked_back same key maker start t a b) -> refl
+            ),
+            (
+              | (t : task_id) (a b : linux_state) (past : reachable a b) (h : 0 = 0) ->
+                h
+            ),
+          )

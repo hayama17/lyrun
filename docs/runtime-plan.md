@@ -87,6 +87,7 @@ Lyren を上げる変更と、証明を足す変更は、別の PR に分ける�
 - [x] `lock_down` で、capability を上限まで落とす。上限は、root なら全部、そうでなければ空である
 - [x] uid の対応表について、判定を共有する。子が `hear_mapped` で読み、`runtime/decisions/users.lyr` の `is_the_line` で判定する
 - [x] `run` の直前の `no_new_privs` と capability について、判定を共有する。判定が真なら上限を超えないことは、`a_program_stays_in_the_limit` で証明してある
+- [x] `execve` を呼ぶときに、隔離、権限、ユーザーがそろっていることを、lyrun の実行全体について証明する。`ready_at_execve` にある
 
 パイプを作る操作は足さない。lyrun は、最初の命令より前にパイプを作るためである。
 
@@ -111,6 +112,8 @@ Linux Model と実際の Linux の一致は、定理の内部の仮定ではな�
 検査器の上限を、分割しても超えるときは、設計の見直しに戻る。
 
 ## 段階 3: rootfs と権限を移す
+
+足す条件は、設計書の「崩れ方で確かめ方を変える」の表で分けてから、`container_ready` の項目にする。
 
 - [ ] Mount、PID、IPC の Namespace を `spawn` に足す
 - [ ] rootfs への切り替えを命令として足す

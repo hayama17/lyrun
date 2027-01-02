@@ -9,52 +9,29 @@ let env.std.(proof.path.(symm, trans), proof.truth.(carry))
 
 let env.package.(
   model.objects.(
-    active, descriptor_entry, file_decided, file_table, file_table_id, file_target,
-    files_decided, finished, namespace_kind, namespace, namespace_id, open_file,
-    open_file_id, task_decided, task_id, task_entry, task_object, user_namespace,
-    user_namespace_id, userns_decided,
+    active, file_decided, file_table, file_table_id, files_decided, finished,
+    namespace_kind, namespace, namespace_id, open_file, open_file_id, task_decided,
+    task_id, task_object, user_namespace, user_namespace_id, userns_decided,
   ),
   model.state.(
     linux_state, object_id, id_used, the_file_table, the_namespace, the_open_file,
     the_task, the_user_namespace,
   ),
   model.table.(holds_if_present, impossible, has_entry, option, put, some),
-  model.uid_maps.(uid_map),
   model.updates.(
     put_user_namespace, mark_task_finished, put_file_table, put_namespace,
-    put_open_file, put_task, put_uid_map,
+    put_open_file, put_task,
   ),
   model.well_formed.(
     file_table_within, valid_user_namespace_depth, has_no_parent,
     depth_is_parent_plus_one, is_initial_user_namespace_entry, life_within,
-    namespace_within, open_file_within, references_stay_in, target_within, task_within,
+    namespace_within, open_file_within, references_stay_in, task_within,
     user_namespace_within, well_formed,
   ),
   proofs.references.(by_object),
   proofs.table.(at_put, at_put_of_kind, weaken),
+  proofs.covering.(covers, still, task_still, table_still, target_still),
 )
-
-// A map of users refers to no object.
-let {pub} put_uid_map_fits :
-  ∀ (now : linux_state) (u : user_namespace_id) (map : uid_map) ->
-    well_formed now -> well_formed (put_uid_map now u map) := opaque
-      | now u map h -> (
-        references := by_object (
-          | (o : object_id) ->
-            references_stay_in (
-              id_used (put_uid_map now u map)
-            ) (put_uid_map now u map) o
-        ) (| (x : task_id) -> h.references (the_task x)) (
-          | (m : (k : namespace_kind, n : namespace_id k)) ->
-            h.references (the_namespace m)
-        ) (
-          | (x : user_namespace_id) -> h.references (the_user_namespace x)
-        ) (
-          | (x : file_table_id) -> h.references (the_file_table x)
-        ) (| (x : open_file_id) -> h.references (the_open_file x)),
-        depths := h.depths,
-        at_most_one_initial_namespace := h.at_most_one_initial_namespace,
-      )
 
 let {pub} put_task_fits :
   ∀ (now : linux_state) (t : task_id) (new : task_object) ->
@@ -519,104 +496,6 @@ let more_open_files :
               | (y : option open_file) -> has_entry y
             ) now.open_files f (some new) x (| (same : x = f) -> refl) there,
       )
-
-// Everything that can be referred to and is in the one set is in the other.
-let {pub} covers : (object_id -> type 0) -> (object_id -> type 0) -> type 0 :=
-  | set larger -> (
-    namespaces :
-      ∀ (m : (k : namespace_kind, n : namespace_id k)) ->
-        set (the_namespace m) -> larger (the_namespace m),
-    user_namespaces :
-      ∀ (u : user_namespace_id) ->
-        set (the_user_namespace u) -> larger (the_user_namespace u),
-    file_tables :
-      ∀ (f : file_table_id) -> set (the_file_table f) -> larger (the_file_table f),
-    open_files :
-      ∀ (f : open_file_id) -> set (the_open_file f) -> larger (the_open_file f),
-  )
-
-let {pub} still :
-  ∀ (now : linux_state) (later : object_id -> type 0) ->
-    covers (id_used now) later ->
-    ∀ (o : object_id) ->
-    references_stay_in (id_used now) now o -> references_stay_in later now o := opaque
-      | now later more ->
-        by_object (
-          | (o : object_id) ->
-            references_stay_in (id_used now) now o -> references_stay_in later now o
-        ) (
-          | (t : task_id) ->
-            weaken (life_within (id_used now)) (life_within later) (
-              life_still (id_used now) later more
-            ) (now.tasks t)
-        ) (
-          | (m : (k : namespace_kind, n : namespace_id k)) ->
-            weaken (namespace_within (id_used now) m.k) (namespace_within later m.k) (
-              | (o : namespace m.k) -> more.user_namespaces o.owner_user_namespace_id
-            ) (now.namespaces m.k m.n)
-        ) (
-          | (u : user_namespace_id) ->
-            weaken (user_namespace_within (id_used now)) (user_namespace_within later) (
-              | (o : user_namespace) ->
-                weaken (
-                  | (p : user_namespace_id) -> id_used now (the_user_namespace p)
-                ) (
-                  | (p : user_namespace_id) -> later (the_user_namespace p)
-                ) more.user_namespaces o.parent
-            ) (now.user_namespaces u)
-        ) (
-          | (f : file_table_id) ->
-            weaken (file_table_within (id_used now)) (file_table_within later) (
-              table_still (id_used now) later more
-            ) (now.file_tables f)
-        ) (
-          | (f : open_file_id) ->
-            weaken (open_file_within (id_used now)) (open_file_within later) (
-              | (o : open_file) -> target_still (id_used now) later more o.target
-            ) (now.open_files f)
-        )
-
-let life_still :
-  ∀ (set later : object_id -> type 0) ->
-    covers set later ->
-    ∀ (life : task_entry) -> life_within set life -> life_within later life := opaque
-      | set later more life ->
-        elim (
-          | (life : task_entry) -> life_within set life -> life_within later life
-        ) (task_still set later more) (| (h : 0 = 0) -> h) life
-
-let task_still :
-  ∀ (set later : object_id -> type 0) ->
-    covers set later ->
-    ∀ (o : task_object) -> task_within set o -> task_within later o := opaque
-      | set later more o h -> (
-        namespaces :=
-          | (k : namespace_kind) ->
-            more.namespaces (k := k, n := o.namespaces k) (h.namespaces k),
-        user_namespace :=
-          more.user_namespaces o.credential.user_namespace_id h.user_namespace,
-        file_table := more.file_tables o.file_table h.file_table,
-      )
-
-let table_still :
-  ∀ (set later : object_id -> type 0) ->
-    covers set later ->
-    ∀ (o : file_table) -> file_table_within set o -> file_table_within later o := opaque
-      | set later more o h d ->
-        weaken (| (e : descriptor_entry) -> set (the_open_file e.file)) (
-          | (e : descriptor_entry) -> later (the_open_file e.file)
-        ) (| (e : descriptor_entry) -> more.open_files e.file) (o d) (h d)
-
-let target_still :
-  ∀ (set later : object_id -> type 0) ->
-    covers set later ->
-    ∀ (target : file_target) ->
-    target_within set target -> target_within later target := opaque
-      | set later more target ->
-        elim (
-          | (target : file_target) ->
-            target_within set target -> target_within later target
-        ) more.namespaces more.user_namespaces (| (h : 0 = 0) -> h) target
 
 let parent_within :
   ∀ (spaces : user_namespace_id -> option user_namespace) (set : object_id -> type 0) ->

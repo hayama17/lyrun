@@ -1,0 +1,49 @@
+// Under no_new_privs a program runs as the user that the task was, whatever its file says: no
+// bit of the file makes it another one.
+let env.core.(
+  bool.(bool, true),
+  proof.(elim, refl),
+  universe.(type),
+)
+
+let env.std.(proof.path.(symm), proof.truth.(and, carry, inverse, or, when_true))
+
+let env.package.(
+  model.environment.(environment, executable),
+  model.execve.(credentials_after_execve, is_downgraded),
+  model.capable.(check_capability),
+  model.objects.(setuid, task_id, task_object, user_id),
+  model.state.(linux_state),
+  model.table.(option),
+)
+
+let {pub} a_program_is_the_same_user :
+  ∀ (world : environment) (now : linux_state) (t : task_id) (o : task_object)
+      (file : executable) (who : user_id) ->
+    o.no_new_privs = true -> o.credential.user = who -> o.credential.real_user = who ->
+    (credentials_after_execve world now t o file).user = who := opaque
+      | world now t o file who bound user real ->
+        whoever_owns_it (is_downgraded world now t o file) o.no_new_privs (
+          inverse (
+            check_capability now o.credential setuid o.credential.user_namespace_id
+          )
+        ) o.credential.user o.credential.real_user (
+          elim (
+            | (owner : option user_id) -> user_id
+          ) o.credential.user (| (owner : user_id) -> owner) file.owner_if_set_user_id
+        ) who bound user real
+
+let whoever_owns_it :
+  ∀ (down bound weak : bool) (user real owner who : user_id) ->
+    bound = true -> user = who -> real = who ->
+    when_true (and down (or bound weak)) real (when_true bound user owner) = who :=
+  opaque
+    | down bound weak user real owner who on same_user same_real ->
+      carry (
+        | (b : bool) ->
+          when_true (and down (or b weak)) real (when_true b user owner) = who
+      ) (symm on) (
+        elim (
+          | (d : bool) -> when_true (and d (or true weak)) real user = who
+        ) same_user same_real down
+      )

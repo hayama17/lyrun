@@ -21,8 +21,9 @@ let env.package.(
   proofs.table.(at_put),
   proofs.updates.(
     add_user_namespace_fits, put_file_table_fits, put_namespace_fits,
-    put_open_file_fits, put_task_fits, put_uid_map_fits,
+    put_open_file_fits, put_task_fits,
   ),
+  proofs.covering.(put_uid_map_fits),
 )
 
 let {pub} booted_is_well_formed : well_formed booted := put_task_fits with_file_table (

@@ -1,0 +1,33 @@
+// Who is at run is the child, and it is below a user namespace that was not there at the
+// start.
+let env.core.(bool.(bool), universe.(type))
+
+let env.package.(
+  model.history.(reachable),
+  model.objects.(hostname, task_id, user_namespace_id),
+  model.state.(linux_state),
+  runtime.call_by_call.(question),
+  runtime.linux.calls.(settings),
+  runtime.linux.child_in_place.(who_runs_is_in),
+  runtime.linux.kernel_fits.(it_fits),
+  runtime.linux.meaning.(newly_rooted),
+  runtime.tasks.(inside),
+  runtime.linux.what_child_runs.(the_child_runs),
+)
+
+let {pub} who_runs_is_inside :
+  ∀ {k : type 0} (same : k -> k -> bool) (key : user_namespace_id -> k)
+      (maker : user_namespace_id) (wanted : settings)
+      (says : question -> task_id -> linux_state -> type 0) (name : hostname)
+      (start : linux_state) ->
+    the_child_runs same key maker wanted says name start (
+      inside reachable (newly_rooted wanted.separate start) start
+    ) :=
+  opaque
+    | {k : type 0} (same : k -> k -> bool) (key : user_namespace_id -> k)
+      (maker : user_namespace_id) (wanted : settings)
+      (says : question -> task_id -> linux_state -> type 0) (name : hostname)
+      (start : linux_state) ->
+        who_runs_is_in same key maker wanted says name start (
+          newly_rooted wanted.separate start
+        ) (it_fits same key maker wanted.separate name start)

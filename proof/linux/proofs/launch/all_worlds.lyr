@@ -7,7 +7,7 @@ let env.package.(
   model.syscalls.(evaluate_syscall, unshare),
   proofs.launch.in_each_world.(gather_worlds, in_each_world),
   proofs.launch.unshare_step.(first_step,     second_step),
-  proofs.launch.unsharing.(gives_a_root,      gives_the_rest),
+  proofs.launch.given.(gives_a_root, gives_the_rest),
 )
 
 let {pub} first_in_each_world :

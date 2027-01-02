@@ -14,11 +14,11 @@ let env.package.(
   model.history.(reflexive_transitive_closure, task_transition),
   model.objects.(
     active, file_table, file_table_id, finished, namespace, namespace_id,
-    namespace_kind, open_file, open_file_id, task_decided, task_entry, task_id,
-    task_object, user_namespace, user_namespace_id,
+    namespace_kind, open_file, open_file_id, task_entry, task_id, task_object,
+    user_namespace, user_namespace_id, userns,
   ),
-  model.operations.(apply_operation, apply_operations, operation, operation_sequence),
-  model.state.(id_unused, linux_state),
+  model.operations.(apply_operations, operation, operation_sequence),
+  model.state.(linux_state),
   model.syscalls.(evaluate_syscall, syscall_result),
   model.table.(has_entry, impossible, option, some),
   model.uid_maps.(uid_map),
@@ -28,8 +28,8 @@ let env.package.(
   proofs.confinement.stages.(leads_to),
   proofs.histories.(induction_on_transitions),
   proofs.moves.any_move.(by_this_call),
-  proofs.operations.(creates_within, every),
-  proofs.table.(at_put_or_other),
+  proofs.moves.still_true.(changes_well, still_true),
+  proofs.operations.(every_implies),
 )
 
 let {pub} by_another : task_id -> linux_state -> linux_state -> type 0 :=
@@ -59,33 +59,68 @@ let one_call_leaves_it :
     by_another x now later -> as_it_was o (now.tasks x) ->
     as_it_was o (later.tasks x) := opaque
       | x o now later move was ->
-        by_this_call evaluate_syscall apply_operations (as_it_was o (later.tasks x)) (
-          sealed (is_lawful now o.credential.user_namespace_id every_kind move.t)
+        another_call_keeps x (as_it_was o) now later (right refl) move (
+          is_there o (now.tasks x) was
+        ) was
+
+let {pub} another_call_keeps :
+  ∀ (x : task_id) (claim : option task_entry -> type 0) (now later : linux_state) ->
+    claim (some finished) -> by_another x now later -> has_entry (now.tasks x) ->
+    claim (now.tasks x) -> claim (later.tasks x) := opaque
+      | x claim now later ended move there was ->
+        by_this_call evaluate_syscall apply_operations (claim (later.tasks x)) (
+          sealed (lawful_here now move.t)
         ) now later move.t move.did.call move.did.outcome (
           | (world : environment) ->
-            a_call_is_lawful
-              now o.credential.user_namespace_id every_kind world move.t move.did.call
+            a_call_is_lawful now (userns 0) every_kind world move.t move.did.call
         ) (
           | (r : syscall_result) (a : r.outcome = move.did.outcome)
-            (ends : apply_operations now r.operations = later) (
-              h : sealed (
-                is_lawful now o.credential.user_namespace_id every_kind move.t
-              ) r
-            ) ->
-              carry (| (s : linux_state) -> as_it_was o (s.tasks x)) ends (
-                all_leave_it now x move.t o (
-                  is_there o (now.tasks x) was
-                ) move.other r.operations (
-                  unseal (
-                    is_lawful now o.credential.user_namespace_id every_kind move.t
-                  ) r h later (leads_to now r.operations later ends)
+            (ends : apply_operations now r.operations = later)
+            (h : sealed (lawful_here now move.t) r) ->
+              carry (| (s : linux_state) -> claim (s.tasks x)) ends (
+                still_true now x claim ended there r.operations (
+                  unseal (lawful_here now move.t) r h later (
+                    leads_to now r.operations later ends
+                  )
                 ).fresh (
-                  unseal (
-                    is_lawful now o.credential.user_namespace_id every_kind move.t
-                  ) r h later (leads_to now r.operations later ends)
-                ).itself now was
+                  every_implies (changes_only move.t) (changes_well x claim) (
+                    not_by_others x move.t claim move.other
+                  ) r.operations (
+                    unseal (lawful_here now move.t) r h later (
+                      leads_to now r.operations later ends
+                    )
+                  ).itself
+                ) now was
               )
         ) move.did.did
+
+// What is lawful has a root and kinds, which do not matter here.
+let {pub} lawful_here : linux_state -> task_id -> syscall_result -> type 0 :=
+  | now t -> is_lawful now (userns 0) every_kind t
+
+let not_by_others :
+  ∀ (x t : task_id) (claim : option task_entry -> type 0) ->
+    (x = t -> 1 ≤ 0) ->
+    ∀ (op : operation) -> changes_only t op -> changes_well x claim op := opaque
+      | x t claim other op ->
+        elim (
+          | (op : operation) -> changes_only t op -> changes_well x claim op
+        ) (| (m : (t : task_id, o : task_object)) (h : 0 = 0) -> h) (
+          | (m : (t : task_id, o : task_object)) (its : m.t = t) (same : x = m.t) ->
+            impossible (claim (some (active m.o))) (other (trans same its))
+        ) (| (y : task_id) (h : 0 = 0) -> h) (
+          | (m : (k : namespace_kind, n : namespace_id k, o : namespace k))
+            (h : 0 = 0) -> h
+        ) (
+          | (m : (k : namespace_kind, n : namespace_id k, o : namespace k))
+            (h : 0 = 0) -> h
+        ) (
+          | (m : (u : user_namespace_id, o : user_namespace)) (h : 0 = 0) -> h
+        ) (| (m : (f : file_table_id, o : file_table)) (h : 0 = 0) -> h) (
+          | (m : (f : file_table_id, o : file_table)) (h : 0 = 0) -> h
+        ) (| (m : (f : open_file_id, o : open_file)) (h : 0 = 0) -> h) (
+          | (m : (u : user_namespace_id, map : uid_map)) (h : 0 = 0) -> h
+        ) op
 
 let is_there :
   ∀ (o : task_object) (e : option task_entry) -> as_it_was o e -> has_entry e := opaque
@@ -97,110 +132,3 @@ let is_there :
         | (h : e = some finished) ->
           carry (| (e : option task_entry) -> has_entry e) (symm h) refl
       )
-
-let all_leave_it :
-  ∀ (now : linux_state) (x t : task_id) (o : task_object) ->
-    has_entry (now.tasks x) -> (x = t -> 1 ≤ 0) ->
-    ∀ (ops : operation_sequence) ->
-    every (creates_within (id_unused now)) ops -> every (changes_only t) ops ->
-    ∀ (s : linux_state) ->
-    as_it_was o (s.tasks x) -> as_it_was o ((apply_operations s ops).tasks x) := opaque
-      | now x t o there other ops ->
-        elim (
-          | (ops : operation_sequence) ->
-            every (creates_within (id_unused now)) ops -> every (changes_only t) ops ->
-              ∀ (s : linux_state) ->
-              as_it_was o (s.tasks x) -> as_it_was o ((apply_operations s ops).tasks x)
-        ) (
-          | (a b : 0 = 0) (s : linux_state) (h : as_it_was o (s.tasks x)) -> h
-        ) (one_leaves_it now x t o there other) (
-          | (m : (operation_sequence, operation_sequence)) (
-            before :
-              every (creates_within (id_unused now)) m.0 ->
-                every (changes_only t) m.0 ->
-                ∀ (s : linux_state) ->
-                as_it_was o (s.tasks x) ->
-                as_it_was o ((apply_operations s m.0).tasks x)
-          ) (
-            after :
-              every (creates_within (id_unused now)) m.1 ->
-                every (changes_only t) m.1 ->
-                ∀ (s : linux_state) ->
-                as_it_was o (s.tasks x) ->
-                as_it_was o ((apply_operations s m.1).tasks x)
-          ) (
-            a : (
-              every (creates_within (id_unused now)) m.0,
-              every (creates_within (id_unused now)) m.1,
-            )
-          ) (b : (every (changes_only t) m.0, every (changes_only t) m.1))
-            (s : linux_state) (h : as_it_was o (s.tasks x)) ->
-              after a.1 b.1 (apply_operations s m.0) (before a.0 b.0 s h)
-        ) ops
-
-let one_leaves_it :
-  ∀ (now : linux_state) (x t : task_id) (o : task_object) ->
-    has_entry (now.tasks x) -> (x = t -> 1 ≤ 0) ->
-    ∀ (op : operation) ->
-    creates_within (id_unused now) op -> changes_only t op ->
-    ∀ (s : linux_state) ->
-    as_it_was o (s.tasks x) -> as_it_was o ((apply_operation s op).tasks x) := opaque
-      | now x t o there other op ->
-        elim (
-          | (op : operation) ->
-            creates_within (id_unused now) op -> changes_only t op ->
-              ∀ (s : linux_state) ->
-              as_it_was o (s.tasks x) -> as_it_was o ((apply_operation s op).tasks x)
-        ) (
-          | (m : (t : task_id, o : task_object))
-            (new : has_entry (now.tasks m.t) -> 1 ≤ 0) (b : 0 = 0) (s : linux_state)
-            (h : as_it_was o (s.tasks x)) ->
-              at_put_or_other task_decided (as_it_was o) s.tasks m.t (
-                some (active m.o)
-              ) x (
-                | (same : x = m.t) ->
-                  impossible (as_it_was o (some (active m.o))) (
-                    new (carry (| (y : task_id) -> has_entry (now.tasks y)) same there)
-                  )
-              ) (| (no : x = m.t -> 1 ≤ 0) -> h)
-        ) (
-          | (m : (t : task_id, o : task_object)) (a : 0 = 0) (its : m.t = t)
-            (s : linux_state) (h : as_it_was o (s.tasks x)) ->
-              at_put_or_other task_decided (as_it_was o) s.tasks m.t (
-                some (active m.o)
-              ) x (
-                | (same : x = m.t) ->
-                  impossible (as_it_was o (some (active m.o))) (other (trans same its))
-              ) (| (no : x = m.t -> 1 ≤ 0) -> h)
-        ) (
-          | (y : task_id) (a b : 0 = 0) (s : linux_state)
-            (h : as_it_was o (s.tasks x)) ->
-              at_put_or_other task_decided (as_it_was o) s.tasks y (some finished) x (
-                | (same : x = y) -> right refl
-              ) (| (no : x = y -> 1 ≤ 0) -> h)
-        ) (
-          | (m : (k : namespace_kind, n : namespace_id k, o : namespace k))
-            (a : has_entry (now.namespaces m.k m.n) -> 1 ≤ 0) (b : 0 = 0)
-            (s : linux_state) (h : as_it_was o (s.tasks x)) -> h
-        ) (
-          | (m : (k : namespace_kind, n : namespace_id k, o : namespace k))
-            (a b : 0 = 0) (s : linux_state) (h : as_it_was o (s.tasks x)) -> h
-        ) (
-          | (m : (u : user_namespace_id, o : user_namespace))
-            (a : has_entry (now.user_namespaces m.u) -> 1 ≤ 0) (b : 0 = 0)
-            (s : linux_state) (h : as_it_was o (s.tasks x)) -> h
-        ) (
-          | (m : (f : file_table_id, o : file_table))
-            (a : has_entry (now.file_tables m.f) -> 1 ≤ 0) (b : 0 = 0) (s : linux_state)
-            (h : as_it_was o (s.tasks x)) -> h
-        ) (
-          | (m : (f : file_table_id, o : file_table)) (a b : 0 = 0) (s : linux_state)
-            (h : as_it_was o (s.tasks x)) -> h
-        ) (
-          | (m : (f : open_file_id, o : open_file))
-            (a : has_entry (now.open_files m.f) -> 1 ≤ 0) (b : 0 = 0) (s : linux_state)
-            (h : as_it_was o (s.tasks x)) -> h
-        ) (
-          | (m : (u : user_namespace_id, map : uid_map)) (a b : 0 = 0) (s : linux_state)
-            (h : as_it_was o (s.tasks x)) -> h
-        ) op

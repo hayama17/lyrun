@@ -5,22 +5,19 @@ let env.std.proof.truth.(carry)
 
 let env.package.(
   model.objects.(
-    active, file_descriptor, descriptor_entry, file_table, file_table_id, file_target,
-    finished, namespace_kind, namespace, namespace_file, namespace_id, open_file,
-    open_file_id, other_file, task_id, task_entry, task_object, user_namespace,
-    user_namespace_file, user_namespace_id
+    active, file_descriptor, descriptor_entry, file_table, file_table_id,
+    namespace_kind, namespace, namespace_file, namespace_id, open_file, open_file_id,
+    task_id, task_entry, task_object, user_namespace, user_namespace_file,
+    user_namespace_id,
   ),
   model.state.(
-    alive, descriptor_names_file, file_opens_namespace, file_opens_user_namespace,
-    task_entry_is_active, linux_state, namespace_has_owner, object_id, id_used,
-    directly_references, task_has_file_table, task_in_namespace, task_in_user_namespace,
+    alive, task_entry_is_active, linux_state, object_id, id_used, directly_references,
     the_file_table, the_namespace, the_open_file, the_task, the_user_namespace,
-    user_namespace_has_parent
   ),
-  model.table.(holds_if_present, has_entry, none, option, some),
+  model.table.(holds_if_present, has_entry, option, some),
   model.well_formed.(
     file_table_within, life_within, namespace_within, open_file_within,
-    references_stay_in, target_within, user_namespace_within, well_formed
+    references_stay_in, target_within, user_namespace_within, well_formed,
   ),
 )
 
@@ -131,96 +128,6 @@ let in_use :
         | (life : task_entry) (runs : task_entry_is_active (some life)) -> refl
       ) entry
 
-// A set that holds each object that o refers to holds them all.
-let {pub} each_reference :
-  ∀ (now : linux_state) (set : object_id -> type 0) (o : object_id) ->
-    (∀ (b : object_id) -> directly_references now o b -> set b) ->
-    references_stay_in set now o := opaque
-      | now set ->
-        by_object (
-          | (o : object_id) ->
-            (∀ (b : object_id) -> directly_references now o b -> set b) ->
-              references_stay_in set now o
-        ) (
-          | (t : task_id)
-            (h : ∀ (b : object_id) -> directly_references now (the_task t) b -> set b) ->
-              if_found (life_within set) (now.tasks t) (of_task now set t h)
-        ) (
-          | (m : (k : namespace_kind, n : namespace_id k)) (
-            h :
-              ∀ (b : object_id) -> directly_references now (the_namespace m) b -> set b
-          ) ->
-            if_found (namespace_within set m.k) (now.namespaces m.k m.n) (
-              | (o : namespace m.k) (found : now.namespaces m.k m.n = some o) ->
-                h (the_user_namespace o.owner_user_namespace_id) (
-                  namespace_has_owner {now := now} {k := m.k} {n := m.n} {o := o} found
-                )
-            )
-        ) (
-          | (u : user_namespace_id) (
-            h :
-              ∀ (b : object_id) ->
-                directly_references now (the_user_namespace u) b -> set b
-          ) ->
-            if_found (user_namespace_within set) (now.user_namespaces u) (
-              | (o : user_namespace) (found : now.user_namespaces u = some o) ->
-                if_found (
-                  | (p : user_namespace_id) -> set (the_user_namespace p)
-                ) o.parent (
-                  | (p : user_namespace_id) (above : o.parent = some p) ->
-                    h (the_user_namespace p) (
-                      user_namespace_has_parent {
-                        now := now
-                      } {u := u} {p := p} {o := o} (found, above)
-                    )
-                )
-            )
-        ) (
-          | (f : file_table_id) (
-            h :
-              ∀ (b : object_id) -> directly_references now (the_file_table f) b -> set b
-          ) ->
-            if_found (file_table_within set) (now.file_tables f) (
-              | (o : file_table) (found : now.file_tables f = some o)
-                (d : file_descriptor) ->
-                  if_found (
-                    | (e : descriptor_entry) -> set (the_open_file e.file)
-                  ) (o d) (
-                    | (e : descriptor_entry) (used : o d = some e) ->
-                      h (the_open_file e.file) (
-                        descriptor_names_file {
-                          now := now
-                        } {f := f} {o := o} {d := d} {e := e} (found, used)
-                      )
-                  )
-            )
-        ) (
-          | (f : open_file_id) (
-            h :
-              ∀ (b : object_id) -> directly_references now (the_open_file f) b -> set b
-          ) ->
-            if_found (open_file_within set) (now.open_files f) (
-              | (o : open_file) (found : now.open_files f = some o) ->
-                of_target set o.target (
-                  | (m : (k : namespace_kind, n : namespace_id k))
-                    (same : o.target = namespace_file m) ->
-                      h (the_namespace m) (
-                        file_opens_namespace {now := now} {f := f} {o := o} {m := m} (
-                          found,
-                          same
-                        )
-                      )
-                ) (
-                  | (u : user_namespace_id) (same : o.target = user_namespace_file u) ->
-                    h (the_user_namespace u) (
-                      file_opens_user_namespace {
-                        now := now
-                      } {f := f} {o := o} {u := u} (found, same)
-                    )
-                )
-            )
-        )
-
 // An identity that is not in use refers to nothing.
 let {pub} nothing_leads_nowhere :
   ∀ (set : object_id -> type 0) (now : linux_state) (o : object_id) ->
@@ -240,97 +147,6 @@ let {pub} nothing_leads_nowhere :
       ) (
         | (f : file_table_id) -> if_used (file_table_within set) (now.file_tables f)
       ) (| (f : open_file_id) -> if_used (open_file_within set) (now.open_files f))
-
-let of_task :
-  ∀ (now : linux_state) (set : object_id -> type 0) (t : task_id) ->
-    (∀ (b : object_id) -> directly_references now (the_task t) b -> set b) ->
-    ∀ (life : task_entry) -> now.tasks t = some life -> life_within set life := opaque
-      | now set t h life ->
-        elim (
-          | (life : task_entry) -> now.tasks t = some life -> life_within set life
-        ) (
-          | (o : task_object) (found : now.tasks t = some (active o)) -> (
-            namespaces :=
-              | (k : namespace_kind) ->
-                h (the_namespace (k := k, n := o.namespaces k)) (
-                  task_in_namespace {now := now} {t := t} {o := o} {k := k} found
-                ),
-            user_namespace := h (the_user_namespace o.credential.user_namespace_id) (
-              task_in_user_namespace {now := now} {t := t} {o := o} found
-            ),
-            file_table := h (the_file_table o.file_table) (
-              task_has_file_table {now := now} {t := t} {o := o} found
-            )
-          )
-        ) (| (found : now.tasks t = some finished) -> refl) life
-
-let of_target :
-  ∀ (set : object_id -> type 0) (target : file_target) ->
-    (
-      ∀ (m : (k : namespace_kind, n : namespace_id k)) ->
-        target = namespace_file m -> set (the_namespace m)
-    ) ->
-    (
-      ∀ (u : user_namespace_id) ->
-        target = user_namespace_file u -> set (the_user_namespace u)
-    ) ->
-    target_within set target := opaque
-      | set target ->
-        elim (
-          | (target : file_target) ->
-            (
-              ∀ (m : (k : namespace_kind, n : namespace_id k)) ->
-                target = namespace_file m -> set (the_namespace m)
-            ) ->
-              (
-                ∀ (u : user_namespace_id) ->
-                  target = user_namespace_file u -> set (the_user_namespace u)
-              ) ->
-              target_within set target
-        ) (
-          | (x : (k : namespace_kind, n : namespace_id k)) (
-            h :
-              ∀ (m : (k : namespace_kind, n : namespace_id k)) ->
-                namespace_file x = namespace_file m -> set (the_namespace m)
-          ) (
-            g :
-              ∀ (u : user_namespace_id) ->
-                namespace_file x = user_namespace_file u -> set (the_user_namespace u)
-          ) -> h x refl
-        ) (
-          | (x : user_namespace_id) (
-            h :
-              ∀ (m : (k : namespace_kind, n : namespace_id k)) ->
-                user_namespace_file x = namespace_file m -> set (the_namespace m)
-          ) (
-            g :
-              ∀ (u : user_namespace_id) ->
-                user_namespace_file x = user_namespace_file u ->
-                set (the_user_namespace u)
-          ) -> g x refl
-        ) (
-          | (
-            h :
-              ∀ (m : (k : namespace_kind, n : namespace_id k)) ->
-                other_file = namespace_file m -> set (the_namespace m)
-          ) (
-            g :
-              ∀ (u : user_namespace_id) ->
-                other_file = user_namespace_file u -> set (the_user_namespace u)
-          ) -> refl
-        ) target
-
-let if_found :
-  ∀ {a : type 0} (claim : a -> type 0) (x : option a) ->
-    (∀ (value : a) -> x = some value -> claim value) -> holds_if_present claim x :=
-  opaque
-    | {a : type 0} (claim : a -> type 0) (x : option a) ->
-      elim (
-        | (x : option a) ->
-          (∀ (value : a) -> x = some value -> claim value) -> holds_if_present claim x
-      ) (| (h : ∀ (value : a) -> none {a := a} = some value -> claim value) -> refl) (
-        | (v : a) (h : ∀ (value : a) -> some v = some value -> claim value) -> h v refl
-      ) x
 
 let if_used :
   ∀ {a : type 0} (claim : a -> type 0) (x : option a) ->

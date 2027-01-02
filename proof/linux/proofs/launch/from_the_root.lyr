@@ -2,7 +2,7 @@
 let env.std.(proof.path.(symm), proof.truth.(carry))
 
 let env.package.(
-  proofs.launch.unsharing.(new_root, no_kind),
+  proofs.launch.given.(new_root, no_kind),
   model.container.(confined, every_kind),
   model.history.(reachable),
   model.objects.(task_id, user_namespace, user_namespace_id),
@@ -31,5 +31,5 @@ let {pub} from_the_root :
             ),
         here := confinement_lasts d ready made.root every_kind t w3 (
           rest made.root (confinement_lasts b c made.root no_kind t w2 made.here)
-        )
+        ),
       )

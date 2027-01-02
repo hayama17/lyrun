@@ -1,0 +1,14 @@
+// lock_down goes through, one real call after another.
+let env.package.(
+  model.history.(reachable),
+  proofs.histories.(one_after_another),
+  runtime.linux.example_bound.(it_is_bound),
+  runtime.linux.example_mapped.(it_is_mapped),
+  runtime.linux.example_states.(after_clone, after_lock_down, after_maps, after_user),
+  runtime.linux.example_user_set.(its_user_is_set),
+)
+
+let {pub} lock_down_is_reached : reachable after_clone after_lock_down :=
+  opaque one_after_another after_clone after_user after_lock_down (
+    one_after_another after_clone after_maps after_user it_is_mapped its_user_is_set
+  ) it_is_bound

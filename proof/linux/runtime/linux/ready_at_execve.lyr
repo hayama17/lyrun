@@ -1,0 +1,63 @@
+// Whoever calls execve for a container is ready for it, in every run of lyrun. It is about the
+// moment of the call, whether that succeeds or not, and not about the moment when a process
+// comes to run: the last yes is given in between.
+let env.core.(
+  bool.(bool),
+  num.(nat),
+  proof.(refl),
+  universe.(type),
+)
+
+let env.package.(
+  model.objects.(capability, hostname, user_namespace_id),
+  model.state.(linux_state),
+  model.well_formed.(well_formed),
+  runtime.decisions.asked_users.(reads_numbers),
+  runtime.decisions.limited_run.(compares_sets),
+  runtime.linux.answers.(answers, comparing),
+  runtime.linux.calls.(settings),
+  runtime.linux.child_inside.(who_runs_is_inside),
+  runtime.linux.container_ready.(container_ready),
+  runtime.linux.what_is_ready.(ready_when_it_calls),
+  runtime.linux.put_ready.(it_is_ready),
+  model.history.(reachable),
+  runtime.tasks.(inside),
+  runtime.linux.meaning.(newly_rooted),
+  runtime.linux.at_the_call.(at_the_call),
+  runtime.proofs.looks_first.(needs_its_users),
+  runtime.proofs.locks_first.(is_run),
+  runtime.linux.right_users.(the_child_has_right_users),
+  runtime.linux.settled_user.(the_child_has_become_the_user),
+  runtime.linux.bound_answers.(the_answers_bind),
+  runtime.linux.users_first.(has_right_users),
+  runtime.linux.became_user.(has_become_the_user),
+)
+
+let {pub} ready_at_execve :
+  ∀ {k : type 0} (same : k -> k -> bool) (key : user_namespace_id -> k)
+      (maker : user_namespace_id) (wanted : settings) (by : comparing) (name : hostname)
+      (start : linux_state) ->
+    well_formed start -> reads_numbers by.numbers (| (n : nat) -> n) ->
+    compares_sets by.sets (| (set : capability -> bool) -> set) ->
+    ready_when_it_calls same key maker wanted (answers by wanted start) name start (
+      container_ready wanted start
+    ) :=
+  opaque
+    | {k : type 0} (same : k -> k -> bool) (key : user_namespace_id -> k)
+      (maker : user_namespace_id) (wanted : settings) (by : comparing) (name : hostname)
+      (start : linux_state) (whole : well_formed start)
+      (reads : reads_numbers by.numbers (| (n : nat) -> n))
+      (sets : compares_sets by.sets (| (set : capability -> bool) -> set)) ->
+        at_the_call same key maker wanted (answers by wanted start) name start (
+          inside reachable (newly_rooted wanted.separate start) start
+        ) (
+          has_right_users by wanted start
+        ) (
+          has_become_the_user wanted.uid
+        ) needs_its_users is_run (container_ready wanted start) refl refl (
+          who_runs_is_inside same key maker wanted (answers by wanted start) name start
+        ) (the_child_has_right_users same key maker wanted by name start sets whole) (
+          the_child_has_become_the_user same key maker wanted (
+            answers by wanted start
+          ) name start (the_answers_bind by wanted start sets) whole
+        ) (it_is_ready by wanted start whole reads sets)

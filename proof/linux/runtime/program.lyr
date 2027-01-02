@@ -50,13 +50,21 @@ let {pub} needs : role -> instruction -> facts :=
   | me i ->
     elim (
       | (i : instruction) -> facts
-    ) nothing child_confined nothing it_is_ready nothing nothing nothing nothing (
+    ) nothing (may_write_maps me) nothing it_is_ready nothing nothing nothing nothing (
       only (same_role me) nobody (same_role me) true false false false
     ) (only (same_role me) nobody nobody true false false false) nothing nothing (
       only (same_role me) nobody nobody true false false false
     ) (
       only (same_role me) (same_role me) nobody false false false false
     ) nothing it_is_found it_is_found nothing nothing i
+
+// The child learns of its maps by looking at them, and never by writing them: nobody says that
+// start is confined, so no program of the child with write_maps passes.
+let {pub} may_write_maps : role -> facts :=
+  | me ->
+    elim (| (me : role) -> facts) child_confined (
+      only (same_role starter) nobody nobody false false false false
+    ) child_confined me
 
 let {pub} gives : role -> instruction -> facts :=
   | me i ->

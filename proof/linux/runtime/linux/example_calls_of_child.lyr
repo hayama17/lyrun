@@ -5,8 +5,8 @@ let env.core.(bool.(false, true), proof.(refl))
 let env.package.(
   examples.booted.(booted),
   model.objects.(task),
-  runtime.linux.example.(after_clone),
-  runtime.linux.trying_calls.(after_maps, all_go_well),
+  runtime.linux.example_states.(after_clone, after_maps),
+  runtime.linux.trying_calls.(all_go_well),
   runtime.program.(child),
   runtime.programs.(hear_born, lock_down, run),
 )

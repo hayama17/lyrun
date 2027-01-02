@@ -1,0 +1,92 @@
+// Closed, so that the checker compares two of them without unfolding them, as in
+// lyrun_runs.lyr. One file each, or they are too much for one check.
+let env.core.(bool.(bool), universe.(type))
+
+let env.std.proof.(truth.(left))
+
+let env.package.(
+  model.history.(reachable),
+  model.objects.(task_id, hostname, user_namespace_id),
+  model.state.(linux_state),
+  runtime.begins.(all_verified),
+  runtime.call_by_call.(question, in_calls),
+  runtime.linux.calls.(settings),
+  runtime.linux.lyrun_runs.(lyrun_runs),
+  runtime.permit.(child_process, process),
+  runtime.program.(program,      then),
+  runtime.programs.(instruction, run),
+  runtime.tasks.(machine),
+)
+
+// The child has its turn at one of these instructions only if the claim holds.
+let {pub} what_holds :=
+  | {k : type 0} (same : k -> k -> bool) (key : user_namespace_id -> k)
+    (maker : user_namespace_id) (wanted : settings)
+    (says : question -> task_id -> linux_state -> type 0) (name : hostname)
+    (start : linux_state) (late : instruction -> type 0)
+    (claim : machine reachable start -> type 0) : type 0 ->
+      ∀ (ps : process -> program) (first : machine reachable start)
+          (now : in_calls (machine reachable start)) ->
+        all_verified ps ->
+        lyrun_runs same key maker wanted says name start ps first now ->
+        ∀ (i otherwise : instruction) (rest : program) ->
+        late i -> now.run.left child_process = then (i, otherwise, rest) ->
+        claim now.run.linux
+
+let {pub} closed_child :
+  (
+    is :
+      ∀ {k : type 0} (same : k -> k -> bool) (key : user_namespace_id -> k)
+          (maker : user_namespace_id) (wanted : settings)
+          (says : question -> task_id -> linux_state -> type 0) (name : hostname)
+          (start : linux_state) (late : instruction -> type 0)
+          (claim : machine reachable start -> type 0) ->
+        type 0,
+    close :
+      ∀ {k : type 0} (same : k -> k -> bool) (key : user_namespace_id -> k)
+          (maker : user_namespace_id) (wanted : settings)
+          (says : question -> task_id -> linux_state -> type 0) (name : hostname)
+          (start : linux_state) (late : instruction -> type 0)
+          (claim : machine reachable start -> type 0) ->
+        what_holds same key maker wanted says name start late claim ->
+        is same key maker wanted says name start late claim,
+    open :
+      ∀ {k : type 0} (same : k -> k -> bool) (key : user_namespace_id -> k)
+          (maker : user_namespace_id) (wanted : settings)
+          (says : question -> task_id -> linux_state -> type 0) (name : hostname)
+          (start : linux_state) (late : instruction -> type 0)
+          (claim : machine reachable start -> type 0) ->
+        is same key maker wanted says name start late claim ->
+        what_holds same key maker wanted says name start late claim,
+  ) :=
+  opaque (
+    is :=
+      | {k : type 0} (same : k -> k -> bool) (key : user_namespace_id -> k)
+        (maker : user_namespace_id) (wanted : settings)
+        (says : question -> task_id -> linux_state -> type 0) (name : hostname)
+        (start : linux_state) (late : instruction -> type 0)
+        (claim : machine reachable start -> type 0) ->
+          what_holds same key maker wanted says name start late claim,
+    close :=
+      | {k : type 0} (same : k -> k -> bool) (key : user_namespace_id -> k)
+        (maker : user_namespace_id) (wanted : settings)
+        (says : question -> task_id -> linux_state -> type 0) (name : hostname)
+        (start : linux_state) (late : instruction -> type 0)
+        (claim : machine reachable start -> type 0)
+        (h : what_holds same key maker wanted says name start late claim) -> h,
+    open :=
+      | {k : type 0} (same : k -> k -> bool) (key : user_namespace_id -> k)
+        (maker : user_namespace_id) (wanted : settings)
+        (says : question -> task_id -> linux_state -> type 0) (name : hostname)
+        (start : linux_state) (late : instruction -> type 0)
+        (claim : machine reachable start -> type 0)
+        (h : what_holds same key maker wanted says name start late claim) -> h,
+  )
+
+let {pub} holds_of_the_child :=
+  | {k : type 0} (same : k -> k -> bool) (key : user_namespace_id -> k)
+    (maker : user_namespace_id) (wanted : settings)
+    (says : question -> task_id -> linux_state -> type 0) (name : hostname)
+    (start : linux_state) (late : instruction -> type 0)
+    (claim : machine reachable start -> type 0) : type 0 ->
+      closed_child.is same key maker wanted says name start late claim

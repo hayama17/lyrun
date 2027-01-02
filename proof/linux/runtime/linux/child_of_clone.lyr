@@ -1,7 +1,9 @@
 // Part of what the calls of the programs are and give.
+let env.core.bool.(bool)
+
 let env.package.(
   runtime.linux.calls_wait.(one_clone),
-  model.objects.(task_id),
+  model.objects.(namespace_kind, task_id),
   model.state.(linux_state),
   model.syscalls.(evaluate_syscall),
   proofs.confinement.history.(history_keeps),
@@ -12,8 +14,9 @@ let env.package.(
 )
 
 let {pub} child_of_clone :
-  ∀ (a b : linux_state) (t x : task_id) -> starts t x a b -> new_child a b x := opaque
-    | a b t x did ->
-      a_start_gives_a_child evaluate_syscall t x a b (clone_in_each_world a t) (
-        history_keeps a b (one_clone a b t x did)
-      ) did
+  ∀ (separate : namespace_kind -> bool) (a b : linux_state) (t x : task_id) ->
+    starts separate t x a b -> new_child separate a b x := opaque
+      | separate a b t x did ->
+        a_start_gives_a_child evaluate_syscall separate t x a b (
+          clone_in_each_world separate a t
+        ) (history_keeps a b (one_clone separate a b t x did)) did

@@ -1,0 +1,202 @@
+// Since its setresuid the child is one and the same user, whatever anybody calls.
+let env.core.(
+  bool.(true),
+  num.(nat),
+  proof.(elim, refl),
+  universe.(type),
+)
+
+let env.std.proof.(path.(symm, trans), truth.(by_case, carry))
+
+let env.package.(
+  model.access.(user_with_number),
+  model.environment.(environment, executable),
+  model.execve.(credentials_after_execve),
+  model.history.(at_start, reachable, syscall_transition),
+  model.objects.(active, credential, task_id, task_object, user_id, user_namespace_id),
+  model.state.(linux_state),
+  model.syscalls.(execve, setresuid, syscall),
+  model.table.(has_entry, none, option, some),
+  model.uid_maps.(uid_map, user_of_number),
+  proofs.calls.at_home.(same_person),
+  proofs.calls.becomes.(is_person),
+  proofs.calls.keeps_who.(a_call_keeps_it),
+  proofs.calls.own_call.(its_credentials),
+  proofs.calls.staying.(becomes_well),
+  proofs.confinement.history.(history_keeps),
+  proofs.histories.(and_a_call),
+  runtime.decisions.space_stays.(still_there),
+  runtime.linux.calls_stay.(harmless_stays, is_bound, is_harmless),
+  runtime.linux.lasting_claims.(lasts_quietly),
+  runtime.linux.quiet.(harmless_call),
+  runtime.permit.(child_process),
+  runtime.tasks.(machine),
+  theorems.execve_user.(a_program_is_the_same_user),
+)
+
+// In the kernel: the user namespace u is there, v is what its map means by the number, and the
+// task is v in all three ways or has ended.
+let {pub} is_settled :=
+  | (uid : nat) (t : task_id) (u : user_namespace_id) (v : user_id) (now : linux_state)
+    : type 0 -> (
+      space : has_entry (now.user_namespaces u),
+      meant : user_with_number now u uid = some v,
+      is    : its_credentials (is_person u v) (now.tasks t),
+    )
+
+let {pub} has_become_the_user :=
+  | (uid : nat) {start : linux_state} (m : machine reachable start) : type 0 -> (
+    t    : task_id,
+    mine : m.task_of child_process = some t,
+    u    : user_namespace_id,
+    v    : user_id,
+    on   : is_settled uid t u v m.now,
+  )
+
+let {pub} a_quiet_step_keeps_the_user :
+  ∀ (uid : nat) (start : linux_state) ->
+    lasts_quietly {start := start} uid (has_become_the_user uid) := opaque
+      | uid start a b still h -> (
+        t    := h.t,
+        mine := (still h.t h.mine).kept child_process h.t h.mine,
+        u    := h.u,
+        v    := h.v,
+        on   := by_case (still h.t h.mine).did (
+          | (same : a.now = b.now) -> carry (is_settled uid h.t h.u h.v) same h.on
+        ) (
+          | (d : harmless_call uid h.t a.now b.now) ->
+            one_call_keeps_it uid h.t h.u h.v a.now b.now d h.on
+        ),
+      )
+
+let one_call_keeps_it :
+  ∀ (uid : nat) (x : task_id) (u : user_namespace_id) (v : user_id)
+      (now later : linux_state) ->
+    harmless_call uid x now later -> is_settled uid x u v now ->
+    is_settled uid x u v later := opaque
+      | uid x u v now later d h -> (
+        space := still_there now later u (one_call_reaches uid x now later d) h.space,
+        meant := it_still_means now later u uid v (
+          one_call_reaches uid x now later d
+        ) h.space h.meant,
+        is := a_call_keeps_it x d.t (is_person u v) d.call d.outcome now later (
+          | (who new : credential) (same : same_person who new)
+            (was : is_person u v who) -> (
+              home  := trans same.home  was.home,
+              user  := trans same.user  was.user,
+              real  := trans same.real  was.real,
+              saved := trans same.saved was.saved,
+            )
+        ) (
+          | (same : x = d.t) ->
+            harmless_stays uid (is_bound d.t now) d.call (d.put same)
+        ) (
+          | (same : x = d.t) (world : environment) (o : task_object) ->
+            it_becomes_the_same uid u v d.call world now d.t o h.meant (d.put same)
+        ) d.did h.is,
+      )
+
+let one_call_reaches :
+  ∀ (uid : nat) (x : task_id) (now later : linux_state) ->
+    harmless_call uid x now later -> reachable now later := opaque
+      | uid x now later d ->
+        and_a_call now now later d.t d.call d.outcome (
+          at_start {link := syscall_transition} {start := now} {now := now} refl
+        ) d.did
+
+let {pub} it_still_means :
+  ∀ (now later : linux_state) (u : user_namespace_id) (uid : nat) (v : user_id) ->
+    reachable now later -> has_entry (now.user_namespaces u) ->
+    user_with_number now u uid = some v -> user_with_number later u uid = some v :=
+  opaque
+    | now later u uid v past there h ->
+      carry (| (e : option uid_map) -> in_the_map e uid = some v) (
+        symm (
+          (history_keeps now later past).maps u there (
+            there_is_a_map (now.uid_maps u) uid v h
+          )
+        )
+      ) h
+
+// user_with_number with the map apart.
+let in_the_map : option uid_map -> nat -> option user_id :=
+  | known n ->
+    elim (
+      | (known : option uid_map) -> option user_id
+    ) none (| (map : uid_map) -> user_of_number map n) known
+
+let there_is_a_map :
+  ∀ (known : option uid_map) (n : nat) (v : user_id) ->
+    in_the_map known n = some v -> has_entry known := opaque
+      | known n v ->
+        elim (
+          | (known : option uid_map) -> in_the_map known n = some v -> has_entry known
+        ) (
+          | (h : none {a := user_id} = some v) ->
+            carry (| (e : option user_id) -> has_entry e) (symm h) refl
+        ) (| (map : uid_map) (h : in_the_map (some map) n = some v) -> refl) known
+
+let it_becomes_the_same :
+  ∀ (uid : nat) (u : user_namespace_id) (v : user_id) (call : syscall)
+      (world : environment) (now : linux_state) (t : task_id) (o : task_object) ->
+    user_with_number now u uid = some v -> is_harmless uid (is_bound t now) call ->
+    now.tasks t = some (active o) -> is_person u v o.credential ->
+    becomes_well (is_person u v) call world now t o := opaque
+      | uid u v call world now t o meant put here was -> (
+        user :=
+          | (number : nat) (new : user_id) (is : call = setresuid number) (
+            there : user_with_number now o.credential.user_namespace_id number = some new
+          ) ->
+            a_person u v new o.credential.user_namespace_id was.home (
+              the_same_one v new (
+                trans (symm meant) (
+                  carry (
+                    | (n : nat) -> user_with_number now u n = some new
+                  ) (carry (is_harmless uid (is_bound t now)) is put) (
+                    carry (
+                      | (w : user_namespace_id) ->
+                        user_with_number now w number = some new
+                    ) was.home there
+                  )
+                )
+              )
+            ),
+        program :=
+          | (file : executable) (is : call = execve) ->
+            a_program_is_him world now t o file u v (
+              carry (is_harmless uid (is_bound t now)) is put o here
+            ) was,
+      )
+
+let a_person :
+  ∀ (u : user_namespace_id) (v new : user_id) (home : user_namespace_id) ->
+    home = u -> new = v ->
+    (home : home = u, user : new = v, real : new = v, saved : new = v) := opaque
+      | u v new home where_ who -> (
+        home  := where_,
+        user  := who,
+        real  := who,
+        saved := who,
+      )
+
+let the_same_one : ∀ (v new : user_id) -> some v = some new -> new = v := opaque
+  | v new h ->
+    symm (
+      carry (
+        | (e : option user_id) ->
+          v = elim (| (e : option user_id) -> user_id) v (| (x : user_id) -> x) e
+      ) h refl
+    )
+
+let a_program_is_him :
+  ∀ (world : environment) (now : linux_state) (t : task_id) (o : task_object)
+      (file : executable) (u : user_namespace_id) (v : user_id) ->
+    o.no_new_privs = true -> is_person u v o.credential ->
+    is_person u v (credentials_after_execve world now t o file) := opaque
+      | world now t o file u v bound was -> (
+        home := was.home,
+        user := a_program_is_the_same_user world now t o file v bound was.user was.real,
+        real := was.real,
+        saved := a_program_is_the_same_user
+          world now t o file v bound was.user was.real,
+      )

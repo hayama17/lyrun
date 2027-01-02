@@ -11,7 +11,7 @@ let env.package.(
   proofs.confinement.later.(kept),
   proofs.confinement.stages.(leads_to),
   proofs.launch.in_each_world.(in_each_world, one_world),
-  proofs.launch.unsharing.(gives_a_root, gives_the_rest, new_root, no_kind),
+  proofs.launch.given.(gives_a_root, gives_the_rest, new_root, no_kind),
   proofs.moves.any_move.(by_this_call),
 )
 

@@ -1,0 +1,95 @@
+// What every quiet step keeps lasts through a run, unless the child has nothing left to do.
+let env.core.(bool.(bool), universe.(type))
+
+let env.std.proof.(truth.(by_case, either, left, right))
+
+let env.package.(
+  model.history.(reachable),
+  model.objects.(task_id, hostname, user_namespace_id),
+  model.state.(linux_state),
+  runtime.call_by_call.(question, call_step, in_calls),
+  runtime.linux.calls.(ends_now, its_calls, makes_call, outsider_calls, settings),
+  runtime.linux.looked_back.(looked_back),
+  runtime.linux.meaning.(renames),
+  runtime.linux.starts.(starts),
+  runtime.linux.calls_stay.(bounds_who_runs),
+  runtime.linux.kept_by_kind.(
+    a_look_keeps, a_start_keeps, a_write_keeps, an_end_keeps, nothing_keeps,
+  ),
+  runtime.linux.kept_by_calls.(a_break_keeps, a_call_keeps),
+  runtime.linux.kept_outside.(nobody_outside_takes_it),
+  runtime.linux.lasting_claims.(lasts_quietly),
+  runtime.permit.(child_process),
+  runtime.program.(ends),
+  runtime.proofs.at_its_calls.(at_its_calls),
+  runtime.proofs.every_step.(every_step, it_keeps, keeps),
+  runtime.tasks.(checks_name, machine, starts_child, writes_name),
+)
+
+let {pub} it_is_kept :
+  ∀ {k : type 0} (same : k -> k -> bool) (key : user_namespace_id -> k)
+      (maker : user_namespace_id) (wanted : settings)
+      (says : question -> task_id -> linux_state -> type 0) (name : hostname)
+      (start : linux_state) (claim : machine reachable start -> type 0) ->
+    bounds_who_runs says -> lasts_quietly wanted.uid claim ->
+    ∀ (now next : in_calls (machine reachable start)) ->
+    at_its_calls (its_calls wanted) now ->
+    call_step {
+      s := machine reachable start
+    } (outsider_calls start) (makes_call start says) (ends_now start) (
+      starts_child reachable (starts wanted.separate) start
+    ) (writes_name reachable (renames name) start) (
+      checks_name reachable (looked_back same key maker start) start
+    ) (its_calls wanted) now next ->
+    claim now.run.linux ->
+    either (claim next.run.linux) (next.run.left child_process = ends) := opaque
+      | {k : type 0} (same : k -> k -> bool) (key : user_namespace_id -> k)
+        (maker : user_namespace_id) (wanted : settings)
+        (says : question -> task_id -> linux_state -> type 0) (name : hostname)
+        (start : linux_state) (claim : machine reachable start -> type 0)
+        (binds : bounds_who_runs says) (lasts : lasts_quietly wanted.uid claim)
+        (now next : in_calls (machine reachable start))
+        (its : at_its_calls (its_calls wanted) now) (
+          d : call_step {
+            s := machine reachable start
+          } (outsider_calls start) (makes_call start says) (ends_now start) (
+            starts_child reachable (starts wanted.separate) start
+          ) (writes_name reachable (renames name) start) (
+            checks_name reachable (looked_back same key maker start) start
+          ) (its_calls wanted) now next
+        ) (h : claim now.run.linux) ->
+          by_case (
+            every_step {s := machine reachable start} (
+              keeps {s := machine reachable start} claim
+            ) (outsider_calls start) (makes_call start says) (ends_now start) (
+              starts_child reachable (starts wanted.separate) start
+            ) (writes_name reachable (renames name) start) (
+              checks_name reachable (looked_back same key maker start) start
+            ) (its_calls wanted) (nothing_keeps wanted start claim lasts) (
+              a_start_keeps wanted start claim lasts
+            ) (a_write_keeps name wanted start claim lasts) (
+              a_look_keeps same key maker wanted start claim lasts
+            ) (an_end_keeps wanted start claim lasts) (
+              nobody_outside_takes_it wanted start claim lasts
+            ) (a_call_keeps says wanted start claim binds lasts) (
+              a_break_keeps says wanted start claim binds lasts
+            ) now next its d
+          ) (
+            | (
+              go : keeps {
+                s := machine reachable start
+              } claim now.run.linux next.run.linux
+            ) ->
+              left {a := claim next.run.linux} {
+                b := next.run.left child_process = ends
+              } (
+                it_keeps {
+                  s := machine reachable start
+                } claim now.run.linux next.run.linux go h
+              )
+          ) (
+            | (over : next.run.left child_process = ends) ->
+              right {a := claim next.run.linux} {
+                b := next.run.left child_process = ends
+              } over
+          )

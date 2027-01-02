@@ -1,0 +1,185 @@
+// What a line means in the parent never changes once it means somebody: a map is written only
+// once, and no user namespace gets another parent.
+let env.core.(
+  num.(nat),
+  proof.(elim, refl),
+  universe.(type),
+)
+
+let env.std.proof.(path.(symm), truth.(carry))
+
+let env.package.(
+  model.history.(reachable),
+  model.objects.(user_id, user_namespace, user_namespace_id),
+  model.state.(id_used,   linux_state,    the_user_namespace),
+  model.table.(has_entry, holds_if_present, impossible, none, option, some),
+  model.uid_maps.(in_the_kernel, last_line, uid_line, uid_map),
+  model.well_formed.(user_namespace_within, well_formed),
+  proofs.confinement.history.(history_keeps),
+  runtime.decisions.asked_users.(looked_up, meant_by),
+)
+
+let {pub} its_meaning_lasts :
+  ∀ (look now : linux_state) (u : user_namespace_id) (line : uid_line) (n : nat)
+      (v : user_id) ->
+    well_formed look -> reachable look now -> has_entry (look.user_namespaces u) ->
+    meant_by look u line n = some v -> meant_by now u line n = some v := opaque
+      | look now u line n v whole past there h ->
+        carry (
+          | (e : option user_namespace) -> found_in e now.uid_maps line n = some v
+        ) (symm ((history_keeps look now past).spaces u there)) (
+          same_if_parent_is_same (
+            look.user_namespaces u
+          ) look.uid_maps now.uid_maps line n v (
+            | (space : user_namespace) (here : look.user_namespaces u = some space)
+              (p : user_namespace_id) (above : space.parent = some p) ->
+                (history_keeps look now past).maps p (
+                  parent_is_there look u space p whole here above
+                )
+          ) h
+        )
+
+let maps_of : type 0 := user_namespace_id -> option uid_map
+
+let in_parent : option uid_map -> uid_line -> nat -> option user_id :=
+  | known line n ->
+    looked_up (
+      elim (| (known : option uid_map) -> option uid_map) none (
+        | (parent : uid_map) -> in_the_kernel parent (last_line line)
+      ) known
+    ) n
+
+let below : option user_namespace_id -> maps_of -> uid_line -> nat -> option user_id :=
+  | parent maps line n ->
+    looked_up (
+      elim (| (p : option user_namespace_id) -> option uid_map) none (
+        | (p : user_namespace_id) ->
+          elim (| (known : option uid_map) -> option uid_map) none (
+            | (parent : uid_map) -> in_the_kernel parent (last_line line)
+          ) (maps p)
+      ) parent
+    ) n
+
+// meant_by with the entry and the maps apart.
+let found_in : option user_namespace -> maps_of -> uid_line -> nat -> option user_id :=
+  | e maps line n ->
+    looked_up (
+      elim (| (e : option user_namespace) -> option uid_map) none (
+        | (space : user_namespace) ->
+          elim (| (p : option user_namespace_id) -> option uid_map) none (
+            | (p : user_namespace_id) ->
+              elim (| (known : option uid_map) -> option uid_map) none (
+                | (parent : uid_map) -> in_the_kernel parent (last_line line)
+              ) (maps p)
+          ) space.parent
+      ) e
+    ) n
+
+let same_if_parent_is_same :
+  ∀ (e : option user_namespace) (old new : maps_of) (line : uid_line) (n : nat)
+      (v : user_id) ->
+    (
+      ∀ (space : user_namespace) ->
+        e = some space ->
+        ∀ (p : user_namespace_id) ->
+        space.parent = some p -> has_entry (old p) -> new p = old p
+    ) ->
+    found_in e old line n = some v -> found_in e new line n = some v := opaque
+      | e old new line n v ->
+        elim (
+          | (e : option user_namespace) ->
+            (
+              ∀ (space : user_namespace) ->
+                e = some space ->
+                ∀ (p : user_namespace_id) ->
+                space.parent = some p -> has_entry (old p) -> new p = old p
+            ) ->
+              found_in e old line n = some v -> found_in e new line n = some v
+        ) (
+          | (
+            same :
+              ∀ (space : user_namespace) ->
+                none {a := user_namespace} = some space ->
+                ∀ (p : user_namespace_id) ->
+                space.parent = some p -> has_entry (old p) -> new p = old p
+          ) (h : none {a := user_id} = some v) -> h
+        ) (
+          | (space : user_namespace) (
+            same :
+              ∀ (s : user_namespace) ->
+                some space = some s ->
+                ∀ (p : user_namespace_id) ->
+                s.parent = some p -> has_entry (old p) -> new p = old p
+          ) -> same_below space.parent old new line n v (same space refl)
+        ) e
+
+let same_below :
+  ∀ (parent : option user_namespace_id) (old new : maps_of) (line : uid_line) (n : nat)
+      (v : user_id) ->
+    (
+      ∀ (p : user_namespace_id) -> parent = some p -> has_entry (old p) -> new p = old p
+    ) ->
+    below parent old line n = some v -> below parent new line n = some v := opaque
+      | parent old new line n v ->
+        elim (
+          | (parent : option user_namespace_id) ->
+            (
+              ∀ (p : user_namespace_id) ->
+                parent = some p -> has_entry (old p) -> new p = old p
+            ) ->
+              below parent old line n = some v -> below parent new line n = some v
+        ) (
+          | (
+            same :
+              ∀ (p : user_namespace_id) ->
+                none {a := user_namespace_id} = some p -> has_entry (old p) ->
+                new p = old p
+          ) (h : none {a := user_id} = some v) -> h
+        ) (
+          | (p : user_namespace_id) (
+            same :
+              ∀ (q : user_namespace_id) ->
+                some p = some q -> has_entry (old q) -> new q = old q
+          ) -> same_map (old p) (new p) line n v (same p refl)
+        ) parent
+
+let same_map :
+  ∀ (old new : option uid_map) (line : uid_line) (n : nat) (v : user_id) ->
+    (has_entry old -> new = old) -> in_parent old line n = some v ->
+    in_parent new line n = some v := opaque
+      | old new line n v ->
+        elim (
+          | (old : option uid_map) ->
+            (has_entry old -> new = old) -> in_parent old line n = some v ->
+              in_parent new line n = some v
+        ) (
+          | (same : 1 ≤ 0 -> new = none {a := uid_map})
+            (h : none {a := user_id} = some v) ->
+              impossible (in_parent new line n = some v) (nobody_is_somebody v h)
+        ) (
+          | (map : uid_map) (same : 0 = 0 -> new = some map)
+            (h : in_parent (some map) line n = some v) ->
+              carry (
+                | (x : option uid_map) -> in_parent x line n = some v
+              ) (symm (same refl)) h
+        ) old
+
+let nobody_is_somebody : ∀ (v : user_id) -> none {a := user_id} = some v -> 1 ≤ 0 :=
+  opaque
+    | v h -> carry (| (e : option user_id) -> has_entry e) (symm h) refl
+
+let parent_is_there :
+  ∀ (now : linux_state) (u : user_namespace_id) (space : user_namespace)
+      (p : user_namespace_id) ->
+    well_formed now -> now.user_namespaces u = some space -> space.parent = some p ->
+    has_entry (now.user_namespaces p) := opaque
+      | now u space p whole here above ->
+        carry (
+          holds_if_present (
+            | (p : user_namespace_id) -> id_used now (the_user_namespace p)
+          )
+        ) above (
+          carry (
+            holds_if_present (user_namespace_within (id_used now))
+          ) here (whole.references (the_user_namespace u))
+        )

@@ -1,0 +1,61 @@
+// After a call that succeeds, the next state is reached.
+let env.core.(bool.(false, true), proof.(elim, refl))
+
+let env.std.proof.truth.(absurd, carry)
+
+let env.package.(
+  model.environment.(environment),
+  model.history.(
+    at_start, syscall_transition, by_call, call_transition_from_evaluator, reachable,
+  ),
+  model.objects.(task_id),
+  model.operations.(apply_operations, operation_sequence),
+  model.state.(linux_state),
+  model.syscalls.(
+    failed, errno, evaluate_syscall, success, syscall, syscall_outcome, syscall_result,
+  ),
+  proofs.histories.(and_a_call),
+  runtime.linux.world_of_calls.(went_well),
+  runtime.linux.after_call.(after_call, succeeds),
+)
+
+let {pub} it_gets_there :
+  ∀ (world : environment) (now later : linux_state) (t : task_id) (call : syscall) ->
+    succeeds world now t call = true -> after_call world now t call = later ->
+    reachable now later := opaque
+      | world now later t call ok same ->
+        carry (reachable now) same (
+          and_a_call now now (after_call world now t call) t call success (
+            at_start {link := syscall_transition} {start := now} {now := now} refl
+          ) (as_answered evaluate_syscall apply_operations world now t call ok)
+        )
+
+// The model is a variable here, or the checker would work out its answer.
+let as_answered :
+  ∀ (go : environment -> linux_state -> task_id -> syscall -> syscall_result)
+      (do : linux_state -> operation_sequence -> linux_state) (world : environment)
+      (now : linux_state) (t : task_id) (call : syscall) ->
+    went_well (go world now t call).outcome = true ->
+    call_transition_from_evaluator go do t call success now (
+      do now (go world now t call).operations
+    ) :=
+  opaque
+    | go do world now t call ok ->
+      by_call {go := go} {do := do} {t := t} {call := call} {
+        a := success
+      } {now := now} {
+        later := do now (go world now t call).operations
+      } {world := world} {r := go world now t call} (
+        refl,
+        it_is_success (go world now t call).outcome ok,
+        refl,
+      )
+
+let it_is_success : ∀ (o : syscall_outcome) -> went_well o = true -> o = success :=
+  opaque
+    | o ->
+      elim (
+        | (o : syscall_outcome) -> went_well o = true -> o = success
+      ) (| (ok : true = true) -> refl) (
+        | (why : errno) (no : false = true) -> absurd (failed why = success) no
+      ) o

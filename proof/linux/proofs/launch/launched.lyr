@@ -11,7 +11,7 @@ let env.package.(
   proofs.histories.(and_a_call, one_after_another),
   proofs.launch.in_order.(in_order),
   proofs.launch.programs.(by_two_calls),
-  proofs.launch.unsharing.(new_root),
+  proofs.launch.given.(new_root),
 )
 
 let {pub} launched :
@@ -29,7 +29,7 @@ let {pub} launched :
 let confines : task_id -> linux_state -> linux_state -> type 0 :=
   | t start ready -> (
     past : reachable start ready,
-    here : new_root every_kind start ready t
+    here : new_root every_kind start ready t,
   )
 
 let joined :

@@ -1,0 +1,109 @@
+// The user of the child at run is the one that config.json means by its number.
+let env.core.(
+  proof.(elim, refl),
+  num.(nat),
+  universe.(type),
+)
+
+let env.std.proof.(path.(symm, trans), truth.(carry))
+
+let env.package.(
+  model.access.(user_with_number),
+  model.history.(reachable),
+  model.objects.(active, task_id, task_object, user_id, user_namespace_id),
+  model.state.(linux_state),
+  model.table.(option, some),
+  model.uid_maps.(uid_line),
+  model.well_formed.(well_formed),
+  proofs.calls.becomes.(is_person),
+  proofs.calls.own_call.(its_credentials),
+  proofs.calls.stays_home.(at_home_in),
+  runtime.decisions.asked_users.(a_yes_lasts, meant_by, reads_numbers),
+  runtime.decisions.meaning_lasts.(its_meaning_lasts),
+  runtime.linux.answers.(comparing),
+  runtime.linux.became_user.(has_become_the_user),
+  runtime.linux.calls.(settings),
+  runtime.linux.users_first.(has_right_users),
+  runtime.permit.(child_process),
+  runtime.tasks.(machine),
+  theorems.lasting.(reachable_preserves_well_formed),
+)
+
+// All three users are the one that config.json means by its number.
+let {pub} is_the_user : settings -> linux_state -> task_object -> type 0 :=
+  | wanted now o -> (
+    meant : meant_by now o.credential.user_namespace_id wanted.uid_line wanted.uid = some o.credential.user,
+    real  : o.credential.real_user  = o.credential.user,
+    saved : o.credential.saved_user = o.credential.user,
+  )
+
+let {pub} it_is_the_user :
+  ∀ (by : comparing) (wanted : settings) (start : linux_state)
+      (m : machine reachable start) (t : task_id) (o : task_object) ->
+    reads_numbers by.numbers (| (n : nat) -> n) -> well_formed start ->
+    has_right_users by wanted start m -> has_become_the_user wanted.uid m ->
+    m.task_of child_process = some t -> m.now.tasks t = some (active o) ->
+    is_the_user wanted m.now o := opaque
+      | by wanted start m t o reads whole r b mine here ->
+        put_together wanted m.now o r.u b.u b.v (
+          carry (at_home_in r.u) (
+            trans (same_entry m.now r.t t (trans (symm r.mine) mine)) here
+          ) r.on.home
+        ) (
+          carry (its_credentials (is_person b.u b.v)) (
+            trans (same_entry m.now b.t t (trans (symm b.mine) mine)) here
+          ) b.on.is
+        ) (
+          | (v : user_id) (h : user_with_number m.now r.u wanted.uid = some v) ->
+            its_meaning_lasts r.look m.now r.u wanted.uid_line wanted.uid v (
+              reachable_preserves_well_formed start r.look whole r.from
+            ) r.on.past r.space (
+              trans (
+                symm (
+                  a_yes_lasts by.numbers (
+                    | (n : nat) -> n
+                  ) wanted.uid_line r.seen r.u r.look m.now reads r.space r.shown r.yes r.on.past wanted.uid
+                )
+              ) h
+            )
+        ) b.on.meant
+
+let put_together :
+  ∀ (wanted : settings) (now : linux_state) (o : task_object) (u w : user_namespace_id)
+      (v : user_id) ->
+    o.credential.user_namespace_id = u -> is_person w v o.credential ->
+    (
+      ∀ (v : user_id) ->
+        user_with_number now u wanted.uid = some v ->
+        meant_by now u wanted.uid_line wanted.uid = some v
+    ) ->
+    user_with_number now w wanted.uid = some v -> is_the_user wanted now o := opaque
+      | wanted now o u w v home is means meant -> (
+        meant := carry (
+          | (x : user_id) ->
+            meant_by now o.credential.user_namespace_id wanted.uid_line wanted.uid
+              = some x
+        ) (symm is.user) (
+          carry (
+            | (x : user_namespace_id) ->
+              meant_by now x wanted.uid_line wanted.uid = some v
+          ) (symm home) (
+            means v (
+              carry (
+                | (x : user_namespace_id) -> user_with_number now x wanted.uid = some v
+              ) (trans (symm is.home) home) meant
+            )
+          )
+        ),
+        real  := trans is.real  (symm is.user),
+        saved := trans is.saved (symm is.user),
+      )
+
+let same_entry :
+  ∀ (now : linux_state) (a b : task_id) ->
+    some a = some b -> now.tasks a = now.tasks b := opaque
+      | now a b h ->
+        carry (| (e : option task_id) -> now.tasks a = now.tasks (the_one a e)) h refl
+
+let the_one : task_id -> option task_id -> task_id :=
+  | t e -> elim (| (e : option task_id) -> task_id) t (| (x : task_id) -> x) e

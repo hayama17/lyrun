@@ -1,0 +1,57 @@
+// Whenever the child is at run it is the one user that its setresuid made of it.
+let env.core.(bool.(bool), universe.(type))
+
+let env.package.(
+  model.history.(reachable),
+  model.objects.(hostname, task_id, user_namespace_id),
+  model.state.(linux_state),
+  model.well_formed.(well_formed),
+  runtime.begins.(all_verified,   has_it_first),
+  runtime.call_by_call.(in_calls, question),
+  runtime.linux.became_user.(a_quiet_step_keeps_the_user, has_become_the_user),
+  runtime.linux.become_gate.(becomes_it, setresuid_gives_it),
+  runtime.linux.calls.(settings),
+  runtime.linux.calls_stay.(bounds_who_runs),
+  runtime.linux.from_then_on.(it_holds_from_then_on),
+  runtime.linux.lyrun_runs.(lyrun_runs),
+  runtime.permit.(child_process, process),
+  runtime.program.(program,      then),
+  runtime.programs.(instruction, lock_down),
+  runtime.proofs.locks_first.(is_run, verified_locks_first),
+  runtime.tasks.(machine),
+  runtime.linux.what_child_holds.(holds_of_the_child, closed_child),
+)
+
+let {pub} the_child_has_become_the_user :
+  ∀ {k : type 0} (same : k -> k -> bool) (key : user_namespace_id -> k)
+      (maker : user_namespace_id) (wanted : settings)
+      (says : question -> task_id -> linux_state -> type 0) (name : hostname)
+      (start : linux_state) ->
+    bounds_who_runs says -> well_formed start ->
+    holds_of_the_child same key maker wanted says name start is_run (
+      has_become_the_user wanted.uid
+    ) :=
+  opaque
+    | {k : type 0} (same : k -> k -> bool) (key : user_namespace_id -> k)
+      (maker : user_namespace_id) (wanted : settings)
+      (says : question -> task_id -> linux_state -> type 0) (name : hostname)
+      (start : linux_state) (binds : bounds_who_runs says)
+      (whole : well_formed start) ->
+        closed_child.close same key maker wanted says name start is_run (
+          has_become_the_user wanted.uid
+        ) (
+          | (ps : process -> program) (first : machine reachable start)
+            (now : in_calls (machine reachable start)) (ok : all_verified ps)
+            (past : lyrun_runs same key maker wanted says name start ps first now)
+            (i otherwise : instruction) (rest : program) (its : is_run i)
+            (turn : now.run.left child_process = then (i, otherwise, rest)) ->
+              it_holds_from_then_on same key maker wanted says name start lock_down is_run (
+                becomes_it wanted.uid
+              ) (has_become_the_user wanted.uid) binds (
+                a_quiet_step_keeps_the_user wanted.uid start
+              ) (setresuid_gives_it wanted says start whole) ps first now (
+                verified_locks_first (ps child_process) (
+                  has_it_first child_process
+                ) (ok child_process)
+              ) past i otherwise rest its turn
+        )

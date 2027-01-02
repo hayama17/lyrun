@@ -1,0 +1,100 @@
+// How to show a claim about every call and its result.
+let env.core.(
+  num.(nat),
+  bool.(bool),
+  proof.(elim),
+  universe.(type),
+)
+
+let env.package.(
+  model.access.(may_set_hostname, may_write_hostname_file),
+  model.environment.(environment),
+  model.objects.(file_descriptor, hostname, other_file, task_id, task_object),
+  model.operations.(change_task, finish_task, one, start_task),
+  model.privileges.(capability_sets, privilege_change),
+  model.state.(linux_state),
+  model.syscalls.(
+    dispatch_syscall, succeed_with_operations, eacces, evaluate_setns, eperm,
+    clone_unshare_flags, evaluate_close, evaluate_capset, evaluate_open,
+    evaluate_open_namespace, evaluate_clone_or_unshare, evaluate_hostname_write,
+    syscall_result, clone, unshare, setns, sethostname, write_hostname_file,
+    write_uid_map_file, open_namespace, open_other, close, capset, prctl, setresuid,
+    execve, exit, syscall, namespace_selector, evaluate_uid_map_write,
+    evaluate_setresuid, evaluate_prctl, evaluate_execve,
+  ),
+  model.uid_maps.(uid_map),
+)
+
+// The same, for a claim that is also about which call it is.
+let {pub} for_each_known_call :
+  ∀ (claim : syscall -> syscall_result -> type 0) (world : environment)
+      (now : linux_state) (t : task_id) (o : task_object) ->
+    (
+      ∀ (f : clone_unshare_flags) ->
+        claim (clone f) (
+          evaluate_clone_or_unshare world now t o f (
+            | (new : task_object) -> start_task (t := world.candidates.task, o := new)
+          )
+        )
+    ) ->
+    (
+      ∀ (f : clone_unshare_flags) ->
+        claim (unshare f) (
+          evaluate_clone_or_unshare world now t o f (
+            | (new : task_object) -> change_task (t := t, o := new)
+          )
+        )
+    ) ->
+    (∀ (d : file_descriptor) -> claim (setns d) (evaluate_setns world now t o d)) ->
+    (
+      ∀ (new : hostname) ->
+        claim (sethostname new) (
+          evaluate_hostname_write now o new eperm (may_set_hostname now o)
+        )
+    ) ->
+    (
+      ∀ (new : hostname) ->
+        claim (write_hostname_file new) (
+          evaluate_hostname_write now o new eacces (
+            may_write_hostname_file world t o.credential
+          )
+        )
+    ) ->
+    (
+      ∀ (m : (target : task_id, lines : uid_map)) ->
+        claim (write_uid_map_file m) (
+          evaluate_uid_map_write world now t o m.target m.lines
+        )
+    ) ->
+    (
+      ∀ (m : (target : task_id, which : namespace_selector)) ->
+        claim (open_namespace m) (
+          evaluate_open_namespace world now t o m.target m.which
+        )
+    ) ->
+    (
+      ∀ (close_on_exec : bool) ->
+        claim (open_other close_on_exec) (
+          evaluate_open world now o (world.can_open_other t) other_file close_on_exec
+        )
+    ) ->
+    (∀ (d : file_descriptor) -> claim (close d) (evaluate_close now o d)) ->
+    (
+      ∀ (sets : capability_sets) -> claim (capset sets) (evaluate_capset now t o sets)
+    ) ->
+    (
+      ∀ (change : privilege_change) ->
+        claim (prctl change) (evaluate_prctl world now t o change)
+    ) ->
+    (
+      ∀ (number : nat) ->
+        claim (setresuid number) (evaluate_setresuid world now t o number)
+    ) ->
+    claim execve (evaluate_execve world now t o) ->
+    claim exit (succeed_with_operations (one (finish_task t))) ->
+    ∀ (call : syscall) -> claim call (dispatch_syscall world now t o call) := opaque
+      | claim world now t o clones unshares enters names writes maps looks opens closes
+        limits changes becomes runs exits call ->
+          elim (
+            | (call : syscall) -> claim call (dispatch_syscall world now t o call)
+          ) clones unshares enters names writes maps looks opens closes limits changes becomes runs exits call

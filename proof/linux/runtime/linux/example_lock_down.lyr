@@ -10,8 +10,9 @@ let env.package.(
   model.state.(linux_state),
   model.uid_maps.(last_line, uid_map),
   model.updates.(put_uid_map),
+  runtime.linux.starts.(everything),
   runtime.linux.calls.(settings),
-  runtime.linux.example.(after_clone),
+  runtime.linux.example_states.(after_clone),
   runtime.linux.trying_calls.(all_go_well_for),
   runtime.program.(child),
   runtime.programs.(lock_down),
@@ -23,8 +24,9 @@ let one_user : uid_map := last_line (inside := 1, outside := 0, count := 1)
 let mapped : linux_state := put_uid_map after_clone (userns 1) one_user
 
 let wanted : settings := (
-  uid       := 1,
-  uid_lines := one_user,
+  separate := everything,
+  uid      := 1,
+  uid_line := (inside := 1, outside := 0, count := 1),
 )
 
 let {pub} setresuid_alone_leaves_them :

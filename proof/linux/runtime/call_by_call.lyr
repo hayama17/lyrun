@@ -24,6 +24,13 @@ let {pub} planned_call : type 0 := (
   // A file in /proc/self/ns.
   | open_my_namespace namespace_selector
   | write_the_map_of_the_child uid_map
+  | after_a_yes                (asked : question, next : syscall)
+)
+
+// What a process asks before a call that could do harm.
+let {pub} question : type 0 := (
+  | are_my_users_right
+  | may_i_run
 )
 
 let {pub} is_enough : planned_call -> syscall_outcome -> type 0 :=
@@ -32,7 +39,9 @@ let {pub} is_enough : planned_call -> syscall_outcome -> type 0 :=
       | (c : syscall) -> o = success
     ) (| (c : syscall) -> 0 = 0) (
       | (k : namespace_selector) -> o = success
-    ) (| (l : uid_map) -> o = success) p
+    ) (| (l : uid_map) -> o = success) (
+      | (m : (asked : question, next : syscall)) -> o = success
+    ) p
 
 let {pub} call_list : type 0 := (
   | no_call

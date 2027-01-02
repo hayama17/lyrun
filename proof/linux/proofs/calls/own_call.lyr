@@ -1,0 +1,129 @@
+// A call keeps its own task the user that it was, apart from a few calls.
+let env.core.(proof.(refl), universe.(type))
+
+let env.std.(proof.truth.(carry))
+
+let env.package.(
+  model.container.(every_kind),
+  model.environment.(environment),
+  model.history.(call_transition),
+  model.objects.(
+    active, credential, finished, task_entry, task_id, task_object, userns,
+  ),
+  model.operations.(
+    apply_operations, change_task, create_file_table, create_namespace,
+    create_open_file, create_user_namespace, finish_task, operation, start_task,
+    write_file_table, write_namespace, write_uid_map,
+  ),
+  model.state.(linux_state),
+  model.syscalls.(
+    dispatch_syscall, evaluate_syscall, syscall, syscall_outcome, syscall_result,
+  ),
+  model.table.(has_entry, none, option, some),
+  proofs.calls.at_home.(keeps_the_person, leaves_it_there, result_is_fine),
+  proofs.calls.bounds.(seal, sealed, unseal),
+  proofs.calls.each_call.(by_running),
+  proofs.calls.other_tasks.(lawful_here),
+  proofs.calls.staying.(a_call_that_stays_is_fine, becomes_well, stays_put),
+  proofs.confinement.every_call.(a_call_is_lawful),
+  proofs.confinement.stages.(leads_to),
+  proofs.moves.any_move.(by_this_call),
+  proofs.moves.still_true.(changes_well, still_true),
+  proofs.operations.(every_implies),
+)
+
+// The task is there, or it has ended.
+let {pub} its_credentials : (credential -> type 0) -> option task_entry -> type 0 :=
+  | claim none              -> 1 ≤ 0
+  | claim (some (active o)) -> claim o.credential
+  | _ (some finished)       -> 0 = 0
+
+let {pub} it_is_there :
+  ∀ (claim : credential -> type 0) (e : option task_entry) ->
+    its_credentials claim e -> has_entry e := opaque
+      | claim none h     -> h
+      | claim (some _) _ -> refl
+
+let {pub} its_own_call :
+  ∀ (x t : task_id) (claim : credential -> type 0) (call : syscall)
+      (outcome : syscall_outcome) (now later : linux_state) ->
+    x = t -> keeps_the_person claim -> stays_put call ->
+    (
+      ∀ (world : environment) (o : task_object) ->
+        now.tasks t = some (active o) -> claim o.credential ->
+        becomes_well claim call world now t o
+    ) ->
+    call_transition t call outcome now later -> its_credentials claim (now.tasks x) ->
+    its_credentials claim (later.tasks x) := opaque
+      | x t claim call outcome now later same keeps put becomes did was ->
+        by_this_call evaluate_syscall apply_operations (
+          its_credentials claim (later.tasks x)
+        ) (fine_and_lawful now t claim) now later t call outcome (
+          | (world : environment) -> (
+            lawful := a_call_is_lawful now (userns 0) every_kind world t call,
+            fine   := fine_call world now t claim call keeps put (becomes world) (
+              carry (| (y : task_id) -> its_credentials claim (now.tasks y)) same was
+            ),
+          )
+        ) (
+          | (r : syscall_result) (a : r.outcome = outcome)
+            (ends : apply_operations now r.operations = later)
+            (h : fine_and_lawful now t claim r) ->
+              carry (| (s : linux_state) -> its_credentials claim (s.tasks x)) ends (
+                still_true now x (its_credentials claim) refl (
+                  it_is_there claim (now.tasks x) was
+                ) r.operations (
+                  unseal (lawful_here now t) r h.lawful later (
+                    leads_to now r.operations later ends
+                  )
+                ).fresh (
+                  every_implies (leaves_it_there claim) (
+                    changes_well x (its_credentials claim)
+                  ) (fine_is_well x claim) r.operations (
+                    unseal (result_is_fine claim) r h.fine
+                  )
+                ) now was
+              )
+        ) did
+
+let fine_and_lawful :
+  linux_state -> task_id -> (credential -> type 0) -> syscall_result -> type 0 :=
+  | now t claim r -> (
+    lawful : sealed (lawful_here now t) r,
+    fine   : sealed (result_is_fine claim) r,
+  )
+
+let fine_call :
+  ∀ (world : environment) (now : linux_state) (t : task_id)
+      (claim : credential -> type 0) (call : syscall) ->
+    keeps_the_person claim -> stays_put call ->
+    (
+      ∀ (o : task_object) ->
+        now.tasks t = some (active o) -> claim o.credential ->
+        becomes_well claim call world now t o
+    ) ->
+    its_credentials claim (now.tasks t) ->
+    sealed (result_is_fine claim) (evaluate_syscall world now t call) := opaque
+      | world now t claim call keeps put becomes was ->
+        by_running (sealed (result_is_fine claim)) now t (
+          | (o : task_object) -> dispatch_syscall world now t o call
+        ) (seal refl) (
+          | (o : task_object) (found : now.tasks t = some (active o)) ->
+            a_call_that_stays_is_fine claim world now t o call keeps (
+              carry (its_credentials claim) found was
+            ) (becomes o found (carry (its_credentials claim) found was)) put
+        )
+
+let fine_is_well :
+  ∀ (x : task_id) (claim : credential -> type 0) (op : operation) ->
+    leaves_it_there claim op -> changes_well x (its_credentials claim) op := opaque
+      | _ _ (start_task _) h -> h
+      | _ _ (change_task _) h -> | same -> h
+      | _ _ (finish_task _) h -> h
+      | _ _ (create_namespace _) h -> h
+      | _ _ (write_namespace _) h -> h
+      | _ _ (create_user_namespace _) h -> h
+      | _ _ (create_file_table _) h -> h
+      | _ _ (write_file_table _) h -> h
+      | _ _ (create_open_file _) h -> h
+      | _ _ (write_uid_map _) h -> h

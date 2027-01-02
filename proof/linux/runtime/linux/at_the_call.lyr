@@ -1,0 +1,89 @@
+// What is known of a process at run comes together at its call. All of it stays open here, or the
+// checker would look into it.
+let env.core.(bool.(bool), universe.(type))
+
+let env.std.proof.(truth.(carry, left))
+
+let env.package.(
+  model.history.(reachable),
+  model.objects.(task_id, active, hostname, task_object, user_namespace_id),
+  model.state.(linux_state),
+  model.syscalls.(syscall_outcome),
+  model.table.(some),
+  runtime.begins.(all_verified),
+  runtime.call_by_call.(question, call_list, in_calls, planned_call, then_call),
+  runtime.linux.calls.(makes_call, settings),
+  runtime.linux.last_yes.(the_last_yes),
+  runtime.linux.lyrun_runs.(lyrun_runs),
+  runtime.permit.(child_process, process),
+  runtime.program.(program,      then),
+  runtime.programs.(instruction, run),
+  runtime.tasks.(machine),
+  runtime.linux.what_child_holds.(holds_of_the_child, closed_child),
+  runtime.linux.what_makes_ready.(makes_ready,        closed_moment),
+  runtime.linux.what_is_ready.(ready_when_it_calls,   closed_call),
+  runtime.linux.what_child_runs.(the_child_runs,      closed_place),
+)
+
+let {pub} at_the_call :
+  ∀ {k : type 0} (same : k -> k -> bool) (key : user_namespace_id -> k)
+      (maker : user_namespace_id) (wanted : settings)
+      (says : question -> task_id -> linux_state -> type 0) (name : hostname)
+      (start : linux_state) (place : process -> machine reachable start -> type 0)
+      (one two : machine reachable start -> type 0)
+      (late_one late_two : instruction -> type 0)
+      (ready : linux_state -> task_id -> type 0) ->
+    late_one run -> late_two run ->
+    the_child_runs same key maker wanted says name start place ->
+    holds_of_the_child same key maker wanted says name start late_one one ->
+    holds_of_the_child same key maker wanted says name start late_two two ->
+    makes_ready says start place one two ready ->
+    ready_when_it_calls same key maker wanted says name start ready := opaque
+      | {k : type 0} (same : k -> k -> bool) (key : user_namespace_id -> k)
+        (maker : user_namespace_id) (wanted : settings)
+        (says : question -> task_id -> linux_state -> type 0) (name : hostname)
+        (start : linux_state) (place : process -> machine reachable start -> type 0)
+        (one two : machine reachable start -> type 0)
+        (late_one late_two : instruction -> type 0)
+        (ready : linux_state -> task_id -> type 0) (is_one : late_one run)
+        (is_two : late_two run)
+        (within : the_child_runs same key maker wanted says name start place) (
+          has_one : holds_of_the_child same key maker wanted says name start late_one one
+        ) (
+          has_two : holds_of_the_child same key maker wanted says name start late_two two
+        ) (all : makes_ready says start place one two ready) ->
+          closed_call.close same key maker wanted says name start ready (
+            | (ps : process -> program) (first : machine reachable start)
+              (now : in_calls (machine reachable start)) (ok : all_verified ps)
+              (past : lyrun_runs same key maker wanted says name start ps first now)
+              (w : process) (otherwise : instruction) (rest : program)
+              (c : planned_call) (later : call_list) (o : syscall_outcome)
+              (next : machine reachable start)
+              (turn : now.run.left w = then (run, otherwise, rest))
+              (due : now.doing w = then_call (c, later))
+              (d : makes_call start says w c o now.run.linux next) (q : task_object)
+              (alive : now.run.linux.now.tasks d.t = some (active q)) ->
+                closed_moment.open says start place one two ready all now.run.linux w d.t q alive d.actor (
+                  closed_place.open
+                    same key maker wanted says name start place within ps first now ok
+                    past w otherwise rest turn
+                ) (
+                  the_last_yes
+                    same key maker wanted says name start ps first now past w otherwise
+                    rest c later o next turn due d
+                ) (
+                  | (it : w = child_process) ->
+                    closed_child.open same key maker wanted says name start late_one one has_one ps first now ok past run otherwise rest is_one (
+                      carry (
+                        | (x : process) -> now.run.left x = then (run, otherwise, rest)
+                      ) it turn
+                    )
+                ) (
+                  | (it : w = child_process) ->
+                    closed_child.open same key maker wanted says name start late_two two has_two ps first now ok past run otherwise rest is_two (
+                      carry (
+                        | (x : process) -> now.run.left x = then (run, otherwise, rest)
+                      ) it turn
+                    )
+                )
+          )

@@ -1,0 +1,19 @@
+// A claim about the child that every quiet step keeps.
+let env.core.(num.(nat), universe.(type))
+
+let env.package.(
+  model.history.(reachable),
+  model.objects.(task_id),
+  model.state.(linux_state),
+  model.table.(some),
+  runtime.linux.quiet.(quiet),
+  runtime.permit.(child_process),
+  runtime.tasks.(machine),
+)
+
+let {pub} lasts_quietly :=
+  | {start : linux_state} (uid : nat) (claim : machine reachable start -> type 0)
+    : type 0 ->
+      ∀ (a b : machine reachable start) ->
+        (∀ (x : task_id) -> a.task_of child_process = some x -> quiet uid x a b) ->
+        claim a -> claim b

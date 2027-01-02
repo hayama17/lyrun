@@ -1,0 +1,243 @@
+// A program of the child that passes the check locks down before it runs anything.
+let env.core.(
+  bool.(bool, true),
+  proof.(elim, refl),
+  universe.(type),
+)
+
+let env.std.proof.(path.(symm), truth.(absurd, carry, either, left, right))
+
+let env.package.(
+  runtime.knowing.(each),
+  runtime.program.(
+    adds, child, covers, facts, gives, locked, needs, nothing, program, verify,
+  ),
+  runtime.programs.(
+    spawn, write_maps, hear_ready, publish, kill_child, hear_born, hear_mapped,
+    check_name, set_name, say_ready, hear_published, take_permit, lock_down, run,
+    find_child, claim_permit, send_permit, hear_run, give_up, instruction,
+  ),
+  runtime.proofs.comes_first.(comes_first, verified_comes_first),
+)
+
+let {pub} is_run : instruction -> type 0 :=
+  | i ->
+    elim (
+      | (i : instruction) -> type 0
+    ) (1 ≤ 0) (1 ≤ 0) (1 ≤ 0) (1 ≤ 0) (1 ≤ 0) (1 ≤ 0) (1 ≤ 0) (1 ≤ 0) (1 ≤ 0) (1 ≤ 0) (
+      1 ≤ 0
+    ) (1 ≤ 0) (1 ≤ 0) (0 = 0) (1 ≤ 0) (1 ≤ 0) (1 ≤ 0) (1 ≤ 0) (1 ≤ 0) i
+
+let is_not_locked : facts -> type 0 :=
+  | known -> (known (locked child) = true -> 1 ≤ 0)
+
+let {pub} verified_locks_first :
+  ∀ (p : program) (has : bool) ->
+    verify child p nothing has = true -> comes_first lock_down is_run p := opaque
+      | p has ok ->
+        verified_comes_first lock_down is_run is_not_locked (
+          not_yet   := not_yet,
+          it_or_not := it_locks_or_not,
+        ) p nothing has ok (absurd (1 ≤ 0))
+
+let not_yet :
+  ∀ (i : instruction) (known : facts) ->
+    covers (needs child i) known = true -> is_not_locked known -> is_run i -> 1 ≤ 0 :=
+  opaque
+    | i known ok n ->
+      elim (
+        | (i : instruction) ->
+          (needs child i (locked child) = true -> known (locked child) = true) ->
+            is_run i -> 1 ≤ 0
+      ) (
+        | (h : needs child spawn (locked child) = true -> known (locked child) = true)
+          (l : 1 ≤ 0) -> l
+      ) (
+        | (
+          h :
+            needs child write_maps (locked child) = true -> known (locked child) = true
+        ) (l : 1 ≤ 0) -> l
+      ) (
+        | (
+          h :
+            needs child hear_ready (locked child) = true -> known (locked child) = true
+        ) (l : 1 ≤ 0) -> l
+      ) (
+        | (h : needs child publish (locked child) = true -> known (locked child) = true)
+          (l : 1 ≤ 0) -> l
+      ) (
+        | (
+          h :
+            needs child kill_child (locked child) = true -> known (locked child) = true
+        ) (l : 1 ≤ 0) -> l
+      ) (
+        | (
+          h : needs child hear_born (locked child) = true -> known (locked child) = true
+        ) (l : 1 ≤ 0) -> l
+      ) (
+        | (
+          h :
+            needs child hear_mapped (locked child) = true -> known (locked child) = true
+        ) (l : 1 ≤ 0) -> l
+      ) (
+        | (
+          h :
+            needs child check_name (locked child) = true -> known (locked child) = true
+        ) (l : 1 ≤ 0) -> l
+      ) (
+        | (
+          h : needs child set_name (locked child) = true -> known (locked child) = true
+        ) (l : 1 ≤ 0) -> l
+      ) (
+        | (
+          h : needs child say_ready (locked child) = true -> known (locked child) = true
+        ) (l : 1 ≤ 0) -> l
+      ) (
+        | (
+          h :
+            needs child hear_published (locked child) = true ->
+              known (locked child) = true
+        ) (l : 1 ≤ 0) -> l
+      ) (
+        | (
+          h :
+            needs child take_permit (locked child) = true -> known (locked child) = true
+        ) (l : 1 ≤ 0) -> l
+      ) (
+        | (
+          h : needs child lock_down (locked child) = true -> known (locked child) = true
+        ) (l : 1 ≤ 0) -> l
+      ) (
+        | (h : needs child run (locked child) = true -> known (locked child) = true)
+          (l : 0 = 0) -> n (h refl)
+      ) (
+        | (
+          h :
+            needs child find_child (locked child) = true -> known (locked child) = true
+        ) (l : 1 ≤ 0) -> l
+      ) (
+        | (
+          h :
+            needs child claim_permit (locked child) = true ->
+              known (locked child) = true
+        ) (l : 1 ≤ 0) -> l
+      ) (
+        | (
+          h :
+            needs child send_permit (locked child) = true -> known (locked child) = true
+        ) (l : 1 ≤ 0) -> l
+      ) (
+        | (
+          h : needs child hear_run (locked child) = true -> known (locked child) = true
+        ) (l : 1 ≤ 0) -> l
+      ) (
+        | (h : needs child give_up (locked child) = true -> known (locked child) = true)
+          (l : 1 ≤ 0) -> l
+      ) i (each (needs child i) known ok (locked child))
+
+let it_locks_or_not :
+  ∀ (i : instruction) (known : facts) (claim : type 0) ->
+    covers (needs child i) known = true -> is_not_locked known ->
+    (is_not_locked (adds known (gives child i)) -> claim) ->
+    either (i = lock_down) claim := opaque
+      | i known claim ok n ->
+        elim (
+          | (i : instruction) ->
+            (is_not_locked (adds known (gives child i)) -> claim) ->
+              either (i = lock_down) claim
+        ) (
+          | (go : is_not_locked (adds known (gives child spawn)) -> claim) ->
+            right (go n)
+        ) (
+          | (go : is_not_locked (adds known (gives child write_maps)) -> claim) ->
+            right (go n)
+        ) (
+          | (go : is_not_locked (adds known (gives child hear_ready)) -> claim) ->
+            right (go n)
+        ) (
+          | (go : is_not_locked (adds known (gives child publish)) -> claim) ->
+            right (go n)
+        ) (
+          | (go : is_not_locked (adds known (gives child kill_child)) -> claim) ->
+            right (go n)
+        ) (
+          | (go : is_not_locked (adds known (gives child hear_born)) -> claim) ->
+            right (go n)
+        ) (
+          | (go : is_not_locked (adds known (gives child hear_mapped)) -> claim) ->
+            right (go n)
+        ) (
+          | (go : is_not_locked (adds known (gives child check_name)) -> claim) ->
+            right (go n)
+        ) (
+          | (go : is_not_locked (adds known (gives child set_name)) -> claim) ->
+            right (go n)
+        ) (
+          | (go : is_not_locked (adds known (gives child say_ready)) -> claim) ->
+            right (go n)
+        ) (
+          | (go : is_not_locked (adds known (gives child hear_published)) -> claim) ->
+            right (go n)
+        ) (
+          | (go : is_not_locked (adds known (gives child take_permit)) -> claim) ->
+            right (go n)
+        ) (
+          | (go : is_not_locked (adds known (gives child lock_down)) -> claim) ->
+            left refl
+        ) (
+          | (go : is_not_locked (adds known (gives child run)) -> claim) -> right (go n)
+        ) (
+          | (go : is_not_locked (adds known (gives child find_child)) -> claim) ->
+            right (go n)
+        ) (
+          | (go : is_not_locked (adds known (gives child claim_permit)) -> claim) ->
+            right (go n)
+        ) (
+          | (go : is_not_locked (adds known (gives child send_permit)) -> claim) ->
+            right (go n)
+        ) (
+          | (go : is_not_locked (adds known (gives child hear_run)) -> claim) ->
+            right (go n)
+        ) (
+          | (go : is_not_locked (adds known (gives child give_up)) -> claim) ->
+            right (go n)
+        ) i
+
+let {pub} the_lock_or_not :
+  ∀ (i : instruction) -> either (i = lock_down) (i = lock_down -> 1 ≤ 0) := opaque
+    | i ->
+      elim (
+        | (i : instruction) -> either (i = lock_down) (i = lock_down -> 1 ≤ 0)
+      ) (right (| (h : spawn = lock_down) -> carry is_the_lock (symm h) refl)) (
+        right (| (h : write_maps = lock_down) -> carry is_the_lock (symm h) refl)
+      ) (
+        right (| (h : hear_ready = lock_down) -> carry is_the_lock (symm h) refl)
+      ) (right (| (h : publish = lock_down) -> carry is_the_lock (symm h) refl)) (
+        right (| (h : kill_child = lock_down) -> carry is_the_lock (symm h) refl)
+      ) (right (| (h : hear_born = lock_down) -> carry is_the_lock (symm h) refl)) (
+        right (| (h : hear_mapped = lock_down) -> carry is_the_lock (symm h) refl)
+      ) (
+        right (| (h : check_name = lock_down) -> carry is_the_lock (symm h) refl)
+      ) (right (| (h : set_name = lock_down) -> carry is_the_lock (symm h) refl)) (
+        right (| (h : say_ready = lock_down) -> carry is_the_lock (symm h) refl)
+      ) (
+        right (| (h : hear_published = lock_down) -> carry is_the_lock (symm h) refl)
+      ) (
+        right (| (h : take_permit = lock_down) -> carry is_the_lock (symm h) refl)
+      ) (left refl) (
+        right (| (h : run = lock_down) -> carry is_the_lock (symm h) refl)
+      ) (right (| (h : find_child = lock_down) -> carry is_the_lock (symm h) refl)) (
+        right (| (h : claim_permit = lock_down) -> carry is_the_lock (symm h) refl)
+      ) (
+        right (| (h : send_permit = lock_down) -> carry is_the_lock (symm h) refl)
+      ) (
+        right (| (h : hear_run = lock_down) -> carry is_the_lock (symm h) refl)
+      ) (right (| (h : give_up = lock_down) -> carry is_the_lock (symm h) refl)) i
+
+let is_the_lock : instruction -> type 0 :=
+  | i ->
+    elim (
+      | (i : instruction) -> type 0
+    ) (1 ≤ 0) (1 ≤ 0) (1 ≤ 0) (1 ≤ 0) (1 ≤ 0) (1 ≤ 0) (1 ≤ 0) (1 ≤ 0) (1 ≤ 0) (1 ≤ 0) (
+      1 ≤ 0
+    ) (1 ≤ 0) (0 = 0) (1 ≤ 0) (1 ≤ 0) (1 ≤ 0) (1 ≤ 0) (1 ≤ 0) (1 ≤ 0) i

@@ -12,9 +12,9 @@ let env.package.(
   model.table.(has_entry),
   model.well_formed.(well_formed),
   proofs.confinement.history.(history_keeps),
-  runtime.decisions.lasting.(
-    a_yes_gives_it, has_its_own_name, it_lasts, looks, still_there, whole,
-  ),
+  runtime.decisions.lasting.(a_yes_gives_it, has_its_own_name, it_lasts, whole),
+  runtime.decisions.space_stays.(still_there),
+  runtime.decisions.three_looks.(looks),
   runtime.decisions.look.(tells_apart),
   runtime.linux.meaning.(any_look, anything_holds),
   runtime.tasks.(are_looking, looking),

@@ -1,0 +1,23 @@
+// What the last call of the look finds behind it.
+let env.core.(bool.(bool), universe.(type))
+
+let env.package.(
+  model.history.(reachable),
+  model.objects.(task_id, user_namespace_id),
+  model.state.(linux_state),
+  runtime.decisions.three_looks.(looks),
+)
+
+// The calls of the look lie behind, and nothing but the answer is left.
+let {pub} looked_back :
+  ∀ {k : type 0} ->
+    (k -> k -> bool) -> (user_namespace_id -> k) -> user_namespace_id -> linux_state ->
+    task_id -> linux_state -> linux_state -> type 0 :=
+  | {k : type 0} (same : k -> k -> bool) (key : user_namespace_id -> k)
+    (maker : user_namespace_id) (start : linux_state) (t : task_id)
+    (a b : linux_state) -> (
+      before : linux_state,
+      from   : reachable start before,
+      saw    : looks same key maker t before a,
+      still  : a = b,
+    )

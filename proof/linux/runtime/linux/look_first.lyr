@@ -1,0 +1,49 @@
+// What the look at its map gives, and every quiet step keeps, holds of the child whenever it
+// locks down or runs the program.
+let env.core.(bool.(bool), universe.(type))
+
+let env.package.(
+  model.history.(reachable),
+  model.objects.(task_id, hostname, user_namespace_id),
+  model.state.(linux_state),
+  runtime.begins.(all_verified,   has_it_first),
+  runtime.call_by_call.(question, in_calls),
+  runtime.linux.calls.(settings),
+  runtime.linux.lyrun_runs.(lyrun_runs),
+  runtime.linux.users_gate.(is_the_gate),
+  runtime.permit.(child_process, process),
+  runtime.program.(program),
+  runtime.programs.(hear_mapped),
+  runtime.proofs.looks_first.(needs_its_users, verified_looks_first),
+  runtime.tasks.(machine),
+  runtime.linux.from_then_on.(gives_it, it_holds_from_then_on),
+  runtime.linux.lasting_claims.(lasts_quietly),
+  runtime.linux.calls_stay.(bounds_who_runs),
+  runtime.linux.what_child_holds.(holds_of_the_child, closed_child),
+)
+
+let {pub} from_the_look_on :
+  ∀ {k : type 0} (same : k -> k -> bool) (key : user_namespace_id -> k)
+      (maker : user_namespace_id) (wanted : settings)
+      (says : question -> task_id -> linux_state -> type 0) (name : hostname)
+      (start : linux_state) (claim : machine reachable start -> type 0) ->
+    bounds_who_runs says -> lasts_quietly wanted.uid claim ->
+    gives_it wanted says start hear_mapped is_the_gate claim ->
+    holds_of_the_child same key maker wanted says name start needs_its_users (claim) :=
+  opaque
+    | {k : type 0} (same : k -> k -> bool) (key : user_namespace_id -> k)
+      (maker : user_namespace_id) (wanted : settings)
+      (says : question -> task_id -> linux_state -> type 0) (name : hostname)
+      (start : linux_state) (claim : machine reachable start -> type 0)
+      (binds : bounds_who_runs says) (lasts : lasts_quietly wanted.uid claim)
+      (g : gives_it wanted says start hear_mapped is_the_gate claim) ->
+        closed_child.close same key maker wanted says name start needs_its_users claim (
+          | (ps : process -> program) (first : machine reachable start)
+            (now : in_calls (machine reachable start)) (ok : all_verified ps)
+            (past : lyrun_runs same key maker wanted says name start ps first now) ->
+              it_holds_from_then_on same key maker wanted says name start hear_mapped needs_its_users is_the_gate claim binds lasts g ps first now (
+                verified_looks_first (ps child_process) (
+                  has_it_first child_process
+                ) (ok child_process)
+              ) past
+        )

@@ -1,0 +1,235 @@
+// What a process has left of its calls is the end of a list that its instruction has. So
+// what holds of every call in those lists holds of whatever anybody calls next.
+let env.core.(proof.(elim, refl), universe.(type))
+
+let env.std.proof.(path.(symm, trans), truth.(by_case, carry, either, left, right))
+
+let env.package.(
+  model.syscalls.(syscall_outcome),
+  model.table.(impossible),
+  runtime.begins.(at_first),
+  runtime.call_by_call.(
+    begins_to, call_history, call_list, call_step, in_calls, is_enough, no_call,
+    planned_call, then_call,
+  ),
+  runtime.permit.(process),
+  runtime.program.(ends, program, then),
+  runtime.programs.(instruction),
+  runtime.proofs.turn_of.(every_step_is_a_turn, turn_of),
+  runtime.together.(together),
+)
+
+let {pub} is_rest_of : call_list -> call_list -> type 0 :=
+  | rest all ->
+    elim (| (all : call_list) -> type 0) (rest = no_call) (
+      | (m : (planned_call, call_list)) (later : type 0) ->
+        either (rest = then_call m) later
+    ) all
+
+let {pub} all_of_it : ∀ (l : call_list) -> is_rest_of l l := opaque
+  | l ->
+    elim (| (l : call_list) -> is_rest_of l l) refl (
+      | (m : (planned_call, call_list)) (h : is_rest_of m.1 m.1) -> left refl
+    ) l
+
+let {pub} one_less_left :
+  ∀ (c : planned_call) (rest all : call_list) ->
+    is_rest_of (then_call (c, rest)) all -> is_rest_of rest all := opaque
+      | c rest all ->
+        elim (
+          | (all : call_list) ->
+            is_rest_of (then_call (c, rest)) all -> is_rest_of rest all
+        ) (
+          | (h : then_call (c, rest) = no_call) ->
+            impossible (rest = no_call) (carry is_over (symm h) refl)
+        ) (
+          | (m : (planned_call, call_list))
+            (later : is_rest_of (then_call (c, rest)) m.1 -> is_rest_of rest m.1) (
+              h : either (then_call (c, rest) = then_call m) (
+                is_rest_of (then_call (c, rest)) m.1
+              )
+            ) ->
+              right (
+                by_case h (
+                  | (same : then_call (c, rest) = then_call m) ->
+                    carry (
+                      | (l : call_list) -> is_rest_of (but_the_first l) m.1
+                    ) (symm same) (all_of_it m.1)
+                ) later
+              )
+        ) all
+
+let is_over : call_list -> type 0 :=
+  | l ->
+    elim (| (l : call_list) -> type 0) (0 = 0) (
+      | (m : (planned_call, call_list)) (r : type 0) -> 1 ≤ 0
+    ) l
+
+let but_the_first : call_list -> call_list :=
+  | l ->
+    elim (| (l : call_list) -> call_list) no_call (
+      | (m : (planned_call, call_list)) (r : call_list) -> m.1
+    ) l
+
+let {pub} at_its_calls :=
+  | {s : type 0} (lists : process -> instruction -> call_list -> type 0)
+    (now : in_calls s) : type 0 ->
+      ∀ (w : process) (m : (instruction, instruction, program)) ->
+        now.run.left w = then m ->
+        (all : call_list, its : lists w m.0 all, part : is_rest_of (now.doing w) all)
+
+let {pub} always_at_its_calls :
+  ∀ {s : type 0} (outside : (process -> program) -> s -> s -> type 0)
+      (makes : process -> planned_call -> syscall_outcome -> s -> s -> type 0)
+      (dying : process -> s -> s -> type 0)
+      (starts writes checks : process -> s -> s -> type 0)
+      (lists : process -> instruction -> call_list -> type 0) (ps : process -> program)
+      (start : s) (now : in_calls s) ->
+    call_history outside makes dying starts writes checks lists ps start now ->
+    at_its_calls lists now := opaque
+      | {s : type 0} (outside : (process -> program) -> s -> s -> type 0)
+        (makes : process -> planned_call -> syscall_outcome -> s -> s -> type 0)
+        (dying : process -> s -> s -> type 0)
+        (starts writes checks : process -> s -> s -> type 0)
+        (lists : process -> instruction -> call_list -> type 0)
+        (ps : process -> program) (start : s) (now : in_calls s) (
+          past : call_history outside makes dying starts writes checks lists ps start now
+        ) ->
+          elim (
+            | (now : in_calls s) (
+              past : call_history outside makes dying starts writes checks lists ps start now
+            ) -> at_its_calls lists now
+          ) (
+            | {now : in_calls s} (
+              h : (
+                first : now.run = at_first ps start,
+                goes  : ∀ (w : process) -> begins_to lists w (ps w) (now.doing w),
+              )
+            ) (w : process) (m : (instruction, instruction, program))
+              (turn : now.run.left w = then m) ->
+                just_begun lists w (ps w) (now.doing w) m (
+                  trans (
+                    carry (| (r : together s) -> ps w = r.left w) (symm h.first) refl
+                  ) turn
+                ) (h.goes w)
+          ) (
+            | {now next : in_calls s} (
+              h : (
+                call_history outside makes dying starts writes checks lists ps start now,
+                call_step outside makes dying starts writes checks lists now next,
+              )
+            ) (before : at_its_calls lists now) (w : process) ->
+              after_a_turn makes lists w now next before (
+                every_step_is_a_turn
+                  outside makes dying starts writes checks lists w now next h.1
+              )
+          ) past
+
+let its_rest :=
+  | (lists : process -> instruction -> call_list -> type 0) (w : process)
+    (i : instruction) (l : call_list) : type 0 -> (
+      all  : call_list,
+      its  : lists w i all,
+      part : is_rest_of l all,
+    )
+
+let after_a_turn :
+  ∀ {s : type 0}
+      (makes : process -> planned_call -> syscall_outcome -> s -> s -> type 0)
+      (lists : process -> instruction -> call_list -> type 0) (w : process)
+      (now next : in_calls s) ->
+    at_its_calls lists now -> turn_of makes lists w now next ->
+    ∀ (m : (instruction, instruction, program)) ->
+    next.run.left w = then m -> its_rest lists w m.0 (next.doing w) := opaque
+      | {s : type 0}
+        (makes : process -> planned_call -> syscall_outcome -> s -> s -> type 0)
+        (lists : process -> instruction -> call_list -> type 0) (w : process)
+        (now next : in_calls s) (before : at_its_calls lists now)
+        (d : turn_of makes lists w now next) (m : (instruction, instruction, program))
+        (turn : next.run.left w = then m) ->
+          elim (
+            | (d : turn_of makes lists w now next) ->
+              its_rest lists w m.0 (next.doing w)
+          ) (
+            | (
+              h : (
+                left  : next.run.left w = now.run.left w,
+                doing : next.doing w = now.doing w,
+              )
+            ) ->
+              carry (its_rest lists w m.0) (symm h.doing) (
+                before w m (trans (symm h.left) turn)
+              )
+          ) (
+            | {c : planned_call} {rest : call_list} {o : syscall_outcome} (
+              h : (
+                left   : next.run.left w = now.run.left w,
+                due    : now.doing w = then_call (c, rest),
+                enough : is_enough c o,
+                did    : makes w c o now.run.linux next.run.linux,
+                goes   : next.doing w = rest,
+              )
+            ) ->
+              carry (its_rest lists w m.0) (symm h.goes) (
+                without_the_first lists w m.0 c rest (
+                  carry (its_rest lists w m.0) h.due (
+                    before w m (trans (symm h.left) turn)
+                  )
+                )
+              )
+          ) (
+            | {n : (instruction, instruction, program)} (
+              h : (
+                turn   : now.run.left w = then n,
+                all    : now.doing w = no_call,
+                left   : next.run.left w = n.1.1,
+                begins : begins_to lists w n.1.1 (next.doing w),
+              )
+            ) ->
+              just_begun lists w n.1.1 (next.doing w) m (
+                trans (symm h.left) turn
+              ) h.begins
+          ) (
+            | {n : (instruction, instruction, program)} (
+              h : (
+                turn   : now.run.left w = then n,
+                left   : next.run.left w = then (n.1.0, n.1.0, ends),
+                begins : lists w n.1.0 (next.doing w),
+              )
+            ) ->
+              just_begun lists w (
+                then (n.1.0, n.1.0, ends)
+              ) (next.doing w) m (trans (symm h.left) turn) h.begins
+          ) (
+            | (h : (left : next.run.left w = ends, last : 0 = 0)) ->
+              impossible (its_rest lists w m.0 (next.doing w)) (
+                carry is_at_its_end (trans (symm h.left) turn) refl
+              )
+          ) d
+
+let without_the_first :
+  ∀ (lists : process -> instruction -> call_list -> type 0) (w : process)
+      (i : instruction) (c : planned_call) (rest : call_list) ->
+    its_rest lists w i (then_call (c, rest)) -> its_rest lists w i rest := opaque
+      | lists w i c rest h -> (
+        all  := h.all,
+        its  := h.its,
+        part := one_less_left c rest h.all h.part,
+      )
+
+let just_begun :
+  ∀ (lists : process -> instruction -> call_list -> type 0) (w : process) (p : program)
+      (l : call_list) (m : (instruction, instruction, program)) ->
+    p = then m -> begins_to lists w p l -> its_rest lists w m.0 l := opaque
+      | lists w p l m same begins -> (
+        all  := l,
+        its  := carry (| (p : program) -> begins_to lists w p l) same begins,
+        part := all_of_it l,
+      )
+
+// Nothing for ends, and a contradiction for anything else.
+let {pub} is_at_its_end : program -> type 0 :=
+  | p ->
+    elim (| (p : program) -> type 0) (0 = 0) (
+      | (m : (instruction, instruction, program)) (r : type 0) -> 1 ≤ 0
+    ) p

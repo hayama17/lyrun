@@ -34,14 +34,8 @@ let env.package.(
   proofs.calls.each_call.(by_running),
   proofs.calls.execve.(by_execve),
   proofs.table.(put_here),
+  theorems.ready.(is_ready),
 )
-
-// The question before execve: no_new_privs is on, and the permitted set is in the limit.
-let {pub} is_ready : (capability -> bool) -> task_object -> type 0 :=
-  | limit o -> (
-    bound : o.no_new_privs = true,
-    fits  : required_capabilities_covered o.credential.permitted limit = true,
-  )
 
 // What is true of the program that runs, in the user namespace where the task was.
 let {pub} is_limited :

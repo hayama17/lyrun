@@ -1,0 +1,65 @@
+// What is known of the child and the last yes make the container ready.
+let env.core.(bool.(bool), num.(nat))
+
+let env.std.proof.(truth.(carry))
+
+let env.package.(
+  model.history.(reachable),
+  model.objects.(capability),
+  model.state.(linux_state),
+  model.table.(some),
+  model.well_formed.(well_formed),
+  runtime.decisions.asked_users.(reads_numbers),
+  runtime.decisions.limited_run.(compares_sets, yes_is_ready),
+  runtime.call_by_call.(may_i_run),
+  runtime.linux.answers.(closed_answers, answers, comparing, limit_of),
+  runtime.linux.calls.(settings),
+  runtime.linux.container_ready.(container_ready),
+  runtime.linux.meaning.(newly_rooted),
+  runtime.linux.ready_user.(it_is_the_user),
+  runtime.permit.(child_process, process),
+  runtime.present.(there_is),
+  runtime.tasks.(inside),
+  runtime.linux.what_makes_ready.(makes_ready, closed_moment),
+  runtime.linux.users_first.(has_right_users),
+  runtime.linux.became_user.(has_become_the_user),
+)
+
+let {pub} it_is_ready :
+  ∀ (by : comparing) (wanted : settings) (start : linux_state) ->
+    well_formed start -> reads_numbers by.numbers (| (n : nat) -> n) ->
+    compares_sets by.sets (| (set : capability -> bool) -> set) ->
+    makes_ready (answers by wanted start) start (
+      inside reachable (newly_rooted wanted.separate start) start
+    ) (
+      has_right_users by wanted start
+    ) (has_become_the_user wanted.uid) (container_ready wanted start) :=
+  opaque
+    | by wanted start whole reads sets ->
+      closed_moment.close (answers by wanted start) start (
+        inside reachable (newly_rooted wanted.separate start) start
+      ) (
+        has_right_users by wanted start
+      ) (has_become_the_user wanted.uid) (container_ready wanted start) (
+        | m w t q alive actor within yes right_ became -> (
+          o        := q,
+          here     := alive,
+          isolated := there_is (
+            newly_rooted wanted.separate start m.now
+          ) (m.task_of child_process) t (
+            carry (| (x : process) -> m.task_of x = some t) within.it actor
+          ) within.here,
+          limited := (
+            yes_is_ready by.sets (
+              | (set : capability -> bool) -> set
+            ) (limit_of wanted) t m.now sets (
+              closed_answers.open by wanted start may_i_run t m.now yes
+            ) q alive
+          ).ready,
+          user := it_is_the_user by wanted start m t q reads whole (
+            (right_ within.it)
+          ) ((became within.it)) (
+            carry (| (x : process) -> m.task_of x = some t) within.it actor
+          ) alive,
+        )
+      )

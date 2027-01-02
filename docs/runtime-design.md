@@ -17,7 +17,6 @@
 7. 実行時検査もプログラムの命令にする。検査に失敗したときの動きも、検証の対象になる。
 8. デーモンを持たない。`create` と `start` は別のプロセスとして始まり、仕事が済むと終わる。
 9. 最初のリリースは、新しい User Namespace を必須にする。
-
 10. 安全性の判定は、証明と実行で同じ関数を使う。次の節の原則に従う。
 
 ## 設計原則: 安全性の判定を共有する
@@ -269,7 +268,8 @@ lyrun の 3 本のプログラムだけでなく、`verify` を通るすべて�
 
 | 仮定 | コードの場所 | 扱い |
 | --- | --- | --- |
-| 起動前の Linux の状態が `well_formed` である | `safe_on_linux`、`checked_on_linux`、`lyrun_is_safe` の前提 | 残す |
+| 起動前の Linux の状態が `well_formed` である | `safe_on_linux`、`checked_on_linux`、`lyrun_is_safe`、`ready_at_execve` の前提 | 残す |
+| 番号の比較と、capability の集合の比較が正しい | `ready_at_execve` の前提 `reads_numbers` と `compares_sets` | 残す。実行側は文字列とビットで比べるためだ |
 | 起動前に、作成側の User Namespace がある | `checked_on_linux` と `lyrun_is_safe` の前提 | 残す。create が fd を開いておくことで満たす |
 | 読んだ番号が同じことと、同じ User Namespace であることが一致する | `checked_on_linux` と `lyrun_is_safe` の前提 `tells_apart` | 残す。比べる間は fd を開いておく |
 | lyrun のプロセスは、仕事が残っている間、命令の列にある syscall だけを呼ぶ | `linux/calls.lyr` の `calls_of` | 残す。列が実装と合うことは、段階 4 で照合する |
@@ -347,6 +347,8 @@ lyrun の別のプロセスも、命令の途中に割り込む。割り込む�
 - その書き込みは、起動前からあった Namespace と、作成側から上の UTS の名前を変えない
 - `run` に着いたプロセスは、最初に着いたプロセスである
 
+`execve` を呼ぶときの状態は、同じ実行についての別の定理 `ready_at_execve` が言う。「コンテナのプログラムが始まるときの状態」の節に書いた。
+
 途中で失敗したときに残るものの例を示す。
 
 | 命令 | 残るもの |
@@ -397,7 +399,7 @@ lyrun の別のプロセスも、命令の途中に割り込む。割り込む�
 - **自分で変えないこと**: 判定と `execve` の間に、lyrun 自身は権限を変える syscall を呼ばない。これは証明ではなく、`runtime/child/program.lyr` の 1 つの関数を読んで確かめる。
 - **省略できないこと**: C の `execve` を束縛しているのは、判定をする関数だけである。権限は一度成り立てば続く性質ではないので、`set_name` と違い、判定の結果を値として渡さない。
 - **信頼すること**: `prctl` と `capget` が、今の権限を返すこと。ビットの比較が、capability の集合の比較と同じであること。
-- **実行全体の定理との関係**: `lyrun_is_safe` は、この判定の結果をまだ使っていない。
+- **実行全体の定理との関係**: `ready_at_execve` の `limited` が、この判定の結果を使う。
 - **言わないこと**: プログラムが後で新しい User Namespace を作ると、その中ではすべての capability を持つ。上限は、`execve` した User Namespace の中だけの話である。
 
 `limit` は、段階 2 では uid から決める。root なら全部、そうでなければ空とする。段階 3 で `config.json` の capability を使う。
@@ -407,6 +409,41 @@ root でない uid では、`lock_down` が `setresuid` の直後に `capset` �
 残るものが無いことは、`runtime/linux/no_power.lyr` で証明した。
 
 bounding は、まだ落とさない。`no_new_privs` が付いた Task は、`execve` で permitted を増やせないためである。`config.json` が bounding を指定できるようになる段階 3 で扱う。
+
+### コンテナのプログラムが始まるときの状態
+
+`execve` を呼ぶときに成り立つべきことを、`runtime/linux/container_ready.lyr` の `container_ready` に 1 つにまとめた。rootfs などの保証は、ここに項目を足していく。
+
+| 項目 | 言うこと |
+| --- | --- |
+| `isolated` | 子は、起動前には無かった User Namespace の下にいる。設定で分けた種類の Namespace は、どれもその下にある User Namespace が所有する |
+| `limited` | `no_new_privs` が付いていて、permitted が上限に収まっている |
+| `user` | 実 uid、実効 uid、保存 uid が、設定の対応表で `uid` が指すユーザーである |
+
+`runtime/linux/ready_at_execve.lyr` の `ready_at_execve` が、次のことを言う。対象は `lyrun_is_safe` と同じ実行 `lyrun_runs` である。
+
+> lyrun のどの実行でも、生きている Task がコンテナのために `execve` を呼ぶとき、その Task は `container_ready` を満たしている
+
+- **いつの話か**: `run` に着いた時ではなく、`execve` を呼ぶ時である。最後の判定は、その 2 つの間にあるためだ。
+- **生きている Task に限る理由**: モデルは、終わった Task の呼び出しも `ESRCH` の失敗として 1 手に数える。その Task には、言うべき状態が無い。
+- **分ける種類**: `isolated` は、設定が分けるとした種類についてだけ言う。分けなかった Network は、ホストと共有している。
+- **root の `limited`**: 上限がまだ「すべての capability」なので、`no_new_privs` が付いていることしか言わない。段階 3 で `config.json` の capability を上限に使う。
+- **setuid のファイル**: `user` は `execve` の直前までの話である。ただし、`no_new_privs` が付いていれば、`execve` が setuid のファイルを実行してもユーザーは変わらない。`theorems/execve_user.lyr` で証明した。
+- **空の約束ではないこと**: `runtime/linux/example_ready.lyr` に、起動したホストから実際の syscall で `container_ready` まで届く例がある。その `execve` が成功することは `example_execve.lyr` にある。
+
+`proof/linux/check.sh` は、項目ごとに定義を 1 か所壊し、証明が落ちることを確かめる。
+
+#### 崩れ方で確かめ方を変える
+
+`container_ready` に足す条件は、誰が崩せるかで 3 つに分ける。
+
+| 崩れ方 | 例 | 確かめ方 |
+| --- | --- | --- |
+| 一度成り立てば続く | Namespace の隔離、uid の対応表 | いつ確かめてもよい。続くことを証明する |
+| 自分だけが崩せる | capability、`no_new_privs`、uid、共有していない fd の表 | 確かめた後に、自分が崩す syscall を呼ばないことを証明する |
+| 他人も崩せる | rootfs、Mount の一部 | 直前に確かめるだけでは足りない。先に、他人が崩せない状態を作る |
+
+段階 3 で条件を足すときは、先にこの表のどれに当たるかを決める。
 
 ### 言わないこと
 
@@ -451,7 +488,7 @@ bounding は、まだ落とさない。`no_new_privs` が付いた Task は、`e
 - **省略できないこと**: 実行側の `become` は、判定が真のときにしか作れない値 `right_users` を受け取る。`set_name` と同じ方法である。
 - **信頼すること**: `/proc/self/uid_map` が、今ある対応表を、親の User Namespace から見た番号で示すこと。2 つの文字列が同じなら、同じ番号であること。
 - **gid**: 実行側は `gid_map` も同じ関数で判定する。Linux Model に Group が無いので、意味は証明していない。
-- **実行全体の定理との関係**: `lyrun_is_safe` は、この判定の結果をまだ使っていない。`verify` が言うのは、`lock_down` の前に必ず `hear_mapped` が成功することまでである。
+- **実行全体の定理との関係**: `ready_at_execve` の `user` が、この判定の結果を使う。
 
 ## 最初のリリースが対応する設定
 

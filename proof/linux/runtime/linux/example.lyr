@@ -10,24 +10,21 @@ let env.package.(
   model.state.(linux_state),
   model.syscalls.(clone, evaluate_syscall, sethostname, success),
   runtime.linux.meaning.(renames),
-  runtime.linux.starts.(by_clone, everything, starts),
+  runtime.linux.starts.(by_clone, everything, separating, starts),
+  runtime.linux.example_states.(after_clone),
 )
-
-let {pub} after_clone : linux_state := apply_operations booted (
-  evaluate_syscall open_world booted (task 0) (clone everything)
-).operations
 
 let {pub} after_name : linux_state := apply_operations after_clone (
   evaluate_syscall open_world after_clone (task 1) (sethostname (name 5))
 ).operations
 
-let {pub} a_clone_succeeds : starts (task 0) (task 1) booted after_clone :=
-  opaque by_clone {go := evaluate_syscall} {
-    do := apply_operations
+let {pub} a_clone_succeeds : starts everything (task 0) (task 1) booted after_clone :=
+  opaque by_clone {go := evaluate_syscall} {do := apply_operations} {
+    f := separating everything
   } {t := task 0} {x := task 1} {now := booted} {
     later := after_clone
   } {world := open_world} {
-    r := evaluate_syscall open_world booted (task 0) (clone everything)
+    r := evaluate_syscall open_world booted (task 0) (clone (separating everything))
   } (refl, refl, refl, refl)
 
 let {pub} a_name_is_written : renames (name 5) (task 1) after_clone after_name :=

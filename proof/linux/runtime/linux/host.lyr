@@ -1,33 +1,209 @@
-// What one call of the programs does to the namespaces of the host.
-let env.core.(proof.(refl), universe.(type))
-
-let env.package.(
-  model.container.(every_kind),
-  model.history.(call_transition, reachable),
-  model.objects.(namespace_id, namespace_kind, task_id),
-  model.state.(id_used, linux_state, the_namespace),
-  model.syscalls.(success, syscall),
-  model.well_formed.(well_formed),
-  proofs.launch.not_under.(is_outside),
-  proofs.launch.unsharing.(new_root),
-  theorems.isolation.(outside_lasts, the_outside_is_safe),
+// What a rename by the programs does to the namespaces of the host.
+let env.core.(
+  bool.(true),
+  proof.(elim, refl),
+  universe.(type),
 )
 
-// A task under a root that was not there at the start changes nothing that was.
-let {pub} a_call_from_inside :
-  ∀ (start a b : linux_state) (t : task_id) (c : syscall) ->
-    well_formed start -> reachable start a -> new_root every_kind start a t ->
-    call_transition t c success a b ->
+let env.std.proof.(path.(symm), truth.(carry))
+
+let env.package.(
+  model.access.(has_sys_admin_on_owner, may_set_hostname),
+  model.container.(belongs_under, confined, object_confined, under),
+  model.environment.(environment),
+  model.history.(call_transition, reachable),
+  model.objects.(
+    active, hostname, namespace_id, namespace_kind, namespace, task_entry, task_id,
+    task_object, user_namespace_id, uts,
+  ),
+  model.operations.(apply_operations, one, write_namespace),
+  model.state.(id_used, linux_state, the_namespace),
+  model.syscalls.(
+    dispatch_syscall, eperm, errno, esrch, evaluate_hostname_write, evaluate_syscall,
+    reject_without_operations, require_condition_or_fail, sethostname,
+    succeed_with_operations, success, syscall_result,
+  ),
+  model.table.(impossible, option, some, there_and),
+  model.well_formed.(well_formed),
+  proofs.calls.bounds.(seal, sealed, unseal),
+  proofs.calls.each_call.(by_running),
+  proofs.calls.rules.(by_ask, by_find),
+  proofs.confinement.outside.(outside),
+  proofs.confinement.setns.(power_reaches),
+  proofs.confinement.stages.(leads, leads_to, led_to),
+  proofs.launch.not_under.(is_outside),
+  proofs.launch.given.(new_root),
+  proofs.moves.any_move.(by_this_call),
+  proofs.table.(at_put_by_identity),
+  theorems.isolation.(outside_lasts),
+)
+
+// A task under a root that was not there at the start renames nothing that was, also if it
+// shares the UTS namespace of the host: its capabilities end at the root.
+let {pub} a_rename_from_inside :
+  ∀ (kinds : namespace_kind -> type 0) (start a b : linux_state) (t : task_id)
+      (name : hostname) ->
+    well_formed start -> reachable start a -> new_root kinds start a t ->
+    call_transition t (sethostname name) success a b ->
     ∀ (k : namespace_kind) (m : namespace_id k) ->
     id_used start (the_namespace (k := k, n := m)) ->
     b.namespaces k m = a.namespaces k m := opaque
-      | start a b t c h past mine did k m there ->
-        the_outside_is_safe a b mine.root every_kind t (
-          call    := c,
-          outcome := success,
-          did     := did
-        ) mine.here k m refl (
-          outside_lasts start a mine.root k m h past (
-            is_outside start h mine.root mine.new k m there
+      | kinds start a b t name h past mine did k m there ->
+        by_this_call evaluate_syscall apply_operations (
+          b.namespaces k m = a.namespaces k m
+        ) (sealed (spares_outside a mine.root)) a b t (sethostname name) success (
+          | (world : environment) ->
+            a_rename_spares kinds a mine.root t name mine.here world
+        ) (
+          | (r : syscall_result) (ok : r.outcome = success)
+            (same : apply_operations a r.operations = b)
+            (kept : sealed (spares_outside a mine.root) r) ->
+              unseal (spares_outside a mine.root) r kept b (
+                leads_to a r.operations b same
+              ) k m (
+                outside_lasts start a mine.root k m h past (
+                  is_outside start h mine.root mine.new k m there
+                )
+              )
+        ) did
+
+let spares_outside : linux_state -> user_namespace_id -> syscall_result -> type 0 :=
+  | now root r ->
+    ∀ (later : linux_state) ->
+      leads now r.operations later ->
+      ∀ (k : namespace_kind) (m : namespace_id k) ->
+      outside now root k m -> later.namespaces k m = now.namespaces k m
+
+let refused_spares :
+  ∀ (now : linux_state) (root : user_namespace_id) (why : errno) ->
+    spares_outside now root (reject_without_operations why) := opaque
+      | now root why later same k m out ->
+        carry (| (s : linux_state) -> s.namespaces k m = now.namespaces k m) (
+          led_to now (reject_without_operations why).operations later same
+        ) refl
+
+let a_rename_spares :
+  ∀ (kinds : namespace_kind -> type 0) (now : linux_state) (root : user_namespace_id)
+      (t : task_id) (name : hostname) ->
+    confined now root kinds t ->
+    ∀ (world : environment) ->
+    sealed (spares_outside now root) (
+      evaluate_syscall world now t (sethostname name)
+    ) :=
+  opaque
+    | kinds now root t name mine world ->
+      by_running (sealed (spares_outside now root)) now t (
+        | (o : task_object) -> dispatch_syscall world now t o (sethostname name)
+      ) (seal (refused_spares now root esrch)) (
+        | (o : task_object) (found : now.tasks t = some (active o)) ->
+          seal (
+            a_write_spares now root o name (
+              (
+                carry (
+                  there_and (
+                    | (life : task_entry) ->
+                      elim (
+                        | (life : task_entry) -> type 0
+                      ) (object_confined now root kinds) (0 = 0) life
+                  )
+                ) found mine
+              ).user
+            )
           )
-        )
+      )
+
+let a_write_spares :
+  ∀ (now : linux_state) (root : user_namespace_id) (o : task_object)
+      (name : hostname) ->
+    under now root o.credential.user_namespace_id ->
+    spares_outside now root (
+      evaluate_hostname_write now o name eperm (may_set_hostname now o)
+    ) :=
+  opaque
+    | now root o name here ->
+      by_find (spares_outside now root) (now.namespaces uts (o.namespaces uts)) esrch (
+        | (old : namespace uts) ->
+          require_condition_or_fail (may_set_hostname now o) eperm (
+            succeed_with_operations (
+              one (
+                write_namespace (
+                  k := uts,
+                  n := o.namespaces uts,
+                  o := (
+                    owner_user_namespace_id := old.owner_user_namespace_id,
+                    content                 := name,
+                  ),
+                )
+              )
+            )
+          )
+      ) (refused_spares now root esrch) (
+        | (old : namespace uts)
+          (there : now.namespaces uts (o.namespaces uts) = some old) ->
+            by_ask (spares_outside now root) (may_set_hostname now o) eperm (
+              succeed_with_operations (
+                one (
+                  write_namespace (
+                    k := uts,
+                    n := o.namespaces uts,
+                    o := (
+                      owner_user_namespace_id := old.owner_user_namespace_id,
+                      content                 := name,
+                    ),
+                  )
+                )
+              )
+            ) (refused_spares now root eperm) (
+              | (ok : may_set_hostname now o = true) ->
+                only_its_own now root (o.namespaces uts) (
+                  owner_user_namespace_id := old.owner_user_namespace_id,
+                  content                 := name,
+                ) (power_reaches now root o.credential uts (o.namespaces uts) here ok)
+            )
+      )
+
+let only_its_own :
+  ∀ (now : linux_state) (root : user_namespace_id) (n : namespace_id uts)
+      (new : namespace uts) ->
+    belongs_under now root uts n ->
+    spares_outside now root (
+      succeed_with_operations (one (write_namespace (k := uts, n := n, o := new)))
+    ) :=
+  opaque
+    | now root n new mine later same k m out ->
+      carry (| (s : linux_state) -> s.namespaces k m = now.namespaces k m) (
+        led_to now (one (write_namespace (k := uts, n := n, o := new))) later same
+      ) (
+        at_put_by_identity (
+          | (k : namespace_kind) (m : namespace_id k) (e : option (namespace k)) ->
+            outside now root k m -> e = now.namespaces k m
+        ) now.namespaces uts n new k m (
+          | (out : outside now root uts n) ->
+            impossible (some new = now.namespaces uts n) (
+              in_and_out now root uts (now.namespaces uts n) mine out
+            )
+        ) (| (out : outside now root k m) -> refl) out
+      )
+
+let in_and_out :
+  ∀ (now : linux_state) (root : user_namespace_id) (k : namespace_kind)
+      (e : option (namespace k)) ->
+    there_and (| (o : namespace k) -> under now root o.owner_user_namespace_id) e ->
+    there_and (
+      | (o : namespace k) -> under now root o.owner_user_namespace_id -> 1 ≤ 0
+    ) e ->
+    1 ≤ 0 := opaque
+      | now root k e ->
+        elim (
+          | (e : option (namespace k)) ->
+            there_and (
+              | (o : namespace k) -> under now root o.owner_user_namespace_id
+            ) e ->
+              there_and (
+                | (o : namespace k) -> under now root o.owner_user_namespace_id -> 1 ≤ 0
+              ) e ->
+              1 ≤ 0
+        ) (| (a b : 1 ≤ 0) -> a) (
+          | (o : namespace k) (a : under now root o.owner_user_namespace_id)
+            (b : under now root o.owner_user_namespace_id -> 1 ≤ 0) -> b a
+        ) e

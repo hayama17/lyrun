@@ -1,0 +1,19 @@
+// A user namespace is never taken away.
+let env.std.proof.(path.(symm), truth.(carry))
+
+let env.package.(
+  model.history.(reachable),
+  model.objects.(user_namespace, user_namespace_id),
+  model.state.(linux_state),
+  model.table.(has_entry, option),
+  proofs.confinement.history.(history_keeps),
+)
+
+let {pub} still_there :
+  ∀ (a b : linux_state) (u : user_namespace_id) ->
+    reachable a b -> has_entry (a.user_namespaces u) ->
+    has_entry (b.user_namespaces u) := opaque
+      | a b u past there ->
+        carry (| (e : option user_namespace) -> has_entry e) (
+          symm ((history_keeps a b past).spaces u there)
+        ) there

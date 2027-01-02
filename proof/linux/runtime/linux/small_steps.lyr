@@ -8,7 +8,7 @@ let env.package.(
   model.syscalls.(exit, success, syscall, syscall_outcome),
   model.table.(some),
   proofs.histories.(and_a_call),
-  runtime.call_by_call.(planned_call),
+  runtime.call_by_call.(planned_call, question),
   runtime.linux.calls.(ends_now, makes_call, outsider_calls),
   runtime.permit.(process),
   runtime.program.(program),
@@ -17,14 +17,14 @@ let env.package.(
 )
 
 let {pub} linux_is_small :
-  ∀ (start : linux_state) ->
+  ∀ (start : linux_state) (says : question -> task_id -> linux_state -> type 0) ->
     small {
       s := machine reachable start
     } (
       goes_on reachable start
-    ) (outsider_calls start) (makes_call start) (ends_now start) :=
+    ) (outsider_calls start) (makes_call start says) (ends_now start) :=
   opaque
-    | start -> (
+    | start says -> (
       still :=
         | (a : machine reachable start) -> (
           past := nothing_happens a.now,
@@ -39,7 +39,7 @@ let {pub} linux_is_small :
           ),
       inner :=
         | (w : process) (p : planned_call) (o : syscall_outcome)
-          (a b : machine reachable start) (d : makes_call start w p o a b) -> (
+          (a b : machine reachable start) (d : makes_call start says w p o a b) -> (
             past := one_call a.now b.now d.t d.c o d.did,
             kept := d.kept,
           ),

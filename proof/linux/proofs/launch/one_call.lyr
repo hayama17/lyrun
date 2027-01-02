@@ -11,7 +11,7 @@ let env.package.(
   proofs.confinement.history.(history_keeps),
   proofs.histories.(and_a_call),
   proofs.launch.if_it_gives.(if_it_gives_a_root, if_it_gives_the_rest),
-  proofs.launch.unsharing.(new_root, no_kind),
+  proofs.launch.given.(new_root, no_kind),
   proofs.launch.all_worlds.(first_in_each_world, second_in_each_world),
 )
 

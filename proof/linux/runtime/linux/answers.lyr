@@ -1,0 +1,139 @@
+// What is so when lyrun gets a yes before a call that could do harm. Its decisions are the
+// functions in runtime/decisions, and what they are asked about is what Linux has shown.
+let env.core.(
+  bool.(bool, false, true),
+  num.(nat),
+  proof.(elim, refl),
+  universe.(type),
+)
+
+let env.std.proof.truth.(carry)
+
+let env.package.(
+  model.history.(
+    at_start, call_transition, reachable, reflexive_transitive_closure,
+    syscall_transition,
+  ),
+  model.objects.(active, capability, task_id, task_object, user_namespace_id),
+  model.state.(linux_state),
+  model.syscalls.(syscall,   syscall_outcome),
+  model.table.(has_entry,    some),
+  model.uid_maps.(last_line, uid_line),
+  proofs.calls.stays_home.(a_call_leaves_it_at_home, at_home_in),
+  proofs.calls.staying.(stays_put),
+  proofs.histories.(and_a_call, induction_on_transitions),
+  runtime.call_by_call.(question),
+  runtime.decisions.asked_users.(is_shown, says_yes),
+  runtime.decisions.limited_run.(looks_at_itself),
+  runtime.linux.calls.(settings),
+)
+
+// How the runtime compares two numbers, and two sets of capabilities.
+let {pub} comparing : type 0 := (
+  numbers : nat -> nat -> bool,
+  sets    : (capability -> bool) -> (capability -> bool) -> bool,
+)
+
+// shortcut: root may keep every capability, until stage 3 of docs/runtime-plan.md reads
+// them from config.json.
+let {pub} limit_of : settings -> capability -> bool :=
+  | wanted c ->
+    elim (| (uid : nat) -> bool) true (| (n : nat) (r : bool) -> false) wanted.uid
+
+// What each yes stands for, closed for the same reason as in lyrun_runs.lyr.
+let {pub} closed_answers :
+  (
+    says :
+      comparing -> settings -> linux_state -> question -> task_id -> linux_state ->
+        type 0,
+    close :
+      ∀ (by : comparing) (wanted : settings) (start : linux_state) (q : question)
+          (x : task_id) (now : linux_state) ->
+        what_it_says by wanted start q x now -> says by wanted start q x now,
+    open :
+      ∀ (by : comparing) (wanted : settings) (start : linux_state) (q : question)
+          (x : task_id) (now : linux_state) ->
+        says by wanted start q x now -> what_it_says by wanted start q x now,
+  ) :=
+  opaque (
+    says  := what_it_says,
+    close :=
+      | (by : comparing) (wanted : settings) (start : linux_state) (q : question)
+        (x : task_id) (now : linux_state) (h : what_it_says by wanted start q x now) ->
+          h,
+    open :=
+      | (by : comparing) (wanted : settings) (start : linux_state) (q : question)
+        (x : task_id) (now : linux_state) (h : what_it_says by wanted start q x now) ->
+          h,
+  )
+
+let {pub} answers :
+  comparing -> settings -> linux_state -> question -> task_id -> linux_state ->
+    type 0 := closed_answers.says
+
+let {pub} what_it_says :
+  comparing -> settings -> linux_state -> question -> task_id -> linux_state ->
+    type 0 :=
+  | by wanted start q x now ->
+    elim (| (q : question) -> type 0) (sees_its_users by wanted start x now) (
+      looks_at_itself by.sets (
+        | (set : capability -> bool) -> set
+      ) (limit_of wanted) x now
+    ) q
+
+// The task read its map at some moment before, and made only calls since then that leave it
+// in its user namespace.
+let {pub} sees_its_users :
+  comparing -> settings -> linux_state -> task_id -> linux_state -> type 0 :=
+  | by wanted start x now -> (
+    look  : linux_state,
+    o     : task_object,
+    seen  : uid_line,
+    from  : reachable start look,
+    here  : look.tasks x = some (active o),
+    shown : is_shown look o.credential.user_namespace_id (last_line seen),
+    yes   : says_yes by.numbers (| (n : nat) -> n) wanted.uid_line seen,
+    on    : home_goes_on x look now,
+  )
+
+let {pub} at_home_calls : task_id -> linux_state -> linux_state -> type 0 :=
+  | x a b -> (
+    t       : task_id,
+    call    : syscall,
+    outcome : syscall_outcome,
+    put     : x = t -> stays_put call,
+    did     : call_transition t call outcome a b,
+  )
+
+let {pub} home_goes_on : task_id -> linux_state -> linux_state -> type 0 :=
+  | x -> reflexive_transitive_closure (at_home_calls x)
+
+let {pub} is_at_home :=
+  | (x : task_id) (u : user_namespace_id) (look now : linux_state) : type 0 -> (
+    past : reachable look now,
+    home : at_home_in u (now.tasks x),
+  )
+
+let {pub} one_call_at_home :
+  ∀ (x : task_id) (u : user_namespace_id) (look now later : linux_state) ->
+    at_home_calls x now later -> is_at_home x u look now -> is_at_home x u look later :=
+  opaque
+    | x u look now later d h -> (
+      past := and_a_call look now later d.t d.call d.outcome h.past d.did,
+      home :=
+        a_call_leaves_it_at_home x d.t u d.call d.outcome now later d.put d.did h.home,
+    )
+
+let {pub} home_is_kept :
+  ∀ (x : task_id) (u : user_namespace_id) (look now : linux_state) ->
+    at_home_in u (look.tasks x) -> home_goes_on x look now -> is_at_home x u look now :=
+  opaque
+    | x u look now home on ->
+      induction_on_transitions (at_home_calls x) (is_at_home x u look) look (
+        one_call_at_home x u look
+      ) (
+        past := at_start {
+          link := syscall_transition
+        } {start := look} {now := look} refl,
+        home := home,
+      ) now on
