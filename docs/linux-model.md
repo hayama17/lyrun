@@ -457,4 +457,39 @@ Linux に「コンテナ」というオブジェクトは無い。モデルで�
 - ホスト名の変更の通知が漏れないこと。Linux では、通知が UTS Namespace ごとに分かれていない
 - PID、Mount、IPC、cgroup の隔離。どれもまだモデルに無い
 - `execve` と UID の対応表の書き込み。起動手順からも抜けている
-- `runtime/` の C が、この手順のとおりに動くこと。対応は、目で確かめただけである
+- `runtime/` の C が、いつもこの手順のとおりに動くこと。次の節の記録で、いくつかの実行を見ただけである
+
+## 実装の記録
+
+実装がモデルの手順どおりに動くかを、実際の実行で照らす。今は記録を取るところまでできた。記録をモデルの入力に変えて照合するのは、これからである。
+
+`runtime/observe.c` は、lyrun を外から `ptrace` で止めながら動かし、次のことを書き出す。`runtime/sys.c` には手を入れていないので、実装の側で呼び出しを書き漏らすことはない。
+
+- どの Task が、どのフラグで呼び、成功したか
+- 呼ぶ前と後に、どの User、UTS、Network の Namespace に居たか
+- 呼んだ後の、それまでに現れたすべての UTS Namespace の名前
+- どの Task がどの Task を作ったか
+
+記録の例を示す。`t0` や `uts1` は、現れた順に付けた番号である。PID や inode の番号ではない。
+
+```
+call t0 unshare user -> ok | user0,uts0,net0 -> user1,uts0,net0 | uts0="first"
+call t0 unshare uts,net,pid,mount,ipc,cgroup -> ok | user1,uts0,net0 -> user1,uts1,net1 | uts0="first" uts1="first"
+call t0 sethostname "lyrun" -> ok | user1,uts1,net1 -> user1,uts1,net1 | uts0="first" uts1="lyrun"
+```
+
+`runtime/observe.sh` は、次の 5 つの実行を記録し、期待した記録と比べる。
+
+| 記録 | 実行 | 結果 |
+| --- | --- | --- |
+| `launch` | 起動が成功する | 名前は `uts1` にだけ書く |
+| `pivot-fails` | rootfs が無い | 名前を書いた後に止まる |
+| `no-uts-namespace` | UTS Namespace を作れない | 名前を書く前に止まる |
+| `no-user-namespace` | User Namespace を作れない | 名前を書く前に止まる |
+| `other-writes` | lyrun ではないプログラムが、`/proc` 経由の書き込みと、同じ名前の書き込みをする | どちらも記録に残る |
+
+記録から直接は分からないことが 3 つある。
+
+- 書き込み先の UTS Namespace は、呼んだときの所属から推定している。Linux の `sethostname` は、呼んだ Task の UTS Namespace に書くためだ
+- 上に挙げた以外の syscall は、記録の最後の行に番号と回数だけを残す。`capset` や `mount` もここに入る
+- 記録したのは、Apple silicon の上で Rosetta を通した実行だけである

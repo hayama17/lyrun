@@ -14,6 +14,7 @@ lyrun ROOTFS COMMAND [ARG...]
 | `proof/uts/` | UTS namespace のモデルと証明。説明は [docs/uts-model.md](docs/uts-model.md) にある。`runtime/` とはまだつながっていない |
 | `runtime/steps.lyr` | 各手順が、次の手順に要る線形の値を返す |
 | `runtime/sys.c` | システムコール。ここは人が読んで確かめる |
+| `runtime/observe.c` | lyrun を外から止めながら動かし、Namespace とホスト名にしたことを記録する |
 
 証明と `steps.lyr` は自動ではつながっていない。手順を変えるときは両方を直す。
 

@@ -39,4 +39,5 @@ misuse "stage left unused" "A linear value is left unused" \
 
 pass "build" "$LYR" build --target x64_linux runtime/steps.lyr runtime/main.lyr --out out/lyrun.o
 [ $failed = 0 ] || exit 1
-container run --rm --arch amd64 --cap-add ALL -v "$PWD:/w" alpine:3.22 sh /w/runtime/check.sh
+container run --rm --arch amd64 --cap-add ALL -v "$PWD:/w" alpine:3.22 sh /w/runtime/check.sh || exit 1
+container run --rm --arch arm64 --rosetta --cap-add ALL -v "$PWD:/w" alpine:3.22 sh /w/runtime/observe.sh

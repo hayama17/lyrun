@@ -12,7 +12,7 @@
 ## 今の状態
 
 - `lyrun ROOTFS COMMAND` でコンテナを 1 つ起動できる。`create` / `start` などはまだ無い
-- `./test.sh` は 21 項目すべて合格した。確認したのは Mac 上の `container --arch amd64`（Rosetta）だけで、実機の x86-64 では動かしていない
+- `./test.sh` は 28 項目すべて合格した。確認したのは Mac 上の `container`（Rosetta）だけで、実機の x86-64 では動かしていない
 - GitHub の repo は https://github.com/hayama17/lyrun で、公開している
 - 説明用のスライド: https://claude.ai/artifact/SBDkVWQHNSAQZHKqNJUhhc
 
@@ -82,11 +82,20 @@ Runtime と Properties まで書いた。起動が成功すれば、コンテナ
 - コンテナの Task が届く範囲は、User Namespace の木の中の場所で定義した（`model/container.lyr` の `confined`）
 - ソケットで fd を送る操作は、先に足さなくてよいと判断した。`confined` は、持っている fd について何も言わないためだ
 
-次の候補は次のとおり。どれから進めるかは決まっていない。
+今は、`runtime/` の C をモデルに照らす作業をしている。5 つの手順のうち、2 つめまで終わった。
+
+1. 実装と同じ順序の例をモデルに作る。`examples/launch/` にある
+2. 実行を外から記録する。`runtime/observe.c` と `runtime/observe.sh` にある
+3. 記録をモデルの入力に変える
+4. 成否、書き込み先、名前、親子の所属を照合する
+5. 合成した記録で、検査そのものを試す。分離の前に書いて元に戻すものと、同じ名前を書くもの
+
+確かめたい主張は「起動処理による名前の書き込み先に、起動前の UTS が一度も現れない」である。
+
+その後の候補は次のとおり。どれから進めるかは決まっていない。
 
 - PID と Mount の Namespace をモデルに足す
 - `execve` と UID の対応表を足す
-- `runtime/` の C と `launch` の手順を、機械的に突き合わせる
 
 Lyren に欲しい機能は、GitHub の issue #1〜#10 に書いた。
 
@@ -119,5 +128,6 @@ Lyren に欲しい機能は、GitHub の issue #1〜#10 に書いた。
 ## テスト環境の癖
 
 - Apple の `container` は `/proc` の一部を隠す。そのままでは、中で新しい `proc` をマウントできない。`--cap-add ALL` を付け、先に覆いを `umount` する（`runtime/check.sh`）
+- `--arch amd64` のコンテナでは `strace` が働かない。`--arch arm64 --rosetta` のコンテナなら、amd64 の lyrun がカーネルに出す syscall を `ptrace` で見られる
 - Rosetta には `close_range` が無い。`/proc/self/fd` を辿って代わりにしている
 - `container` のサービスは、この作業のために起動したまま残してある
