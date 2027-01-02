@@ -6,6 +6,9 @@
 ```
 lyrun create ID BUNDLE
 lyrun start ID
+lyrun state ID
+lyrun kill ID [SIGNAL]
+lyrun delete [--force] ID
 ```
 
 `BUNDLE` は、OCI の `config.json` があるフォルダである。`root.path` が `/` 以外なら、コンテナはその rootfs に切り替わる。
