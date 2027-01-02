@@ -26,7 +26,7 @@ Lyren は毎日変わるので、commit を固定する。
 ```sh
 git clone https://github.com/lyren-lang/lyren.git
 cd lyren
-git checkout 7fedb9e05c1bc466ddccee3f14d2eef0de3b5679ddd9b05196ad0a87471e2fbb
+git checkout b0a9775e83f3276d87d8909f4f0711e37ad7d04c2e8047ee10ae06dbd660970a
 ./x boot
 export LYR=$(cat .work/boot-path)
 cd ../lyrun

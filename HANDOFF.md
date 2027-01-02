@@ -17,11 +17,7 @@
 - 説明用のスライド: https://claude.ai/artifact/SBDkVWQHNSAQZHKqNJUhhc
 
 構成と `LYR` の用意の仕方は [README.md](README.md) にある。
-ビルド済みの `lyr` は次の一時フォルダにもある。消えていたら README の手順で作り直す。Mac でのビルドは 17 秒だった。
-
-```
-/private/tmp/claude-501/s/495823933983/scratchpad/lyren-src/.work/boot.Ywcc8unZ/lyr
-```
+Mac でのビルドは 17 秒だった。
 
 ## containerd からの呼ばれ方
 
