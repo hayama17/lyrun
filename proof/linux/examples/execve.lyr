@@ -52,7 +52,7 @@ let bound : task_object -> task_object :=
   | o -> task_after_prctl o forbid_new_privileges
 
 let after : task_object -> executable -> credential :=
-  | o file -> credentials_after_execve open_world two_users (task 1) o file
+  | o found -> credentials_after_execve open_world two_users (task 1) o found
 
 // So a root without capabilities is not harmless before no_new_privs.
 let {pub} root_gets_them_back :
