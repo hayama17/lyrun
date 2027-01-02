@@ -13,7 +13,7 @@
 
 - `lyrun ROOTFS COMMAND` でコンテナを 1 つ起動できる
 - OCI の `config.json` から `create` と `start` ができる新しい lyrun が `runtime/lyrun.lyr` にある。rootfs はまだ扱わない
-- `./test.sh` は 29 項目すべて合格した。確認したのは Mac 上の `container`（Rosetta）だけで、実機の x86-64 では動かしていない
+- `./test.sh` は 32 項目すべて合格した。Mac 上の `container`（Rosetta）と、GitHub Actions の x86-64 の Linux の両方で動かしている
 - GitHub の repo は https://github.com/hayama17/lyrun で、公開している
 - 説明用のスライド: https://claude.ai/artifact/SBDkVWQHNSAQZHKqNJUhhc
 
@@ -79,7 +79,7 @@ Runtime と Properties まで書いた。起動が成功すれば、コンテナ
 - コンテナの Task が届く範囲は、User Namespace の木の中の場所で定義した（`model/container.lyr` の `confined`）
 - ソケットで fd を送る操作は、先に足さなくてよいと判断した。`confined` は、持っている fd について何も言わないためだ
 
-Runtime の設計は [docs/runtime-design.md](docs/runtime-design.md) で確定した。[docs/runtime-plan.md](docs/runtime-plan.md) の段階 0 は終わり、証明は `proof/linux/runtime/` にある。段階 1 は、`create` と `start` が動き、`clone` と `sethostname` をモデルと照合するところまで終わった。残りは、実機の x86-64 で動かす CI である。
+Runtime の設計は [docs/runtime-design.md](docs/runtime-design.md) で確定した。[docs/runtime-plan.md](docs/runtime-plan.md) の段階 0 は終わり、証明は `proof/linux/runtime/` にある。段階 1 は、`create` と `start` が動き、`clone` と `sethostname` をモデルと照合し、実機の x86-64 の CI で動かすところまで終わった。次は段階 2 である。
 
 照合の方法は [docs/linux-model.md](docs/linux-model.md) の「実装の記録と、モデルとの照合」にある。
 
@@ -88,10 +88,11 @@ Runtime の設計は [docs/runtime-design.md](docs/runtime-design.md) で確定�
 - PID と Mount の Namespace をモデルに足す
 - `execve` と UID の対応表を足す
 
-Lyren に欲しい機能は、GitHub の issue #1〜#11 に書いた。優先順位はラベル `priority: high`、`medium`、`low` で付けた。
+Lyren に欲しい機能は、GitHub の issue #1〜#13 に書いた。優先順位はラベル `priority: high`、`medium`、`low` で付けた。
 
 ## Lyren で分かったこと
 
+- x86-64 の Linux で C を呼ぶプログラムをビルドすると、Lyren がすぐに `cc` でリンクする。Mac ではオブジェクトが出る。CI では `.github/bin/cc` と `.github/bin/lyr` で、オブジェクトを取り出している
 - C を呼ぶプログラムでも、`env.std.fs` と `println` は使える。引数は `/proc/self/cmdline` から読む
 - C を呼ぶプログラムでは、`host.exit` と `testing.suite` の main を使えない
 - `ptr.from_mut` などの呼び出しがどこかに 1 つでもあると、大きなプログラムは `coda_lower` の上限に当たる。誰も呼ばない関数の中でも同じである。`runtime/linux/memory.lyr` は、そのために番地を数で扱う

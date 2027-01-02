@@ -533,4 +533,4 @@ call t0 sethostname "lyrun" -> ok | user1,uts1,net1 -> user1,uts1,net1 | uts0="f
 
 - 書き込み先の UTS Namespace は、呼んだときの所属から推定している。Linux の `sethostname` は、呼んだ Task の UTS Namespace に書くためだ
 - 上に挙げた以外の syscall は、記録の最後の行に番号と回数だけを残す。`capset` や `mount` もここに入る
-- 記録したのは、Apple silicon の上で Rosetta を通した実行だけである
+- 記録したのは、Apple silicon の上で Rosetta を通した実行と、CI の x86-64 の Linux での実行だけである。どちらも同じ記録になった

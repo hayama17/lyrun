@@ -46,6 +46,8 @@ cd ../lyrun
 ./test.sh
 ```
 
+同じ `test.sh` が、push と pull request のたびに、GitHub Actions の x86-64 の Linux でも動く。
+
 `test.sh` は、古い lyrun を `out/lyrun` に作る。新しい lyrun のオブジェクトは次のように作る。リンクは Linux の上で行う。
 
 ```sh
