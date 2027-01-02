@@ -1,27 +1,115 @@
 // The close_on_exec_from of run succeeds and gives the next state of example_states.lyr. One
 // file for each call, or they are too much for one check.
-let env.core.(bool.(true), proof.(refl))
+let env.core.(bool.(bool, false, true), proof.(refl))
+let env.std.proof.truth.(absurd, and)
 
 let env.package.(
-  model.objects.(task),
-  model.syscalls.(close_on_exec_from),
-  runtime.linux.after_call.(after_call,     succeeds),
-  runtime.linux.example_states.(after_mark, after_prctl),
-  runtime.linux.world_of_calls.(now_and_then),
+  model.operations.(apply_operations),
+  examples.booted.(one_descriptor),
+  model.table.(option),
+  model.objects.(files, namespace, namespace_id, namespace_kind, task),
+  model.syscalls.(
+    close_on_exec_from, enomem, every_kind_passes, marking_operations,
+    require_condition_or_fail, slot_is_empty, succeed_with_operations,
+  ),
+  runtime.linux.example_states.(after_clone, after_mark, after_prctl, among, the_child),
+  runtime.linux.world_of_calls.(now_and_then, went_well),
   runtime.linux.it_gets_there.(it_gets_there),
   model.history.(reachable),
 )
 
 let {pub} its_files_are_marked : reachable after_prctl after_mark :=
-  opaque it_gets_there (now_and_then 0) after_prctl after_mark (task 1) (
-    close_on_exec_from 3
-  ) none_are_new marks_are_there
+  opaque among_any after_clone.namespaces refl
 
-let none_are_new :
-  succeeds (now_and_then 0) after_prctl (task 1) (close_on_exec_from 3) = true :=
-  opaque refl
+let among_any :
+  ∀ (spaces : ∀ (k : namespace_kind) -> namespace_id k -> option (namespace k)) ->
+    every_kind_passes (
+      | (k : namespace_kind) ->
+        slot_is_empty (spaces k ((now_and_then 0).candidates.namespaces k))
+    ) = true ->
+    reachable (among spaces after_prctl) (among spaces after_mark) := opaque
+      | spaces free ->
+        it_gets_there (now_and_then 0) (
+          among spaces after_prctl
+        ) (
+          among spaces after_mark
+        ) (task 1) (
+          close_on_exec_from 3
+        ) (
+          if_free spaces (
+            every_kind_passes (
+              | (k : namespace_kind) ->
+                slot_is_empty (spaces k ((now_and_then 0).candidates.namespaces k))
+            )
+          ) free
+        ).ok (
+          if_free spaces (
+            every_kind_passes (
+              | (k : namespace_kind) ->
+                slot_is_empty (spaces k ((now_and_then 0).candidates.namespaces k))
+            )
+          ) free
+        ).there
 
-let marks_are_there :
-  after_call (now_and_then 0) after_prctl (task 1) (close_on_exec_from 3)
-    = after_mark :=
-  opaque refl
+// The answer does not depend on how the kinds were found to be free.
+let if_free :
+  ∀ (spaces : ∀ (k : namespace_kind) -> namespace_id k -> option (namespace k))
+      (free : bool) ->
+    free = true ->
+    (
+      ok : went_well (
+        require_condition_or_fail (
+          and true (and free (and true (and true true)))
+        ) enomem (
+          succeed_with_operations (
+            marking_operations (now_and_then 0) (task 1) (
+              the_child (files 1) true
+            ) 3 one_descriptor
+          )
+        )
+      ).outcome = true,
+      there : apply_operations (
+        among spaces after_prctl
+      ) (
+        require_condition_or_fail (
+          and true (and free (and true (and true true)))
+        ) enomem (
+          succeed_with_operations (
+            marking_operations (now_and_then 0) (task 1) (
+              the_child (files 1) true
+            ) 3 one_descriptor
+          )
+        )
+      ).operations = among spaces after_mark,
+    ) :=
+  opaque
+    | spaces true  -> (| (yes : true = true) -> (ok := refl, there := refl))
+    | spaces false -> (
+      | (no : false = true) ->
+        absurd (
+          ok : went_well (
+            require_condition_or_fail (
+              and true (and false (and true (and true true)))
+            ) enomem (
+              succeed_with_operations (
+                marking_operations (now_and_then 0) (task 1) (
+                  the_child (files 1) true
+                ) 3 one_descriptor
+              )
+            )
+          ).outcome = true,
+          there : apply_operations (
+            among spaces after_prctl
+          ) (
+            require_condition_or_fail (
+              and true (and false (and true (and true true)))
+            ) enomem (
+              succeed_with_operations (
+                marking_operations (now_and_then 0) (task 1) (
+                  the_child (files 1) true
+                ) 3 one_descriptor
+              )
+            )
+          ).operations = among spaces after_mark,
+        ) no
+    )

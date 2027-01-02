@@ -88,15 +88,16 @@ let from_json : ref json -> request / may_refuse :=
     match count "user" kinds with
       | 1 -> ()
       | _ -> no "/linux/namespaces" "has not one user";
-    let uts := count "uts"     kinds;
-    let net := count "network" kinds;
-    match uts < 2 ∧ net < 2 with
-      | true  -> ()
-      | false -> no "/linux/namespaces" "has a type twice";
+    let uts := count "uts" kinds;
     request (
       hostname := name_of uts c,
       // The user namespace is always there.
-      flags        := 0x10000000 + u64 uts * 0x4000000 + u64 net * 0x40000000,
+      flags := 0x10000000
+        + once "uts" 0x4000000 kinds
+        + once "network" 0x40000000 kinds
+        + once "mount" 0x20000 kinds
+        + once "ipc" 0x8000000 kinds
+        + once "pid" 0x20000000 kinds,
       uid_map      := the_map    "/linux/uidMappings" c,
       gid_map      := the_map    "/linux/gidMappings" c,
       uid          := the_number "/process/user/uid"  c,
@@ -140,7 +141,17 @@ let known : ref json -> () / may_refuse :=
     | (_, "user")    -> ()
     | (_, "uts")     -> ()
     | (_, "network") -> ()
+    | (_, "mount")   -> ()
+    | (_, "ipc")     -> ()
+    | (_, "pid")     -> ()
     | _              -> no "a namespace" "of this type is not supported"
+
+// The flag if the type is there.
+let once : str -> u64 -> ref (list json) -> u64 / may_refuse :=
+  | kind bit xs -> match count kind xs with
+    | 0 -> 0
+    | 1 -> bit
+    | _ -> no "/linux/namespaces" "has a type twice"
 
 let count : str -> ref (list json) -> u32 :=
   | kind xs -> list.look (| (n : u32) (x : ref json) -> n + is_kind kind x) 0 xs

@@ -1,21 +1,28 @@
 // The booted state and the empty one are well formed, so such states are possible.
-let env.core.(bool.(false), proof.(refl))
+let env.core.(
+  bool.(false),
+  num.(nat),
+  proof.(refl),
+)
 
 let env.package.(
   examples.booted.(
-    booted, with_file_table, with_open_file, with_network, with_uts, with_user,
-    with_first_space, empty, first_user_namespace, one_descriptor, no_descriptors,
-    holding_table, first_namespaces,
+    booted, empty, first_namespaces, first_user_namespace, holding_table,
+    no_descriptors, one_descriptor, put_the_other_kinds, with_every_kind,
+    with_file_table, with_first_space, with_open_file, with_user,
   ),
   model.objects.(
-    descriptor_entry, fd, fd_decided, file, file_table, file_table_id, files, name,
-    namespace_id, namespace_kind, network, not_modelled, ns, open_file_id, other_file,
-    task, task_id, user_namespace, user_namespace_id, userns, uts,
+    descriptor_entry, fd, fd_decided, file, file_table, file_table_id, files, ipc,
+    mount, namespace_id, namespace_kind, network, not_modelled, ns, open_file_id,
+    other_file, pid_for_children, task, task_id, user_namespace, user_namespace_id,
+    userns, uts,
   ),
-  model.state.(linux_state, id_used, the_open_file, the_task),
+  model.state.(
+    id_used, linux_state, the_namespace, the_open_file, the_task, the_user_namespace,
+  ),
   model.table.(holds_if_present, impossible, some),
   model.uid_maps.(last_line),
-  model.updates.(put_task),
+  model.updates.(put_namespace, put_task),
   model.well_formed.(file_table_within, references_stay_in, well_formed),
   proofs.references.(by_object),
   proofs.table.(at_put),
@@ -32,8 +39,11 @@ let {pub} booted_is_well_formed : well_formed booted := put_task_fits with_file_
   namespaces :=
     | (k : namespace_kind) -> (
       match k with
-        | uts     -> refl
-        | network -> refl
+        | uts              -> refl
+        | network          -> refl
+        | mount            -> refl
+        | ipc              -> refl
+        | pid_for_children -> refl
     ),
   user_namespace := refl,
   file_table     := refl,
@@ -58,21 +68,72 @@ let {pub} one_descriptor_within :
         ) d (| (same : d = fd 0) -> there) refl
 
 let with_open_file_fits : well_formed with_open_file :=
-  put_open_file_fits with_network (file 0) (
+  put_open_file_fits with_every_kind (file 0) (
     target   := other_file,
     position := 0,
-  ) (with_network_fits) refl
+  ) (with_every_kind_fits) refl
 
-let with_network_fits : well_formed with_network :=
-  put_namespace_fits with_uts network (ns 0) (
-    owner_user_namespace_id := userns 0,
-    content                 := not_modelled,
-  ) with_uts_fits refl
+let with_every_kind_fits : well_formed with_every_kind := (
+  references := by_object (
+    references_stay_in (id_used with_every_kind) with_every_kind
+  ) (| (t : task_id) -> refl) (
+    | (m : (k : namespace_kind, n : namespace_id k)) -> owners_are_there m.k m.n
+  ) (
+    | (u : user_namespace_id) -> with_user_fits.references (the_user_namespace u)
+  ) (| (f : file_table_id) -> refl) (| (f : open_file_id) -> refl),
+  depths := with_user_fits.depths,
+  at_most_one_initial_namespace := with_user_fits.at_most_one_initial_namespace,
+)
 
-let with_uts_fits : well_formed with_uts := put_namespace_fits with_user uts (ns 0) (
-  owner_user_namespace_id := userns 0,
-  content                 := name 0,
-) with_user_fits refl
+let owners_are_there :
+  ∀ (k : namespace_kind) (n : namespace_id k) ->
+    references_stay_in (id_used with_every_kind) with_every_kind (
+      the_namespace (k := k, n := n)
+    ) :=
+  opaque
+    | k (ns n) -> match n with
+      | 0       -> refl
+      | (i + 1) -> refl
+
+let {pub} the_other_kinds_fit :
+  ∀ (now : linux_state) (n : nat) (owner : user_namespace_id) ->
+    well_formed now -> id_used now (the_user_namespace owner) ->
+    well_formed (put_the_other_kinds now n owner) := opaque
+      | now n owner fits there ->
+        put_namespace_fits (
+          put_namespace (
+            put_namespace (
+              put_namespace (now) network (ns n) (
+                owner_user_namespace_id := owner,
+                content                 := not_modelled,
+              )
+            ) mount (ns n) (owner_user_namespace_id := owner, content := not_modelled)
+          ) ipc (ns n) (owner_user_namespace_id := owner, content := not_modelled)
+        ) pid_for_children (ns n) (
+          owner_user_namespace_id := owner,
+          content                 := not_modelled,
+        ) (
+          put_namespace_fits (
+            put_namespace (
+              put_namespace (now) network (ns n) (
+                owner_user_namespace_id := owner,
+                content                 := not_modelled,
+              )
+            ) mount (ns n) (owner_user_namespace_id := owner, content := not_modelled)
+          ) ipc (ns n) (owner_user_namespace_id := owner, content := not_modelled) (
+            put_namespace_fits (
+              put_namespace (now) network (ns n) (
+                owner_user_namespace_id := owner,
+                content                 := not_modelled,
+              )
+            ) mount (ns n) (owner_user_namespace_id := owner, content := not_modelled) (
+              put_namespace_fits (now) network (ns n) (
+                owner_user_namespace_id := owner,
+                content                 := not_modelled,
+              ) (fits) there
+            ) there
+          ) there
+        ) there
 
 let with_user_fits : well_formed with_user := put_uid_map_fits with_first_space (
   userns 0

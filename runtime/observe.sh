@@ -33,10 +33,11 @@ mkdir -p /b
 cat >/b/config.json <<'END'
 {"ociVersion":"1.2.1","root":{"path":"/"},"hostname":"inside",
  "process":{"cwd":"/","noNewPrivileges":true,"args":["/bin/true"],"user":{"uid":0,"gid":0}},
- "linux":{"namespaces":[{"type":"user"},{"type":"uts"},{"type":"network"}],
+ "linux":{"namespaces":[{"type":"user"},{"type":"uts"},{"type":"network"},
+  {"type":"mount"},{"type":"ipc"},{"type":"pid"}],
   "uidMappings":[{"containerID":0,"hostID":1000,"size":10}],"gidMappings":[{"containerID":0,"hostID":1000,"size":10}]}}
 END
-for_model create-and-start 0 sh -c "$PWD/out/lyrun create c /b && $PWD/out/lyrun start c; exit \$?"
+for_model create-and-start 0 sh -c "$PWD/out/lyrun create c /b && exec $PWD/out/lyrun start c"
 
 # Linux makes no namespace: the name of the host is never written.
 for kind in user uts; do

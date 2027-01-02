@@ -1,29 +1,30 @@
 // Writing the map succeeds and gives the next state of example_states.lyr. One
 // file for each call, or they are too much for one check.
-let env.core.(bool.(true), proof.(refl))
+let env.core.proof.(refl)
 
 let env.package.(
-  model.objects.(task),
+  model.table.(option),
+  model.objects.(namespace, namespace_id, namespace_kind, task),
   model.syscalls.(syscall, write_uid_map_file),
   model.uid_maps.(last_line),
-  runtime.linux.after_call.(after_call, succeeds),
-  runtime.linux.example_states.(after_clone, after_maps),
+  runtime.linux.example_states.(after_clone, after_maps, among),
   runtime.linux.world_of_calls.(now_and_then),
   runtime.linux.it_gets_there.(it_gets_there),
   model.history.(reachable),
 )
 
-let {pub} it_is_mapped : reachable after_clone after_maps := opaque it_gets_there (
-  now_and_then 0
-) after_clone after_maps (task 0) maps maps_are_written maps_are_there
+let {pub} it_is_mapped : reachable after_clone after_maps :=
+  opaque among_any after_clone.namespaces
+
+let among_any :
+  ∀ (spaces : ∀ (k : namespace_kind) -> namespace_id k -> option (namespace k)) ->
+    reachable (among spaces after_clone) (among spaces after_maps) := opaque
+      | spaces ->
+        it_gets_there (now_and_then 0) (
+          among spaces after_clone
+        ) (among spaces after_maps) (task 0) maps refl refl
 
 let maps : syscall := write_uid_map_file (
   target := task 1,
   lines  := last_line (inside := 0, outside := 5, count := 1),
 )
-
-let maps_are_written : succeeds (now_and_then 0) after_clone (task 0) maps = true :=
-  opaque refl
-
-let maps_are_there :
-  after_call (now_and_then 0) after_clone (task 0) maps = after_maps := opaque refl

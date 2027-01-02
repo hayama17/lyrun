@@ -13,9 +13,10 @@ let env.package.(
   examples.sharing.(leading_to, second_entry, two_descriptors),
   model.objects.(
     active, descriptor_entry, fd, fd_decided, file, file_decided, file_descriptor,
-    file_table, file_table_id, files, finished, name, namespace, namespace_id,
-    namespace_kind, network, ns, open_file_id, other_file, task, task_decided, task_id,
-    user_namespace, user_namespace_id, userns, uts,
+    file_table, file_table_id, files, finished, ipc, mount, name, namespace,
+    namespace_id, namespace_kind, network, ns, open_file_id, other_file,
+    pid_for_children, task, task_decided, task_id, user_namespace, user_namespace_id,
+    userns, uts,
   ),
   model.state.(
     alive, descriptor_names_file, file_opens_namespace, held, id_used, linux_state,
@@ -49,8 +50,8 @@ let with_second_uts : linux_state := put_namespace booted uts (ns 1) (
 )
 
 let second_namespaces : ∀ (k : namespace_kind) -> namespace_id k := (
-  | uts     -> ns 1
-  | network -> ns 0
+  | uts -> ns 1
+  | _   -> ns 0
 )
 
 let {pub} state_after_second_task_exit : linux_state :=
@@ -64,8 +65,11 @@ let {pub} contained_is_well_formed : well_formed state_with_second_uts_task :=
     ) booted_is_well_formed refl
   ) (
     namespaces := (
-      | uts     -> refl
-      | network -> refl
+      | uts              -> refl
+      | network          -> refl
+      | mount            -> refl
+      | ipc              -> refl
+      | pid_for_children -> refl
     ),
     user_namespace := refl,
     file_table     := refl,

@@ -11,8 +11,9 @@ let env.std.proof.set.(no, yes)
 let env.package.(
   model.environment.(environment),
   model.objects.(
-    fd, file, files, namespace, namespace_id, namespace_kind, network, ns, ns_decided,
-    task, task_id, task_object, user_namespace_id, userns, uts,
+    fd, file, files, ipc, mount, namespace, namespace_id, namespace_kind, network, ns,
+    ns_decided, pid_for_children, task, task_id, task_object, user_namespace_id, userns,
+    uts,
   ),
   model.state.(linux_state),
   model.syscalls.(
@@ -32,9 +33,12 @@ let {pub} event : type 0 := (
 )
 
 let {pub} place : type 0 := (
-  user    : user_namespace_id,
-  uts     : namespace_id uts,
-  network : namespace_id network,
+  user             : user_namespace_id,
+  uts              : namespace_id uts,
+  network          : namespace_id network,
+  mount            : namespace_id mount,
+  ipc              : namespace_id ipc,
+  pid_for_children : namespace_id pid_for_children,
 )
 
 // What was seen from outside at one moment: where tasks are, and the names.
@@ -71,9 +75,12 @@ let place_of : option task_object -> option place := (
   | none     -> none
   | (some o) ->
     some (
-      user    := o.credential.user_namespace_id,
-      uts     := o.namespaces uts,
-      network := o.namespaces network,
+      user             := o.credential.user_namespace_id,
+      uts              := o.namespaces uts,
+      network          := o.namespaces network,
+      mount            := o.namespaces mount,
+      ipc              := o.namespaces ipc,
+      pid_for_children := o.namespaces pid_for_children,
     )
 )
 
@@ -100,12 +107,9 @@ let is_elsewhere : linux_state -> task_id -> bool :=
     )
 
 // A call for new namespaces, as the record writes it.
-let {pub} flags : bool -> bool -> bool -> bool -> clone_unshare_flags :=
-  | user names net table -> (
-    new_namespace := (
-      | uts     -> names
-      | network -> net
-    ),
+let {pub} flags : bool -> (namespace_kind -> bool) -> bool -> clone_unshare_flags :=
+  | user kinds table -> (
+    new_namespace      := kinds,
     new_user_namespace := user,
     new_file_table     := table,
   )
@@ -113,8 +117,15 @@ let {pub} flags : bool -> bool -> bool -> bool -> clone_unshare_flags :=
 // What the record does not say. New objects get the numbers that the record gives them, and
 // i, which no call before had. A call for a user namespace may fail for a reason that the
 // model leaves to the environment.
-let {pub} world : bool -> nat -> nat -> nat -> nat -> nat -> environment :=
-  | may_make t user names net i -> (
+let {pub} for_kinds : ∀ {a : type 0} -> a -> a -> a -> a -> a -> namespace_kind -> a :=
+  | a _ _ _ _ uts              -> a
+  | _ b _ _ _ network          -> b
+  | _ _ c _ _ mount            -> c
+  | _ _ _ d _ ipc              -> d
+  | _ _ _ _ e pid_for_children -> e
+
+let {pub} world : bool -> nat -> nat -> (namespace_kind -> nat) -> nat -> environment :=
+  | may_make t user numbers i -> (
     shows_task :=
       | (t u : task_id) -> true,
     can_open_other :=
@@ -142,11 +153,7 @@ let {pub} world : bool -> nat -> nat -> nat -> nat -> nat -> environment :=
     candidates := (
       task       := task t,
       namespaces :=
-        | (k : namespace_kind) -> (
-          match k with
-            | uts     -> ns names
-            | network -> ns net
-        ),
+        | (k : namespace_kind) -> ns (numbers k),
       user_namespace := userns user,
       file_table     := files i,
       open_file      := file i,

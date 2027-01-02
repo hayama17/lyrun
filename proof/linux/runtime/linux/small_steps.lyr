@@ -3,15 +3,13 @@ let env.core.universe.(type)
 
 let env.package.(
   runtime.linux.each_goes_on.(
-    callers_go_on, nothing_happens, outsiders_go_on, the_dying_go_on,
+    callers_go_on, outsiders_go_on, stays_as_it_is, the_dying_go_on,
   ),
   model.history.(reachable),
   model.objects.(task_id),
   model.state.(linux_state),
-  model.table.(some),
   runtime.call_by_call.(question),
   runtime.linux.calls.(ends_now, makes_call, outsider_calls),
-  runtime.permit.(process),
   runtime.proofs.calls_are_a_run.(small),
   runtime.tasks.(goes_on, machine),
 )
@@ -25,12 +23,7 @@ let {pub} linux_is_small :
     ) (outsider_calls start) (makes_call start says) (ends_now start) :=
   opaque
     | start says -> (
-      still :=
-        | (a : machine reachable start) -> (
-          past := nothing_happens a.now,
-          kept :=
-            | (w : process) (t : task_id) (h : a.task_of w = some t) -> h,
-        ),
+      still := stays_as_it_is start,
       outer := outsiders_go_on start,
       inner := callers_go_on start says,
       last  := the_dying_go_on start,

@@ -1,0 +1,48 @@
+// An execve that succeeds leaves a table of three. Alone here because of its size.
+let env.core.(bool.(true), universe.(type))
+
+let env.std.proof.(path.(symm, trans), truth.(carry))
+
+let env.package.(
+  runtime.decisions.open_files.(all_may_be_open),
+  proofs.calls.execve.(by_execve),
+  model.execve.(may_execve),
+  model.environment.(environment, executable),
+  model.objects.(file_table, task_id, task_object),
+  model.operations.(finish_task, one),
+  model.state.(linux_state),
+  model.syscalls.(
+    all_candidate_ids_are_free, enomem, errno, evaluate_execve, execve_operations,
+    failed, reject_without_operations, succeed_with_operations, syscall_result,
+  ),
+  model.table.(none, option, some),
+  runtime.linux.container_ready.(has_a_table_for_three),
+)
+
+// The claim is a variable here, or the checker would work it out at every step.
+let {pub} if_it_ran :
+  ∀ (claim : syscall_result -> type 0) (world : environment) (now : linux_state)
+      (t : task_id) (o : task_object) ->
+    has_a_table_for_three now o ->
+    (∀ (why : errno) -> claim (reject_without_operations why)) ->
+    claim (outcome := failed enomem, operations := one (finish_task t)) ->
+    (
+      ∀ (file : executable) (table : file_table) ->
+        all_may_be_open table ->
+        claim (succeed_with_operations (execve_operations world now t o file table))
+    ) ->
+    claim (evaluate_execve world now t o) := opaque
+      | claim world now t o fine refused died done ->
+        by_execve claim world now t o refused died (
+          | (file : executable) (table : file_table)
+            (held : now.file_tables o.file_table = some table)
+            (new : all_candidate_ids_are_free world now = true)
+            (may : may_execve o file = true) ->
+              done file table (
+                carry may_all_be_open (trans (symm fine.held) held) fine.closes
+              )
+        )
+
+let may_all_be_open : option file_table -> type 0 :=
+  | (some table) -> all_may_be_open table
+  | none         -> 0 = 0

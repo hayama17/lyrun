@@ -3,16 +3,15 @@ let env.core.(proof.(refl), universe.(type))
 
 let env.std.(
   proof.path.(symm),
-  proof.set.(decision, no, of_decision, yes),
+  proof.set.(decision),
   proof.truth.(carry),
 )
 
 let env.package.(
   model.objects.(
     active, file_decided, file_table, file_table_id, files_decided, finished,
-    namespace_kind, kind_decided, namespace, namespace_id, ns_decided, open_file,
-    open_file_id, task_decided, task_id, task_entry, task_object, user_namespace,
-    user_namespace_id, userns_decided,
+    namespace_kind, namespace, namespace_id, open_file, open_file_id, task_decided,
+    task_id, task_entry, task_object, user_namespace, user_namespace_id, userns_decided,
   ),
   model.operations.(
     apply_operation, apply_operations, change_task, create_file_table, create_namespace,
@@ -23,15 +22,15 @@ let env.package.(
     linux_state, object_id, id_used, the_file_table, the_namespace, the_open_file,
     the_task, the_user_namespace,
   ),
-  model.table.(impossible, has_entry, option, put, some),
+  model.table.(has_entry, option, put, some),
   model.uid_maps.(uid_map),
   model.updates.(
-    put_user_namespace, as_kind, put_file_table, put_namespace, put_of_kind,
-    put_open_file, put_uid_map,
+    put_user_namespace, put_file_table, put_namespace, put_of_kind, put_open_file,
+    put_uid_map,
   ),
   proofs.operations.(after_all, after_any, creates_within, every, every_implies),
   proofs.references.(by_object),
-  proofs.table.(at_put, at_put_of_kind, put_here),
+  proofs.table.(at_put, at_put_of_kind, put_here, put_kind_here),
 )
 
 // Objects stay in their tables, so an identity that was used once stays used.
@@ -301,15 +300,10 @@ let here_of_kind :
   ∀ (tables : ∀ (k : namespace_kind) -> namespace_id k -> option (namespace k))
       (k : namespace_kind) (n : namespace_id k) (new : namespace k) ->
     has_entry (put_of_kind tables k n new k n) := opaque
-      | tables k n new -> match kind_decided k k with
-        | yes same ->
-          carry (
-            | (q : k = k) ->
-              has_entry (as_kind q (put (ns_decided k) (tables k) n (some new)) n)
-          ) (
-            of_decision kind_decided k k refl same
-          ) (here (ns_decided k) (tables k) n new)
-        | no other -> impossible (has_entry (tables k n)) (other refl)
+      | tables k n new ->
+        carry (
+          | (e : option (namespace k)) -> has_entry e
+        ) (symm (put_kind_here tables k n new)) refl
 
 let {pub} with_life : linux_state -> task_id -> task_entry -> linux_state :=
   | now t life -> (

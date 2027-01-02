@@ -44,6 +44,18 @@ next; bundle '["/bin/true"]' ''
 start 0
 host is host"
 
+# The container may mount, and the host sees nothing of it. Its first program is the process 1.
+next; bundle "[\"/bin/sh\",\"-c\",\"{ echo \$\$; mount -t tmpfs none /mnt && echo mounted; for k in mnt ipc pid net uts; do readlink /proc/self/ns/\$k; done; } >$work/own 2>&1\"]" \
+  '' ',{"type":"uts"},{"type":"network"},{"type":"mount"},{"type":"ipc"},{"type":"pid"}' / 10 0 1000 \
+  '"capabilities":{"bounding":["CAP_SYS_ADMIN"],"effective":["CAP_SYS_ADMIN"],"permitted":["CAP_SYS_ADMIN"]},'
+{ create; start; sleep 1; head -2 own; grep -c : own; for k in mnt ipc pid net uts; do readlink /proc/self/ns/$k; done | sort - own | uniq -d
+  mount | grep -c ' /mnt '; } | check "a container has its own of every kind" "create 0
+start 0
+1
+mounted
+5
+0"
+
 # CAP_KILL and CAP_BPF, which are the bits 5 and 39.
 next; two='["CAP_KILL","CAP_BPF"]'
 bundle "[\"/bin/sh\",\"-c\",\"grep -E '^(Cap|NoNew)' /proc/self/status >$work/caps\"]" '' '' / 10 0 1000 \

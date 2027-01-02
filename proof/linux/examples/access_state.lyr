@@ -9,11 +9,12 @@ let env.package.(
   model.capable.(user_namespace_for_creator),
   model.environment.(environment),
   model.objects.(
-    credential, fd, file, files, name, namespace, namespace_kind, network, ns, task,
-    task_id, task_object, user, user_id, user_namespace_id, userns, uts,
+    credential, fd, file, files, ipc, mount, name, namespace, namespace_kind, network,
+    ns, pid_for_children, task, task_id, task_object, user, user_id, user_namespace_id,
+    userns, uts,
   ),
-  model.state.(linux_state, id_used),
-  model.table.(has_entry,   none),
+  model.state.(id_used,   linux_state),
+  model.table.(has_entry, none),
   model.updates.(put_user_namespace, put_namespace, put_task),
   model.well_formed.(is_initial_user_namespace_entry, task_within, well_formed),
   proofs.updates.(add_user_namespace_fits, put_namespace_fits, put_task_fits),
@@ -99,18 +100,36 @@ let {pub} populated_is_well_formed : well_formed populated := with_a_task (
   ) (task 2) (user 0) (
     with_a_task with_its_uts (task 1) (user 7) (
       put_namespace_fits with_its_space uts (ns 1) its_uts space_is_well_formed refl
-    ) (booted_within with_its_uts refl refl refl refl)
+    ) (
+      booted_within with_its_uts (
+        | uts              -> refl
+        | network          -> refl
+        | mount            -> refl
+        | ipc              -> refl
+        | pid_for_children -> refl
+      ) refl refl
+    )
   ) (
-    booted_within (
-      put_task with_its_uts (task 1) (holding (nobody_special (user 7)))
-    ) refl refl refl refl
+    booted_within (put_task with_its_uts (task 1) (holding (nobody_special (user 7)))) (
+      | uts              -> refl
+      | network          -> refl
+      | mount            -> refl
+      | ipc              -> refl
+      | pid_for_children -> refl
+    ) refl refl
   )
 ) (
   booted_within (
     put_task (
       put_task with_its_uts (task 1) (holding (nobody_special (user 7)))
     ) (task 2) (holding (nobody_special (user 0)))
-  ) refl refl refl refl
+  ) (
+    | uts              -> refl
+    | network          -> refl
+    | mount            -> refl
+    | ipc              -> refl
+    | pid_for_children -> refl
+  ) refl refl
 )
 
 let with_a_task :
@@ -126,18 +145,12 @@ let with_a_task :
 
 let booted_within :
   ∀ (now : linux_state) ->
-    has_entry (now.namespaces uts (ns 0)) ->
-    has_entry (now.namespaces network (ns 0)) ->
+    (∀ (k : namespace_kind) -> has_entry (now.namespaces k (ns 0))) ->
     has_entry (now.user_namespaces (userns 0)) ->
     has_entry (now.file_tables (files 0)) ->
     task_within (id_used now) (holding (nobody_special (user 0))) := opaque
-      | now names nets space table -> (
-        namespaces :=
-          | (k : namespace_kind) -> (
-            match k with
-              | uts     -> names
-              | network -> nets
-          ),
+      | now names space table -> (
+        namespaces     := names,
         user_namespace := space,
         file_table     := table,
       )

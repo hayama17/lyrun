@@ -4,13 +4,13 @@ let env.core.bool.(bool, false, true)
 
 let env.package.(
   model.execve.(with_close_on_exec_from),
-  examples.booted.(acting, booted, one_descriptor),
+  examples.booted.(acting, booted, one_descriptor, put_the_other_kinds),
   model.objects.(
-    file_table_id, files, name, namespace_kind, network, not_modelled, ns, task,
+    file_table_id, files, name, namespace, namespace_id, namespace_kind, ns, task,
     task_object, user, userns, uts,
   ),
   model.state.(linux_state),
-  model.table.(some),
+  model.table.(option, some),
   model.uid_maps.(last_line),
   model.updates.(
     put_file_table, put_namespace, put_task, put_uid_map, put_user_namespace,
@@ -29,13 +29,10 @@ let with_uts : linux_state := put_namespace with_user uts (ns 1) (
   content                 := name 0,
 )
 
-let with_network : linux_state := put_namespace with_uts network (ns 1) (
-  owner_user_namespace_id := userns 1,
-  content                 := not_modelled,
-)
+let with_all_kinds : linux_state := put_the_other_kinds with_uts 1 (userns 1)
 
 let {pub} after_clone : linux_state := put_task (
-  put_file_table with_network (files 1) one_descriptor
+  put_file_table with_all_kinds (files 1) one_descriptor
 ) (task 1) (
   credential := acting (user 0) (userns 1) true,
   namespaces :=
@@ -69,3 +66,17 @@ let {pub} after_prctl : linux_state := put_task after_user (task 1) (
 let {pub} after_mark : linux_state := put_task (
   put_file_table after_prctl (files 2) (with_close_on_exec_from 3 one_descriptor)
 ) (task 1) (the_child (files 2) true)
+
+// A state with other namespaces. The calls after the clone do not look at them, and a claim
+// about any namespaces spares the checker those of the example.
+let {pub} among :
+  (∀ (k : namespace_kind) -> namespace_id k -> option (namespace k)) -> linux_state ->
+    linux_state :=
+  | spaces s -> (
+    tasks           := s.tasks,
+    namespaces      := spaces,
+    user_namespaces := s.user_namespaces,
+    uid_maps        := s.uid_maps,
+    file_tables     := s.file_tables,
+    open_files      := s.open_files,
+  )

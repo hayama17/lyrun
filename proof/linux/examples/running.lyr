@@ -5,7 +5,7 @@ let env.core.(bool.(false, true), proof.(refl))
 let env.package.(
   examples.access_state.(open_world),
   examples.booted.(booted),
-  model.objects.(name, namespace_kind, network, ns, task, userns, uts),
+  model.objects.(name, namespace_kind, ns, task, userns, uts),
   model.state.(linux_state),
   model.syscalls.(
     state_after_syscall, clone, enomem, failed, clone_unshare_flags, sethostname,
@@ -19,8 +19,8 @@ let {pub} private_uts_and_copied_files : clone_unshare_flags := (
   new_namespace :=
     | (k : namespace_kind) -> (
       match k with
-        | uts     -> true
-        | network -> false
+        | uts -> true
+        | _   -> false
     ),
   new_user_namespace := false,
   new_file_table     := true,

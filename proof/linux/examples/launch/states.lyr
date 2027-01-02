@@ -3,12 +3,13 @@
 let env.core.(bool.(false, true), num.(nat))
 
 let env.package.(
-  examples.booted.(acting, booted, first_namespaces, one_descriptor),
+  examples.booted.(
+    acting, booted, first_namespaces, one_descriptor, put_the_other_kinds,
+  ),
   model.environment.(environment),
   model.objects.(
-    capability, credential, fd, file, file_table_id, files, namespace_kind, name,
-    namespace_id, network, not_modelled, ns, task, task_id, task_object, user, userns,
-    uts,
+    credential, fd, file, file_table_id, files, name, namespace_id, namespace_kind, ns,
+    task, task_id, task_object, user, userns, uts,
   ),
   model.state.(linux_state),
   model.table.(some, none),
@@ -26,12 +27,12 @@ let {pub} named : linux_state := put_namespace separated uts (ns 2) (
 )
 
 let {pub} separated : linux_state := put_task (
-  put_namespace (
+  put_the_other_kinds (
     put_namespace rooted uts (ns 2) (
       owner_user_namespace_id := userns 1,
       content                 := name 0,
     )
-  ) network (ns 2) (owner_user_namespace_id := userns 1, content := not_modelled)
+  ) 2 (userns 1)
 ) (task 0) (in_the_container (files 0) new_namespaces)
 
 // After the first call alone: a user namespace, and the rest shared with the host.

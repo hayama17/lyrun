@@ -1,0 +1,144 @@
+// What is shown for one kind of namespace, whichever it is, holds for the work on all.
+let env.core.(bool.(bool, true), universe.(type))
+
+let env.std.proof.truth.(and, first, second)
+
+let env.package.(
+  model.objects.(ipc, mount, namespace_kind, network, pid_for_children, uts),
+  model.operations.(for_every_kind, operation, operation_sequence, sequence),
+  model.state.(linux_state),
+  model.syscalls.(every_kind_passes),
+  proofs.confinement.stages.(both_keep, first_makes, hidden, keep, make, second_makes),
+  proofs.operations.(every),
+)
+
+let {pub} on_every_kind :
+  ∀ (claim : operation -> type 0) (work : namespace_kind -> operation_sequence) ->
+    (∀ (k : namespace_kind) -> every claim (work k)) ->
+    every claim (for_every_kind work) := opaque
+      | claim work h -> (h uts, (h network, (h mount, (h ipc, h pid_for_children))))
+
+let {pub} each_kind :
+  ∀ (claim : operation -> type 0) (work : namespace_kind -> operation_sequence) ->
+    every claim (for_every_kind work) ->
+    ∀ (k : namespace_kind) -> every claim (work k) := opaque
+      | claim work h -> (
+        | uts              -> h.0
+        | network          -> h.1.0
+        | mount            -> h.1.1.0
+        | ipc              -> h.1.1.1.0
+        | pid_for_children -> h.1.1.1.1
+      )
+
+let {pub} kinds_keep :
+  ∀ (claim : linux_state -> type 0) (work : namespace_kind -> operation_sequence) ->
+    (∀ (k : namespace_kind) -> hidden (keep claim) (work k)) ->
+    hidden (keep claim) (for_every_kind work) := opaque
+      | claim work h ->
+        both_keep claim (work uts) (after_uts work) (h uts) (uts_kept claim work h)
+
+let after_uts : (namespace_kind -> operation_sequence) -> operation_sequence :=
+  | work -> sequence (work network, after_network work)
+
+let after_network : (namespace_kind -> operation_sequence) -> operation_sequence :=
+  | work -> sequence (work mount, after_mount work)
+
+let after_mount : (namespace_kind -> operation_sequence) -> operation_sequence :=
+  | work -> sequence (work ipc, work pid_for_children)
+
+let uts_kept :
+  ∀ (claim : linux_state -> type 0) (work : namespace_kind -> operation_sequence) ->
+    (∀ (k : namespace_kind) -> hidden (keep claim) (work k)) ->
+    hidden (keep claim) (after_uts work) := opaque
+      | claim work h ->
+        both_keep claim (work network) (after_network work) (h network) (
+          network_kept claim work h
+        )
+
+let network_kept :
+  ∀ (claim : linux_state -> type 0) (work : namespace_kind -> operation_sequence) ->
+    (∀ (k : namespace_kind) -> hidden (keep claim) (work k)) ->
+    hidden (keep claim) (after_network work) := opaque
+      | claim work h ->
+        both_keep claim (work mount) (after_mount work) (h mount) (
+          both_keep claim (work ipc) (
+            work pid_for_children
+          ) (h ipc) (h pid_for_children)
+        )
+
+// What the work on one kind makes, the work on the others keeps.
+let {pub} one_kind_makes :
+  ∀ (claim : linux_state -> type 0) (work : namespace_kind -> operation_sequence)
+      (k : namespace_kind) ->
+    (∀ (j : namespace_kind) -> hidden (keep claim) (work j)) ->
+    hidden (make claim) (work k) -> hidden (make claim) (for_every_kind work) := opaque
+      | claim work uts h made     ->
+        first_makes claim (work uts) (after_uts work) made (uts_kept claim work h)
+      | claim work network h made ->
+        second_makes claim (work uts) (after_uts work) (
+          first_makes claim (work network) (after_network work) made (
+            network_kept claim work h
+          )
+        )
+      | claim work mount h made   ->
+        second_makes claim (work uts) (after_uts work) (
+          second_makes claim (work network) (after_network work) (
+            first_makes claim (work mount) (after_mount work) made (
+              both_keep claim (work ipc) (
+                work pid_for_children
+              ) (h ipc) (h pid_for_children)
+            )
+          )
+        )
+      | claim work ipc h made     ->
+        second_makes claim (work uts) (after_uts work) (
+          second_makes claim (work network) (after_network work) (
+            second_makes claim (work mount) (after_mount work) (
+              first_makes claim (work ipc) (
+                work pid_for_children
+              ) made (h pid_for_children)
+            )
+          )
+        )
+      | claim work pid_for_children h made ->
+        second_makes claim (work uts) (after_uts work) (
+          second_makes claim (work network) (after_network work) (
+            second_makes claim (work mount) (after_mount work) (
+              second_makes claim (work ipc) (work pid_for_children) made
+            )
+          )
+        )
+
+let {pub} each_passes :
+  ∀ (test : namespace_kind -> bool) ->
+    every_kind_passes test = true -> ∀ (k : namespace_kind) -> test k = true := opaque
+      | test ok ->
+        one_by_one test (first (test uts) (rest_1 test) ok) (
+          second (test uts) (rest_1 test) ok
+        )
+
+let rest_1 : (namespace_kind -> bool) -> bool :=
+  | test -> and (test network) (rest_2 test)
+
+let rest_2 : (namespace_kind -> bool) -> bool :=
+  | test -> and (test mount) (rest_3 test)
+
+let rest_3 : (namespace_kind -> bool) -> bool :=
+  | test -> and (test ipc) (test pid_for_children)
+
+let one_by_one :
+  ∀ (test : namespace_kind -> bool) ->
+    test uts = true -> rest_1 test = true -> ∀ (k : namespace_kind) -> test k = true :=
+  opaque
+    | test a more uts     -> a
+    | test a more network -> first (test network) (rest_2 test) more
+    | test a more mount   ->
+      first (test mount) (rest_3 test) (second (test network) (rest_2 test) more)
+    | test a more ipc     ->
+      first (test ipc) (test pid_for_children) (
+        second (test mount) (rest_3 test) (second (test network) (rest_2 test) more)
+      )
+    | test a more pid_for_children ->
+      second (test ipc) (test pid_for_children) (
+        second (test mount) (rest_3 test) (second (test network) (rest_2 test) more)
+      )

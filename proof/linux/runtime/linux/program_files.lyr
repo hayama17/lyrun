@@ -1,46 +1,30 @@
 // The program that an execve of a ready container starts has none but the first three
 // descriptors.
-let env.core.(
-  num.(nat),
-  bool.(true),
-  proof.(refl),
-  universe.(type),
-)
+let env.core.universe.(type)
 
 let env.std.proof.(path.(symm, trans), truth.(carry))
 
 let env.package.(
-  model.environment.(environment, executable),
-  model.execve.(may_execve, task_after_execve, without_close_on_exec),
-  model.history.(call_transition),
-  model.objects.(
-    active, fd, file_table, files_decided, task_decided, task_entry, task_id,
-    task_object,
+  runtime.decisions.open_files.(all_may_be_open),
+  runtime.linux.program_start.(if_it_ran),
+  runtime.linux.program_table.(
+    a_failure, has_no_more_than_three, if_it_did, three_are_left_by,
   ),
+  model.environment.(environment, executable),
+  model.history.(call_transition),
+  model.objects.(active, file_table, task_entry, task_id, task_object),
   model.operations.(apply_operations, finish_task, one),
   model.state.(linux_state),
   model.syscalls.(
-    all_candidate_ids_are_free, enomem, errno, esrch, evaluate_execve, evaluate_syscall,
-    execve, failed, success, syscall_outcome, syscall_result,
+    enomem, errno, esrch, evaluate_execve, evaluate_syscall, execve, success,
+    syscall_result,
   ),
-  model.table.(impossible, none, option, some),
+  model.table.(option, some),
   proofs.calls.bounds.(seal, sealed, unseal),
   proofs.calls.each_call.(by_running),
-  proofs.calls.execve.(by_execve),
   proofs.moves.any_move.(by_this_call),
-  proofs.table.(put_here),
-  runtime.decisions.open_files.(a_program_gets_three, all_may_be_open),
   runtime.linux.container_ready.(has_a_table_for_three),
 )
-
-let {pub} has_no_more_than_three :=
-  | (t : task_id) (later : linux_state) : type 0 -> (
-    new       : task_object,
-    here      : later.tasks t = some (active new),
-    table     : file_table,
-    held      : later.file_tables new.file_table = some table,
-    none_else : ∀ (n : nat) -> table (fd (n + 3)) = none,
-  )
 
 let {pub} the_program_has_no_more :
   ∀ (t : task_id) (o : task_object) (now later : linux_state) ->
@@ -54,12 +38,27 @@ let {pub} the_program_has_no_more :
         | (world : environment) ->
           by_running (sealed (if_it_did t now)) now t (
             | (p : task_object) -> evaluate_execve world now t p
-          ) (seal (a_failure t now now esrch)) (
+          ) (seal (a_failure (has_no_more_than_three t now) esrch)) (
             | (p : task_object) (there : now.tasks t = some (active p)) ->
-              seal (
-                if_it_ran t now world p (
-                  carry (of_this_task now) (trans (symm here) there) fine
+              if_it_ran (sealed (if_it_did t now)) world now t p (
+                carry (of_this_task now) (trans (symm here) there) fine
+              ) (
+                | (why : errno) -> seal (a_failure (has_no_more_than_three t now) why)
+              ) (
+                seal (
+                  a_failure (
+                    has_no_more_than_three t (
+                      apply_operations now (one (finish_task t))
+                    )
+                  ) enomem
                 )
+              ) (
+                | (file : executable) (table : file_table)
+                  (closes : all_may_be_open table) ->
+                    seal (
+                      | (well : success = success) ->
+                        three_are_left_by world now t p file table closes
+                    )
               )
           )
       ) (
@@ -72,47 +71,3 @@ let {pub} the_program_has_no_more :
 let of_this_task : linux_state -> option task_entry -> type 0 :=
   | now (some (active o)) -> has_a_table_for_three now o
   | _ _ -> 0 = 0
-
-let if_it_did : task_id -> linux_state -> syscall_result -> type 0 :=
-  | t now r ->
-    r.outcome = success -> has_no_more_than_three t (apply_operations now r.operations)
-
-let a_failure :
-  ∀ (t : task_id) (now later : linux_state) (why : errno) ->
-    failed why = success -> has_no_more_than_three t later := opaque
-      | t now later why h ->
-        impossible (has_no_more_than_three t later) (carry is_a_failure h refl)
-
-let is_a_failure : syscall_outcome -> type 0 :=
-  | success    -> 1 ≤ 0
-  | (failed _) -> 0 = 0
-
-let if_it_ran :
-  ∀ (t : task_id) (now : linux_state) (world : environment) (o : task_object) ->
-    has_a_table_for_three now o -> if_it_did t now (evaluate_execve world now t o) :=
-  opaque
-    | t now world o fine ->
-      by_execve (if_it_did t now) world now t o (
-        | (why : errno) -> a_failure t now now why
-      ) (a_failure t now (apply_operations now (one (finish_task t))) enomem) (
-        | (file : executable) (table : file_table)
-          (held : now.file_tables o.file_table = some table)
-          (new : all_candidate_ids_are_free world now = true)
-          (may : may_execve o file = true) (well : success = success) -> (
-            new  := task_after_execve world now t o file,
-            here := put_here task_decided now.tasks t (
-              some (active (task_after_execve world now t o file))
-            ),
-            table := without_close_on_exec table,
-            held := put_here files_decided now.file_tables world.candidates.file_table (
-              some (without_close_on_exec table)
-            ),
-            none_else := a_program_gets_three table (
-              carry may_all_be_open (trans (symm fine.held) held) fine.closes
-            ),
-          )
-      )
-
-let may_all_be_open : option file_table -> type 0 :=
-  | (some table) -> all_may_be_open table
-  | none         -> 0 = 0

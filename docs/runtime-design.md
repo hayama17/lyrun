@@ -236,7 +236,7 @@ lyrun の 3 本のプログラムだけでなく、`verify` を通るすべて�
 
 | 定理 | 内容 |
 | --- | --- |
-| 名前 | `set_name` を行う Task は、起動前に無かった User Namespace の下にいる。その書き込みは、起動前からあった UTS と Network の Namespace を変えない |
+| 名前 | `set_name` を行う Task は、起動前に無かった User Namespace の下にいる。その書き込みは、起動前からあった Namespace を、どの種類でも変えない |
 | 判定済みの名前 | 子がどう作られたかによらず、`set_name` を行う Task は判定済みである。その書き込みは、作成側と、その祖先が所有する UTS を変えない |
 | 起動は 1 回 | コンテナのプログラムは、高々 1 回しか始まらない |
 | 空でない | 起動直後を表す状態 `booted` から、`run` まで到達する実行がある |
@@ -245,7 +245,7 @@ lyrun の 3 本のプログラムだけでなく、`verify` を通るすべて�
 
 | 定理 | 頼るもの | 頼らないもの | 守る範囲 |
 | --- | --- | --- | --- |
-| `safe_on_linux` | `clone` が正しいフラグで成功したこと | 判定の答え | 起動前からあった UTS と Network のすべて |
+| `safe_on_linux` | `clone` が正しいフラグで成功したこと | 判定の答え | 起動前からあった Namespace のすべて |
 | `checked_on_linux` | 判定が真であること | `clone` のフラグと、子が生まれた経緯 | 作成側と、その祖先が所有する UTS |
 
 `checked_on_linux` は、ほかのコンテナの UTS を守るとは言わない。判定は、その Namespace が新しいかどうかを見ていないためだ。
@@ -465,7 +465,7 @@ bounding からは、`config.json` に無い capability を外す。外すには
 - **いつの話か**: `run` に着いた時ではなく、`execve` を呼ぶ時である。最後の判定は、その 2 つの間にあるためだ。
 - **`execve` に限る理由**: `run` は、`execve` の前に fd の印を付ける。その呼び出しの時点では、`files` はまだ成り立たない。
 - **生きている Task に限る理由**: モデルは、終わった Task の呼び出しも `ESRCH` の失敗として 1 手に数える。その Task には、言うべき状態が無い。
-- **分ける種類**: `isolated` は、設定が分けるとした種類についてだけ言う。分けなかった Network は、ホストと共有している。
+- **分ける種類**: `isolated` は、設定が分けるとした種類についてだけ言う。分けなかった種類は、ホストと共有している。
 - **root の `limited`**: 上限は `config.json` の capability である。モデルにある 5 つの capability について言う。ほかの capability は、実際の Linux で動かすテストだけで確かめている。
 - **setuid のファイル**: `user` は `execve` の直前までの話である。ただし、`no_new_privs` が付いていれば、`execve` が setuid のファイルを実行してもユーザーは変わらない。`theorems/execve_user.lyr` で証明した。
 - **空の約束ではないこと**: `runtime/linux/example_ready.lyr` に、起動したホストから実際の syscall で `container_ready` まで届く例がある。その `execve` が成功することは `example_execve.lyr` にある。
@@ -486,7 +486,8 @@ bounding からは、`config.json` に無い capability を外す。外すには
 
 ### 言わないこと
 
-- Mount Namespace を Linux Model に足すまで、ホストのファイルから隔離されているとは言わない。
+- ホストのファイルから隔離されているとは言わない。Mount Namespace は分けるが、rootfs をまだ切り替えないためだ。
+- ホストのプロセスが見えないとは言わない。`/proc` がまだホストのものだからである。
 - 起動がいつか終わることは言わない。
 - start が成功と報告したとき、コンテナのプログラムが始まっていることは、定理としては言わない。テストで確かめる。
 - カーネルのバグ、サイドチャネル、資源の使い切りは扱わない。
@@ -531,7 +532,7 @@ bounding からは、`config.json` に無い capability を外す。外すには
 
 ## 最初のリリースが対応する設定
 
-今の段階 1 は、`user`、`uts`、`network` の Namespace だけを作る。`root.path` は `/` だけを受け付ける。
+今は、下の表の Namespace を作る。`root.path` は `/` だけを受け付ける。
 
 | 設定 | 扱い |
 | --- | --- |
@@ -641,4 +642,4 @@ OCI の仕様にある項目で対応しないものは、エラーにする。
 | `request` とプログラムの対応を証明していない | 選択は「名前の有無」の 1 つだけである | 3 |
 | rootfs の処理を新しい構造に移していない | 命令を足す形になる | 3 |
 | `kill` と `delete` のときの pid の取り違え | 起動のプログラムの外にある。pidfd と開始時刻で防ぐ | 5 |
-| Mount Namespace が Linux Model に無い | Linux Model の拡張で、Runtime Model は変わらない | 6 |
+| Mount Namespace の中身が Linux Model に無い | Linux Model の拡張で、Runtime Model は変わらない | 6 |

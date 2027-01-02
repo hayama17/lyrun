@@ -1,30 +1,28 @@
 // A call that goes on past all_candidate_ids_are_free has only
 // new identities among its candidates.
-let env.core.(bool.(true), universe.(type))
+let env.core.(bool.(bool, true), universe.(type))
 
 let env.std.proof.truth.(and, first, second)
 
 let env.package.(
   model.environment.(environment),
-  model.objects.(file_table, network, open_file, user_namespace, uts),
+  model.objects.(file_table, namespace_kind, open_file, user_namespace),
   model.state.(
     linux_state, the_file_table, the_namespace, the_open_file, the_task,
     the_user_namespace, id_unused,
   ),
-  model.syscalls.(slot_is_empty, all_candidate_ids_are_free),
+  model.syscalls.(slot_is_empty, all_candidate_ids_are_free, every_kind_passes),
   model.table.(has_entry, option),
   proofs.calls.rules.(free_is_unused),
+  proofs.kinds.(each_passes),
 )
 
 let {pub} all_unused : environment -> linux_state -> type 0 :=
   | world now -> (
-    task : id_unused now (the_task world.candidates.task),
-    uts  : id_unused now (
-      the_namespace (k := uts, n := world.candidates.namespaces uts)
-    ),
-    network : id_unused now (
-      the_namespace (k := network, n := world.candidates.namespaces network)
-    ),
+    task       : id_unused now (the_task world.candidates.task),
+    namespaces :
+      ∀ (k : namespace_kind) ->
+        id_unused now (the_namespace (k := k, n := world.candidates.namespaces k)),
     user_namespace : id_unused now (the_user_namespace world.candidates.user_namespace),
     file_table     : id_unused now (the_file_table     world.candidates.file_table),
     open_file      : id_unused now (the_open_file      world.candidates.open_file),
@@ -33,154 +31,115 @@ let {pub} all_unused : environment -> linux_state -> type 0 :=
 let {pub} offer_is_unused :
   ∀ (world : environment) (now : linux_state) ->
     all_candidate_ids_are_free world now = true -> all_unused world now := opaque
-      | world now ok ->
+      | world now ok -> (
+        | (
+          parts : taken_apart (now.tasks world.candidates.task) (
+            every_kind_passes (is_free world now)
+          ) (
+            now.user_namespaces world.candidates.user_namespace
+          ) (
+            now.file_tables world.candidates.file_table
+          ) (now.open_files world.candidates.open_file)
+        ) -> (
+          task       := parts.task,
+          namespaces :=
+            | (k : namespace_kind) ->
+              free_is_unused (now.namespaces k (world.candidates.namespaces k)) (
+                each_passes (is_free world now) parts.namespaces k
+              ),
+          user_namespace := parts.user_namespace,
+          file_table     := parts.file_table,
+          open_file      := parts.open_file,
+        )
+      ) (
         take_apart (now.tasks world.candidates.task) (
-          now.namespaces uts (world.candidates.namespaces uts)
-        ) (
-          now.namespaces network (world.candidates.namespaces network)
+          every_kind_passes (is_free world now)
         ) (
           now.user_namespaces world.candidates.user_namespace
         ) (
           now.file_tables world.candidates.file_table
         ) (now.open_files world.candidates.open_file) ok
+      )
+
+let is_free : environment -> linux_state -> namespace_kind -> bool :=
+  | world now k -> slot_is_empty (now.namespaces k (world.candidates.namespaces k))
+
+let taken_apart :
+  ∀ {a b c d : type 0} ->
+    option a -> bool -> option b -> option c -> option d -> type 0 :=
+  | p kinds q r s -> (
+    task           : has_entry p -> 1 ≤ 0,
+    namespaces     : kinds = true,
+    user_namespace : has_entry q -> 1 ≤ 0,
+    file_table     : has_entry r -> 1 ≤ 0,
+    open_file      : has_entry s -> 1 ≤ 0,
+  )
 
 let take_apart :
-  ∀ {a b c d e f : type 0} (p : option a) (q : option b) (r : option c) (s : option d)
-      (v : option e) (w : option f) ->
+  ∀ {a b c d : type 0} (p : option a) (kinds : bool) (q : option b) (r : option c)
+      (s : option d) ->
     and (slot_is_empty p) (
-      and (slot_is_empty q) (
-        and (slot_is_empty r) (
-          and (slot_is_empty s) (and (slot_is_empty v) (slot_is_empty w))
-        )
-      )
+      and kinds (and (slot_is_empty q) (and (slot_is_empty r) (slot_is_empty s)))
     ) = true ->
-    (
-      task           : has_entry p -> 1 ≤ 0,
-      uts            : has_entry q -> 1 ≤ 0,
-      network        : has_entry r -> 1 ≤ 0,
-      user_namespace : has_entry s -> 1 ≤ 0,
-      file_table     : has_entry v -> 1 ≤ 0,
-      open_file      : has_entry w -> 1 ≤ 0,
-    ) :=
-  opaque
-    | {a b c d e f : type 0} (p : option a) (q : option b) (r : option c) (s : option d)
-      (v : option e) (w : option f) (
-        ok : and (slot_is_empty p) (
-          and (slot_is_empty q) (
-            and (slot_is_empty r) (
-              and (slot_is_empty s) (and (slot_is_empty v) (slot_is_empty w))
-            )
-          )
-        ) = true
-      ) -> (
-        task := free_is_unused p (
-          first (slot_is_empty p) (
-            and (slot_is_empty q) (
-              and (slot_is_empty r) (
-                and (slot_is_empty s) (and (slot_is_empty v) (slot_is_empty w))
+    taken_apart p kinds q r s := opaque
+      | {a b c d : type 0} (p : option a) (kinds : bool) (q : option b) (r : option c)
+        (s : option d) (
+          ok : and (slot_is_empty p) (
+            and kinds (and (slot_is_empty q) (and (slot_is_empty r) (slot_is_empty s)))
+          ) = true
+        ) ->
+          (
+            | (
+              more : and kinds (
+                and (slot_is_empty q) (and (slot_is_empty r) (slot_is_empty s))
+              ) = true
+            ) ->
+              (
+                | (
+                  last : and (slot_is_empty q) (
+                    and (slot_is_empty r) (slot_is_empty s)
+                  ) = true
+                ) ->
+                  (
+                    | (two : and (slot_is_empty r) (slot_is_empty s) = true) -> (
+                      task := free_is_unused p (
+                        first (slot_is_empty p) (
+                          and kinds (
+                            and (slot_is_empty q) (
+                              and (slot_is_empty r) (slot_is_empty s)
+                            )
+                          )
+                        ) ok
+                      ),
+                      namespaces := first kinds (
+                        and (slot_is_empty q) (and (slot_is_empty r) (slot_is_empty s))
+                      ) more,
+                      user_namespace := free_is_unused q (
+                        first (slot_is_empty q) (
+                          and (slot_is_empty r) (slot_is_empty s)
+                        ) last
+                      ),
+                      file_table := free_is_unused r (
+                        first (slot_is_empty r) (slot_is_empty s) two
+                      ),
+                      open_file := free_is_unused s (
+                        second (slot_is_empty r) (slot_is_empty s) two
+                      ),
+                    )
+                  ) (
+                    second (slot_is_empty q) (
+                      and (slot_is_empty r) (slot_is_empty s)
+                    ) last
+                  )
+              ) (
+                second kinds (
+                  and (slot_is_empty q) (and (slot_is_empty r) (slot_is_empty s))
+                ) more
               )
-            )
-          ) ok
-        ),
-        uts := free_is_unused q (
-          first (slot_is_empty q) (
-            and (slot_is_empty r) (
-              and (slot_is_empty s) (and (slot_is_empty v) (slot_is_empty w))
-            )
           ) (
             second (slot_is_empty p) (
-              and (slot_is_empty q) (
-                and (slot_is_empty r) (
-                  and (slot_is_empty s) (and (slot_is_empty v) (slot_is_empty w))
-                )
+              and kinds (
+                and (slot_is_empty q) (and (slot_is_empty r) (slot_is_empty s))
               )
             ) ok
           )
-        ),
-        network := free_is_unused r (
-          first (slot_is_empty r) (
-            and (slot_is_empty s) (and (slot_is_empty v) (slot_is_empty w))
-          ) (
-            second (slot_is_empty q) (
-              and (slot_is_empty r) (
-                and (slot_is_empty s) (and (slot_is_empty v) (slot_is_empty w))
-              )
-            ) (
-              second (slot_is_empty p) (
-                and (slot_is_empty q) (
-                  and (slot_is_empty r) (
-                    and (slot_is_empty s) (and (slot_is_empty v) (slot_is_empty w))
-                  )
-                )
-              ) ok
-            )
-          )
-        ),
-        user_namespace := free_is_unused s (
-          first (slot_is_empty s) (and (slot_is_empty v) (slot_is_empty w)) (
-            second (slot_is_empty r) (
-              and (slot_is_empty s) (and (slot_is_empty v) (slot_is_empty w))
-            ) (
-              second (slot_is_empty q) (
-                and (slot_is_empty r) (
-                  and (slot_is_empty s) (and (slot_is_empty v) (slot_is_empty w))
-                )
-              ) (
-                second (slot_is_empty p) (
-                  and (slot_is_empty q) (
-                    and (slot_is_empty r) (
-                      and (slot_is_empty s) (and (slot_is_empty v) (slot_is_empty w))
-                    )
-                  )
-                ) ok
-              )
-            )
-          )
-        ),
-        file_table := free_is_unused v (
-          first (slot_is_empty v) (slot_is_empty w) (
-            second (slot_is_empty s) (and (slot_is_empty v) (slot_is_empty w)) (
-              second (slot_is_empty r) (
-                and (slot_is_empty s) (and (slot_is_empty v) (slot_is_empty w))
-              ) (
-                second (slot_is_empty q) (
-                  and (slot_is_empty r) (
-                    and (slot_is_empty s) (and (slot_is_empty v) (slot_is_empty w))
-                  )
-                ) (
-                  second (slot_is_empty p) (
-                    and (slot_is_empty q) (
-                      and (slot_is_empty r) (
-                        and (slot_is_empty s) (and (slot_is_empty v) (slot_is_empty w))
-                      )
-                    )
-                  ) ok
-                )
-              )
-            )
-          )
-        ),
-        open_file := free_is_unused w (
-          second (slot_is_empty v) (slot_is_empty w) (
-            second (slot_is_empty s) (and (slot_is_empty v) (slot_is_empty w)) (
-              second (slot_is_empty r) (
-                and (slot_is_empty s) (and (slot_is_empty v) (slot_is_empty w))
-              ) (
-                second (slot_is_empty q) (
-                  and (slot_is_empty r) (
-                    and (slot_is_empty s) (and (slot_is_empty v) (slot_is_empty w))
-                  )
-                ) (
-                  second (slot_is_empty p) (
-                    and (slot_is_empty q) (
-                      and (slot_is_empty r) (
-                        and (slot_is_empty s) (and (slot_is_empty v) (slot_is_empty w))
-                      )
-                    )
-                  ) ok
-                )
-              )
-            )
-          )
-        ),
-      )

@@ -1,0 +1,127 @@
+// An execve succeeds if nothing that it asks for is missing.
+let env.core.(
+  bool.(bool, false, true),
+  proof.(refl),
+  universe.(type),
+)
+
+let env.std.(proof.path.(symm), proof.truth.(carry, when_true))
+
+let env.package.(
+  model.syscalls.(
+    all_candidate_ids_are_free, eacces, enomem, eperm, esrch, evaluate_execve, execve,
+    execve_operations, execve_or_death, failed, lookup_active_task,
+    require_condition_or_fail, require_entry_or_fail, succeed_with_operations,
+    syscall_result,
+  ),
+  runtime.linux.world_of_calls.(went_well),
+  runtime.linux.after_call.(succeeds),
+  model.execve.(may_execve),
+  model.operations.(finish_task, one),
+  model.table.(option, some),
+  model.state.(linux_state),
+  model.objects.(file_table, task_id, task_object),
+  model.environment.(environment, executable),
+)
+
+let {pub} can_start :=
+  | (world : environment) (now : linux_state) (t : task_id) : type 0 -> (
+    o     : task_object,
+    file  : executable,
+    table : file_table,
+    lives : lookup_active_task now t = some o,
+    found : world.program t = some file,
+    held  : now.file_tables o.file_table = some table,
+    free  : all_candidate_ids_are_free world now = true,
+    may   : may_execve o file = true,
+    lasts : world.dies_in_execve t = false,
+  )
+
+let {pub} it_starts :
+  ∀ (world : environment) (now : linux_state) (t : task_id) ->
+    can_start world now t -> succeeds world now t execve = true := opaque
+      | world now t h ->
+        from_each
+          world now t h.o h.file h.table h.lives h.found h.held h.free h.may h.lasts
+
+let from_each :
+  ∀ (world : environment) (now : linux_state) (t : task_id) (o : task_object)
+      (file : executable) (table : file_table) ->
+    lookup_active_task now t = some o -> world.program t = some file ->
+    now.file_tables o.file_table = some table ->
+    all_candidate_ids_are_free world now = true -> may_execve o file = true ->
+    world.dies_in_execve t = false -> succeeds world now t execve = true := opaque
+      | world now t o file table lives found held free may lasts ->
+        carry (
+          | (e : option task_object) ->
+            went_well (
+              require_entry_or_fail e esrch (
+                | (o : task_object) -> evaluate_execve world now t o
+              )
+            ).outcome = true
+        ) (symm lives) (
+          carry (
+            | (e : option executable) ->
+              went_well (
+                require_entry_or_fail e eacces (
+                  | (file : executable) ->
+                    require_entry_or_fail (now.file_tables o.file_table) esrch (
+                      | (table : file_table) -> the_rest world now t o file table
+                    )
+                )
+              ).outcome = true
+          ) (symm found) (
+            carry (
+              | (e : option file_table) ->
+                went_well (
+                  require_entry_or_fail e esrch (
+                    | (table : file_table) -> the_rest world now t o file table
+                  )
+                ).outcome = true
+            ) (symm held) (
+              carry (
+                | (b : bool) ->
+                  went_well (
+                    require_condition_or_fail b enomem (
+                      require_condition_or_fail (may_execve o file) eperm (
+                        execve_or_death world now t o file table
+                      )
+                    )
+                  ).outcome = true
+              ) (symm free) (
+                carry (
+                  | (b : bool) ->
+                    went_well (
+                      require_condition_or_fail b eperm (
+                        execve_or_death world now t o file table
+                      )
+                    ).outcome = true
+                ) (symm may) (
+                  carry (
+                    | (b : bool) ->
+                      went_well (
+                        when_true b (
+                          outcome    := failed enomem,
+                          operations := one (finish_task t),
+                        ) (
+                          succeed_with_operations (
+                            execve_operations world now t o file table
+                          )
+                        )
+                      ).outcome = true
+                  ) (symm lasts) refl
+                )
+              )
+            )
+          )
+        )
+
+let the_rest :
+  environment -> linux_state -> task_id -> task_object -> executable -> file_table ->
+    syscall_result :=
+  | world now t o file table ->
+    require_condition_or_fail (all_candidate_ids_are_free world now) enomem (
+      require_condition_or_fail (may_execve o file) eperm (
+        execve_or_death world now t o file table
+      )
+    )

@@ -19,8 +19,9 @@
 #include <sys/wait.h>
 #include <unistd.h>
 
-enum { USER, UTS, NET, KINDS };
-static const char *const kinds[KINDS] = {"user", "uts", "net"};
+enum { USER, UTS, NET, MOUNT, IPC, PID, KINDS };
+// The files in /proc/PID/ns. The last is the one that unshare and setns change.
+static const char *const kinds[KINDS] = {"user", "uts", "net", "mnt", "ipc", "pid_for_children"};
 
 // An open descriptor keeps the namespace, so its inode number is not given to another one.
 static struct space { ino_t inode; int fd; } spaces[KINDS][64];
@@ -56,7 +57,9 @@ static place where(pid_t pid) {
   return p;
 }
 
-static void say(place p) { fprintf(out, "user%d,uts%d,net%d", p.in[USER], p.in[UTS], p.in[NET]); }
+static void say(place p) {
+  fprintf(out, "user%d,uts%d,net%d,mount%d,ipc%d,pid%d", p.in[USER], p.in[UTS], p.in[NET], p.in[MOUNT], p.in[IPC], p.in[PID]);
+}
 
 // Host names may hold any byte, and a record is one line.
 static void quote(const char *s, size_t n) {

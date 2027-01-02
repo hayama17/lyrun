@@ -2,9 +2,11 @@
 let env.core.(bool.(bool, false, true), proof.(refl))
 
 let env.package.(
+  examples.uid_maps.(one_line),
+  model.state.(linux_state),
+  model.updates.(put_uid_map),
   examples.access_state.(holding, open_world),
-  examples.booted.(acting, one_descriptor),
-  examples.setresuid.(two_users),
+  examples.booted.(acting, empty, one_descriptor),
   model.environment.(executable),
   model.execve.(credentials_after_execve, without_close_on_exec),
   model.objects.(
@@ -53,6 +55,10 @@ let bound : task_object -> task_object :=
 
 let after : task_object -> executable -> credential :=
   | o found -> credentials_after_execve open_world two_users (task 1) o found
+
+// An execve looks up who is root in the map, and nothing else of the state. The whole state
+// of setresuid.lyr is too big for the checker here.
+let two_users : linux_state := put_uid_map empty (userns 1) (one_line 0 0 2)
 
 // So a root without capabilities is not harmless before no_new_privs.
 let {pub} root_gets_them_back :

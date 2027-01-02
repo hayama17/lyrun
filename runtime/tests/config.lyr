@@ -44,6 +44,26 @@ let main :=
           )
         )
       ) "-, flags 1342177280, maps 0 5 9 and 0 6 9, runs as 0 0 with 0, 1 args, 1 env, in /"
+    with it "every type of namespace that there is"
+      expect (
+        told (
+          string.view (
+            config
+              "" args
+              "\"namespaces\":[{\"type\":\"pid\"},{\"type\":\"ipc\"},{\"type\":\"mount\"},{\"type\":\"network\"},{\"type\":\"uts\"},{\"type\":\"user\"}],"
+          )
+        )
+      ) "-, flags 2080505856, maps 0 5 9 and 0 6 9, runs as 0 0 with 0, 2 args, 0 env, in /"
+    with it "a type twice"
+      expect (
+        told (
+          string.view (
+            config
+              "" args
+              "\"namespaces\":[{\"type\":\"user\"},{\"type\":\"pid\"},{\"type\":\"pid\"}],"
+          )
+        )
+      ) "/linux/namespaces has a type twice"
     with it "names of a later version"
       expect (
         told (string.view (config "\"new_in_1.9\":1,\"mounts\":[]," args both))

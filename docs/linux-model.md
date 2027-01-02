@@ -13,7 +13,7 @@ Linux のカーネルオブジェクトと、その参照関係、操作の意�
 | 3. Access Control | **できた** | `capable.lyr`、`access.lyr`、`environment.lyr` |
 | 4. Operational Semantics | **できた** | `operations.lyr`、`syscalls.lyr`、`privileges.lyr`、`execve.lyr`、`history.lyr` |
 | 5. Runtime | **できた**。ただし、モデルにある syscall の分だけ | `runtime.lyr` |
-| 6. Properties | **できた**。UTS と Network の Namespace について | `container.lyr` |
+| 6. Properties | **できた**。UTS、Network、Mount、IPC、PID の Namespace について | `container.lyr` |
 | 7. Proofs | 1〜6 の範囲で**できた** | |
 
 ### フォルダの分け方
@@ -57,7 +57,7 @@ flowchart LR
     User -->|parent| User
 ```
 
-矢印は `model/state.lyr` の `directly_references` が持つ 8 種類の参照で、これ以外に参照は無い。`k` は `uts` か `network` である。
+矢印は `model/state.lyr` の `directly_references` が持つ 8 種類の参照で、これ以外に参照は無い。`k` は `uts`、`network`、`mount`、`ipc`、`pid_for_children` のどれかである。
 Task を指す矢印は無い。Task は、参照されて生きるのではなく、動いているから生きている。
 
 ## Linux との対応
@@ -71,6 +71,9 @@ Task を指す矢印は無い。Task は、参照されて生きるのではな�
 | `task_object` | [`task_struct`](https://github.com/torvalds/linux/blob/v6.12/include/linux/sched.h) | Credential、Namespace、fd table、`no_new_privs` | 状態が書き換わる。操作の主体になる |
 | `namespace uts` | [`uts_namespace`](https://github.com/torvalds/linux/blob/v6.12/include/linux/utsname.h) | 所有者、ホスト名 | 共有したまま名前が書き換わる |
 | `namespace network` | [`net`](https://github.com/torvalds/linux/blob/v6.12/include/net/net_namespace.h) | 所有者 | 共有したまま中身が書き換わる |
+| `namespace mount` | [`mnt_namespace`](https://github.com/torvalds/linux/blob/v6.12/fs/mount.h) | 所有者 | 同上 |
+| `namespace ipc` | [`ipc_namespace`](https://github.com/torvalds/linux/blob/v6.12/include/linux/ipc_namespace.h) | 所有者 | 同上 |
+| `namespace pid_for_children` | [`pid_namespace`](https://github.com/torvalds/linux/blob/v6.12/include/linux/pid_namespace.h) | 所有者 | 同上 |
 | `user_namespace` | [`user_namespace`](https://github.com/torvalds/linux/blob/v6.12/include/linux/user_namespace.h) | 親、作ったユーザー、深さ、作った人が `CAP_SETFCAP` を持っていたか | 権限の判定が、同じ実体かどうかを比べる |
 | `file_table` | [`files_struct`](https://github.com/torvalds/linux/blob/v6.12/include/linux/fdtable.h) | fd ごとの参照と close-on-exec | `CLONE_FILES` で共有したまま書き換わる |
 | `open_file` | [`file`](https://github.com/torvalds/linux/blob/v6.12/include/linux/fs.h) | 何を指すか、位置 | `dup` や `fork` の後も位置を共有する |
@@ -99,9 +102,28 @@ Task を指す矢印は無い。Task は、参照されて生きるのではな�
 | 対応表の上限。340 行までと、32 bit の番号 | 超えると、Linux は書き込みを断る。モデルは許す | 上限に近い対応表を扱うとき |
 | 親子関係（PPID） | 親が終わると付け替わるので、子孫の集まりは状態から分からない | 「コンテナの Task の集まり」は、操作の履歴から決める |
 | スレッドグループ | 今の範囲に、スレッドを区別する操作が無い | User Namespace への `setns` を足すとき。複数スレッドだと断られる |
-| ゾンビ | 終了した Task は fd table と Namespace をもう手放している。回収までをまとめて「消えた」とする。PID Namespace を足すまでは、これで足りる | 終了から回収までの間の、PID や User Namespace を扱うとき |
+| ゾンビ | 終了した Task は fd table と Namespace をもう手放している。回収までをまとめて「消えた」とする。PID の番号を扱わないので、これで足りる | 終了から回収までの間の、PID や User Namespace を扱うとき |
 | fd table を持たない Task | カーネルスレッドなどに限られる | それらを扱うとき |
-| Network Namespace の中身 | `setns` の判定に使わない | 通信の隔離を扱うとき |
+| Network、Mount、IPC、PID の Namespace の中身 | `setns` の判定に使わない | 通信、ファイル、プロセスの隔離を扱うとき |
+| Task が居る PID Namespace | `unshare` と `setns` は、これを変えない。`clone` で生まれた Task では、`pid_for_children` と同じである | 見えるプロセスや PID の番号を扱うとき |
+
+### PID の Namespace
+
+`nsproxy` が持つのは、Task が居る PID Namespace ではない。次に作る子が入る PID Namespace である。
+モデルの種類も `nsproxy` に合わせて、`pid_for_children` と名付けた。
+`confined` が PID について言うのも、子が入る先のことである。
+
+### 種類によって Linux の方が狭いところ
+
+モデルは、どの種類の Namespace も同じ規則で扱う。Linux は、次の場合にも断る。
+
+- `unshare` で PID Namespace を作った Task が、子を作る前にもう一度作る
+- 呼んだ Task の PID Namespace の子孫ではない PID Namespace に、`setns` で入る
+- PID Namespace を 32 段より深く作る
+- `CAP_SYS_CHROOT` を持たない Task や、root と cwd をほかの Task と共有する Task が、Mount Namespace に `setns` で入る
+
+モデルはどれも許すので、起こりうる実行はモデルの方が多い。そのため、安全性の定理はこの違いで崩れない。
+Mount Namespace への `setns` は、Task の root と cwd も変える。モデルには root と cwd がまだ無いので、この変化は表れない。
 
 ### UID の対応表
 
@@ -487,10 +509,10 @@ Linux に「コンテナ」というオブジェクトは無い。モデルで�
 
 ### 起動手順
 
-`launch` は、コンテナを起動する手順の 1 つである。lyrun は、3 つの Namespace を `clone` の 1 回で作るので、この手順とは違う。lyrun の手順は `proof/linux/runtime/` にある。
+`launch` は、コンテナを起動する手順の 1 つである。lyrun は、Namespace を `clone` の 1 回で全部作るので、この手順とは違う。lyrun の手順は `proof/linux/runtime/` にある。
 
 1. `unshare` で User Namespace を作る
-2. `unshare` で UTS と Network の Namespace を作る
+2. `unshare` で、ほかのすべての種類の Namespace を作る
 3. `sethostname` で名前を付ける
 4. `clone` で子を作る
 
@@ -521,7 +543,8 @@ Linux に「コンテナ」というオブジェクトは無い。モデルで�
 
 - ホストの Namespace の中身を読めないこと。示したのは、変えられないことだけである
 - ホスト名の変更の通知が漏れないこと。Linux では、通知が UTS Namespace ごとに分かれていない
-- PID、Mount、IPC、cgroup の隔離。どれもまだモデルに無い
+- ホストのファイルやプロセスが見えないこと。Mount と PID の Namespace は、新しいことと所有者だけを言い、中身をモデルに持っていない
+- cgroup の隔離。cgroup はまだモデルに無い
 - UID の対応表の書き込みと `execve` を含む起動手順。操作はモデルにあるが、`launch` は使っていない
 - 実際の lyrun が、いつもこの手順のとおりに動くこと。次の節で照合したのは、いくつかの実行だけである
 
@@ -532,15 +555,15 @@ Linux に「コンテナ」というオブジェクトは無い。モデルで�
 `runtime/observe.c` は、lyrun を外から `ptrace` で止めながら動かし、次のことを書き出す。lyrun には手を入れていないので、実装の側で呼び出しを書き漏らすことはない。
 
 - どの Task が、どのフラグで呼び、成功したか
-- 呼ぶ前と後に、どの User、UTS、Network の Namespace に居たか
+- 呼ぶ前と後に、どの User、UTS、Network、Mount、IPC の Namespace に居て、子がどの PID Namespace に入るか
 - 呼んだ後の、それまでに現れたすべての UTS Namespace の名前と、所有する User Namespace
 - どの Task がどの Task を作ったか
 
 記録の例を示す。`t0` や `uts1` は、現れた順に付けた番号である。PID や inode の番号ではない。
 
 ```
-call t1 clone user,uts,net -> t2 | user0,uts0,net0 -> user0,uts0,net0 | uts0="host"@user0 uts1="host"@user1
-call t2 sethostname "inside" -> ok | user1,uts1,net1 -> user1,uts1,net1 | uts0="host"@user0 uts1="inside"@user1
+call t1 clone user,uts,net,pid,mount,ipc -> t2 | user0,uts0,net0,mount0,ipc0,pid0 -> user0,uts0,net0,mount0,ipc0,pid0 | uts0="host"@user0 uts1="host"@user1
+call t2 sethostname "inside" -> ok | user1,uts1,net1,mount1,ipc1,pid1 -> user1,uts1,net1,mount1,ipc1,pid1 | uts0="host"@user0 uts1="inside"@user1
 ```
 
 `runtime/observe.sh` は、次の実行を記録し、期待した記録と比べる。どの記録も、モデルとの照合に使う。
@@ -572,7 +595,7 @@ call t2 sethostname "inside" -> ok | user1,uts1,net1 -> user1,uts1,net1 | uts0="
 
 2 つに分けたのは、ホスト名を変えて元に戻す実行が、Linux の動作としては正しいためだ。`agrees` だけでは見つからない。
 
-誤った記録を 15 個作り、どれも狙った所で拒否されることを `proof/linux/records/check.sh` で確かめている。
+誤った記録を 19 個作り、どれも狙った所で拒否されることを `proof/linux/records/check.sh` で確かめている。
 
 - 分離の前にホスト名を変え、元に戻す。または、同じ名前を書く
 - 子の名前がホストに届く。子が UTS や Network を共有する。作成側も移動する

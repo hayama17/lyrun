@@ -6,8 +6,8 @@ let env.std.proof.path.(symm)
 let env.package.(
   model.container.(at_root, belongs_under, confined, object_confined, under),
   model.objects.(
-    active, finished, namespace, namespace_kind, network, task_entry, task_id,
-    user_namespace_id, uts,
+    active, finished, ipc, mount, namespace, namespace_kind, network, pid_for_children,
+    task_entry, task_id, user_namespace_id, uts,
   ),
   model.state.(linux_state),
   model.table.(impossible, none, option, some, there_and),
@@ -15,8 +15,8 @@ let env.package.(
 )
 
 let {pub} only_uts : namespace_kind -> type 0 :=
-  | uts     -> 0 = 0
-  | network -> 1 ≤ 0
+  | uts -> 0 = 0
+  | _   -> 1 ≤ 0
 
 let {pub} no_kind : namespace_kind -> type 0 :=
   | k -> 1 ≤ 0
@@ -75,10 +75,26 @@ let {pub} with_its_name :
                       under_it now own (now.namespaces uts (o.namespaces uts)) q
                   )
                   | network -> (
-                    | (asked : 1 ≤ 0) ->
+                    | (no : 1 ≤ 0) ->
                       impossible (
                         belongs_under now own network (o.namespaces network)
-                      ) asked
+                      ) no
+                  )
+                  | mount   -> (
+                    | (no : 1 ≤ 0) ->
+                      impossible (belongs_under now own mount (o.namespaces mount)) no
+                  )
+                  | ipc     -> (
+                    | (no : 1 ≤ 0) ->
+                      impossible (belongs_under now own ipc (o.namespaces ipc)) no
+                  )
+                  | pid_for_children -> (
+                    | (no : 1 ≤ 0) ->
+                      impossible (
+                        belongs_under now own pid_for_children (
+                          o.namespaces pid_for_children
+                        )
+                      ) no
                   )
               ),
           )

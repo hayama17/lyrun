@@ -8,7 +8,10 @@ let env.core.(
   universe.(type),
 )
 
-let env.std.(proof.set.(decision, decides, nat_decided, no, yes), proof.truth.(carry))
+let env.std.(
+  proof.set.(decision, decides, nat_decided, no, yes),
+  proof.path.(cong, symm, trans),
+)
 
 let env.package.model.table.(by_number, option)
 
@@ -29,11 +32,15 @@ let {pub} open_file_id : type 0 := (
   | file nat
 )
 
-// The kinds of namespace that tasks hold in the same way and that setns checks by the same
-// rule. User, PID and mount namespaces are not among them.
+// What nsproxy has of a task: unshare and clone make all of these in the same way. The user
+// namespace is not among them, since it comes with the credentials. For the PID namespace
+// Linux has only the one of the children there, which for a new task is its own too.
 let {pub} namespace_kind : type 0 := (
   | uts
   | network
+  | mount
+  | ipc
+  | pid_for_children
 )
 
 let {pub} namespace_id :=
@@ -95,17 +102,18 @@ let {pub} user_namespace : type 0 := (
 let {pub} namespace : namespace_kind -> type 0 :=
   | k -> (owner_user_namespace_id : user_namespace_id, content : namespace_content k)
 
-// What is inside a network namespace is not modelled yet.
-let {pub} namespace_content : namespace_kind -> type 0 :=
-  | uts     -> hostname
-  | network -> unmodeled_network_content
+// What is inside the other kinds is not modelled yet.
+let {pub} namespace_content : namespace_kind -> type 0 := (
+  | uts -> hostname
+  | _   -> unmodelled_content
+)
 
 // Only whether two names are the same matters, so a number stands for the text.
 let {pub} hostname : type 0 := (
   | name nat
 )
 
-let {pub} unmodeled_network_content : type 0 := (
+let {pub} unmodelled_content : type 0 := (
   | not_modelled
 )
 
@@ -243,23 +251,32 @@ let numbered : ∀ (k : namespace_kind) -> nat -> namespace_id k :=
 let ns_number : ∀ (k : namespace_kind) -> namespace_id k -> nat :=
   | _ (ns n) -> n
 
-let {pub} kind_decided : decides namespace_kind := (
-  | uts     -> (
-    | uts     -> yes refl
-    | network -> no (| (e : uts = network) -> carry is_uts e refl)
-  )
-  | network -> (
-    | uts     -> no (| (e : network = uts) -> carry is_network e refl)
-    | network -> yes refl
-  )
+let {pub} kind_decided : decides namespace_kind :=
+  | a b -> match nat_decided (kind_number a) (kind_number b) with
+    | yes same ->
+      yes (trans (symm (own_number a)) (trans (cong kind_at same) (own_number b)))
+    | no other -> no (| (e : a = b) -> other (cong kind_number e))
+
+let kind_number : namespace_kind -> nat := (
+  | uts              -> 0
+  | network          -> 1
+  | mount            -> 2
+  | ipc              -> 3
+  | pid_for_children -> 4
 )
 
-let is_uts : namespace_kind -> type 0 := (
-  | uts     -> 0 = 0
-  | network -> 1 ≤ 0
+let kind_at : nat -> namespace_kind := (
+  | 0 -> uts
+  | 1 -> network
+  | 2 -> mount
+  | 3 -> ipc
+  | _ -> pid_for_children
 )
 
-let is_network : namespace_kind -> type 0 := (
-  | uts     -> 1 ≤ 0
-  | network -> 0 = 0
+let own_number : ∀ (k : namespace_kind) -> kind_at (kind_number k) = k := (
+  | uts              -> refl
+  | network          -> refl
+  | mount            -> refl
+  | ipc              -> refl
+  | pid_for_children -> refl
 )

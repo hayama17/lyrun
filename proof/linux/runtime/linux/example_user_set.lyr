@@ -1,24 +1,24 @@
 // The setresuid of lock_down succeeds and gives the next state of example_states.lyr. One
 // file for each call, or they are too much for one check.
-let env.core.(bool.(true), proof.(refl))
+let env.core.proof.(refl)
 
 let env.package.(
-  model.objects.(task),
+  model.table.(option),
+  model.objects.(namespace, namespace_id, namespace_kind, task),
   model.syscalls.(setresuid),
-  runtime.linux.after_call.(after_call,     succeeds),
-  runtime.linux.example_states.(after_maps, after_user),
+  runtime.linux.example_states.(after_clone, after_maps, after_user, among),
   runtime.linux.world_of_calls.(now_and_then),
   runtime.linux.it_gets_there.(it_gets_there),
   model.history.(reachable),
 )
 
-let {pub} its_user_is_set : reachable after_maps after_user := opaque it_gets_there (
-  now_and_then 0
-) after_maps after_user (task 1) (setresuid 0) user_is_set user_is_there
+let {pub} its_user_is_set : reachable after_maps after_user :=
+  opaque among_any after_clone.namespaces
 
-let user_is_set : succeeds (now_and_then 0) after_maps (task 1) (setresuid 0) = true :=
-  opaque refl
-
-let user_is_there :
-  after_call (now_and_then 0) after_maps (task 1) (setresuid 0) = after_user :=
-  opaque refl
+let among_any :
+  ∀ (spaces : ∀ (k : namespace_kind) -> namespace_id k -> option (namespace k)) ->
+    reachable (among spaces after_maps) (among spaces after_user) := opaque
+      | spaces ->
+        it_gets_there (now_and_then 0) (among spaces after_maps) (
+          among spaces after_user
+        ) (task 1) (setresuid 0) refl refl

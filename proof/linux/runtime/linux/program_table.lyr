@@ -1,0 +1,87 @@
+// A table that a program gets from a ready container has three descriptors at most.
+let env.core.(
+  num.(nat),
+  proof.(refl),
+  universe.(type),
+)
+
+let env.std.proof.(path.(symm), truth.(carry))
+
+let env.package.(
+  model.environment.(environment, executable),
+  model.syscalls.(
+    errno, execve_operations, failed, success, syscall_outcome, syscall_result,
+  ),
+  model.operations.(apply_operations, change_task, create_file_table, one, sequence),
+  model.execve.(task_after_execve, without_close_on_exec),
+  model.objects.(
+    active, fd, file_table, file_table_id, files_decided, task_decided, task_id,
+    task_object,
+  ),
+  model.state.(linux_state),
+  model.table.(impossible, none, put, some),
+  proofs.table.(put_here),
+  runtime.decisions.open_files.(a_program_gets_three, all_may_be_open),
+)
+
+let {pub} has_no_more_than_three :=
+  | (t : task_id) (later : linux_state) : type 0 -> (
+    new       : task_object,
+    here      : later.tasks t = some (active new),
+    table     : file_table,
+    held      : later.file_tables new.file_table = some table,
+    none_else : ∀ (n : nat) -> table (fd (n + 3)) = none,
+  )
+
+// Apart from what an execve does to the credentials, which is too much to carry along.
+let {pub} three_are_left :
+  ∀ (t : task_id) (now : linux_state) (f : file_table_id) (new : task_object)
+      (table : file_table) ->
+    new.file_table = f -> all_may_be_open table ->
+    has_no_more_than_three t (
+      apply_operations now (
+        sequence (
+          one (create_file_table (f := f, o := without_close_on_exec table)),
+          one (change_task (t := t, o := new)),
+        )
+      )
+    ) :=
+  opaque
+    | t now f new table its closes -> (
+      new   := new,
+      here  := put_here task_decided now.tasks t (some (active new)),
+      table := without_close_on_exec table,
+      held  := carry (
+        | (g : file_table_id) ->
+          put files_decided now.file_tables f (some (without_close_on_exec table)) g
+            = some (without_close_on_exec table)
+      ) (symm its) (
+        put_here files_decided now.file_tables f (some (without_close_on_exec table))
+      ),
+      none_else := a_program_gets_three table closes,
+    )
+
+let {pub} if_it_did : task_id -> linux_state -> syscall_result -> type 0 :=
+  | t now r ->
+    r.outcome = success -> has_no_more_than_three t (apply_operations now r.operations)
+
+let {pub} a_failure :
+  ∀ (claim : type 0) (why : errno) -> failed why = success -> claim := opaque
+    | claim why h -> impossible claim (carry is_a_failure h refl)
+
+let is_a_failure : syscall_outcome -> type 0 :=
+  | success    -> 1 ≤ 0
+  | (failed _) -> 0 = 0
+
+let {pub} three_are_left_by :
+  ∀ (world : environment) (now : linux_state) (t : task_id) (o : task_object)
+      (file : executable) (table : file_table) ->
+    all_may_be_open table ->
+    has_no_more_than_three t (
+      apply_operations now (execve_operations world now t o file table)
+    ) :=
+  opaque
+    | world now t o file table closes ->
+      three_are_left t now world.candidates.file_table (
+        task_after_execve world now t o file
+      ) table refl closes

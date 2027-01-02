@@ -10,16 +10,16 @@ let env.core.(
 let env.std.proof.truth.(carry, when_true)
 
 let env.package.(
+  proofs.kinds.(each_kind, on_every_kind),
   model.capable.(user_namespace_depth_or_zero, user_namespace_for_creator),
   model.environment.(environment),
   model.objects.(
     active, credential, file_table, file_table_id, namespace, namespace_id,
-    namespace_kind, network, task_id, task_object, user_namespace, user_namespace_id,
-    uts,
+    namespace_kind, task_id, task_object, user_namespace, user_namespace_id, uts,
   ),
   model.operations.(
-    sequence, create_file_table, create_namespace, create_user_namespace, one,
-    operation, operation_sequence,
+    create_file_table, create_namespace, create_user_namespace, for_every_kind, one,
+    operation, operation_sequence, sequence,
   ),
   model.privileges.(credentials_in_user_namespace),
   model.state.(
@@ -27,10 +27,10 @@ let env.package.(
     the_user_namespace, id_unused,
   ),
   model.syscalls.(
-    succeed_with_operations, clone_unshare_flags, credentials_after_clone_or_unshare,
-    namespace_creation_operations, user_namespace_creation_operations,
-    file_table_copy_operations, operation_if_requested, task_after_clone_or_unshare,
-    clone_unshare_operations,
+    clone_unshare_flags, clone_unshare_operations, credentials_after_clone_or_unshare,
+    file_table_copy_operations, namespace_creation_operations, new_namespace_of_kind,
+    operation_if_requested, succeed_with_operations, task_after_clone_or_unshare,
+    user_namespace_creation_operations,
   ),
   model.table.(has_entry, holds_if_present, none, option, some),
   model.well_formed.(
@@ -60,24 +60,22 @@ let {pub} task_installation_conditions :
 let {pub} relocation_is_sound :
   ∀ (set : object_id -> type 0) (world : environment) (now : linux_state) (t : task_id)
       (o : task_object) (f : clone_unshare_flags) (give : task_object -> operation)
-      (names : namespace uts) (net : namespace network) (table : file_table) ->
+      (names : namespace uts) (table : file_table) ->
     now.tasks t = some (active o) -> now.file_tables o.file_table = some table ->
     all_unused world now ->
     task_installation_conditions set now t give (
       task_after_clone_or_unshare world o f
     ) ->
     syscall_proof_obligations set now t (0 = 0) (
-      succeed_with_operations (
-        clone_unshare_operations world now o f give names net table
-      )
+      succeed_with_operations (clone_unshare_operations world now o f give names table)
     ) :=
   opaque
-    | set world now t o f give names net table found held new fair -> (
-      unused := relocation_is_unused world now o f give names net table new fair.unused,
+    | set world now t o f give names table found held new fair -> (
+      unused := relocation_is_unused world now o f give names table new fair.unused,
       refers :=
         | (shut : closed_under_references set now) (caller : set (the_task t))
           (s : 0 = 0) ->
-            relocation_refers set world now o f give names net table (
+            relocation_refers set world now o f give names table (
               from_task set now t o found shut caller
             ) (
               from_file_table set now o.file_table table held shut (
@@ -86,7 +84,7 @@ let {pub} relocation_is_sound :
             ) (fair.refers caller),
       spaces :=
         | (h : well_formed now) ->
-          relocation_fits world now o f give names net table new.user_namespace (
+          relocation_fits world now o f give names table new.user_namespace (
             carry (
               holds_if_present (life_within (id_used now))
             ) found (h.references (the_task t))
@@ -96,18 +94,18 @@ let {pub} relocation_is_sound :
 let relocation_is_unused :
   ∀ (world : environment) (now : linux_state) (o : task_object)
       (f : clone_unshare_flags) (give : task_object -> operation)
-      (names : namespace uts) (net : namespace network) (table : file_table) ->
+      (names : namespace uts) (table : file_table) ->
     all_unused world now ->
     creates_within (id_unused now) (give (task_after_clone_or_unshare world o f)) ->
     every (creates_within (id_unused now)) (
-      clone_unshare_operations world now o f give names net table
+      clone_unshare_operations world now o f give names table
     ) :=
   opaque
-    | world now o f give names net table new last ->
+    | world now o f give names table new last ->
       every_clone_unshare_operation (creates_within (id_unused now)) (
         user_namespace_creation_operations world now o f
-      ) (namespace_creation_operations world o f uts names) (
-        namespace_creation_operations world o f network net
+      ) (
+        namespace_creation_operations world o f names
       ) (file_table_copy_operations world f table) (
         give (task_after_clone_or_unshare world o f)
       ) (
@@ -118,31 +116,14 @@ let relocation_is_unused :
           )
         ) new.user_namespace
       ) (
-        only_if_every (creates_within (id_unused now)) (f.new_namespace uts) (
-          create_namespace (
-            k := uts,
-            n := world.candidates.namespaces uts,
-            o := (
-              owner_user_namespace_id := (
-                credentials_after_clone_or_unshare world o f
-              ).user_namespace_id,
-              content := names.content,
-            ),
-          )
-        ) new.uts
-      ) (
-        only_if_every (creates_within (id_unused now)) (f.new_namespace network) (
-          create_namespace (
-            k := network,
-            n := world.candidates.namespaces network,
-            o := (
-              owner_user_namespace_id := (
-                credentials_after_clone_or_unshare world o f
-              ).user_namespace_id,
-              content := net.content,
-            ),
-          )
-        ) new.network
+        | (k : namespace_kind) ->
+          only_if_every (creates_within (id_unused now)) (f.new_namespace k) (
+            create_namespace (
+              k := k,
+              n := world.candidates.namespaces k,
+              o := new_namespace_of_kind world o f names k,
+            )
+          ) (new.namespaces k)
       ) (
         only_if_every (creates_within (id_unused now)) f.new_file_table (
           create_file_table (f := world.candidates.file_table, o := table)
@@ -152,19 +133,19 @@ let relocation_is_unused :
 let relocation_fits :
   ∀ (world : environment) (now : linux_state) (o : task_object)
       (f : clone_unshare_flags) (give : task_object -> operation)
-      (names : namespace uts) (net : namespace network) (table : file_table) ->
+      (names : namespace uts) (table : file_table) ->
     id_unused now (the_user_namespace world.candidates.user_namespace) ->
     id_used now (the_user_namespace o.credential.user_namespace_id) ->
     new_space_fits now (give (task_after_clone_or_unshare world o f)) ->
     every (new_space_fits now) (
-      clone_unshare_operations world now o f give names net table
+      clone_unshare_operations world now o f give names table
     ) :=
   opaque
-    | world now o f give names net table new there last ->
+    | world now o f give names table new there last ->
       every_clone_unshare_operation (new_space_fits now) (
         user_namespace_creation_operations world now o f
-      ) (namespace_creation_operations world o f uts names) (
-        namespace_creation_operations world o f network net
+      ) (
+        namespace_creation_operations world o f names
       ) (file_table_copy_operations world f table) (
         give (task_after_clone_or_unshare world o f)
       ) (
@@ -177,31 +158,14 @@ let relocation_fits :
           new_space_is_below now o.credential world.candidates.user_namespace new there
         )
       ) (
-        only_if_every (new_space_fits now) (f.new_namespace uts) (
-          create_namespace (
-            k := uts,
-            n := world.candidates.namespaces uts,
-            o := (
-              owner_user_namespace_id := (
-                credentials_after_clone_or_unshare world o f
-              ).user_namespace_id,
-              content := names.content,
-            ),
-          )
-        ) refl
-      ) (
-        only_if_every (new_space_fits now) (f.new_namespace network) (
-          create_namespace (
-            k := network,
-            n := world.candidates.namespaces network,
-            o := (
-              owner_user_namespace_id := (
-                credentials_after_clone_or_unshare world o f
-              ).user_namespace_id,
-              content := net.content,
-            ),
-          )
-        ) refl
+        | (k : namespace_kind) ->
+          only_if_every (new_space_fits now) (f.new_namespace k) (
+            create_namespace (
+              k := k,
+              n := world.candidates.namespaces k,
+              o := new_namespace_of_kind world o f names k,
+            )
+          ) (refl)
       ) (
         only_if_every (new_space_fits now) f.new_file_table (
           create_file_table (f := world.candidates.file_table, o := table)
@@ -211,7 +175,7 @@ let relocation_fits :
 let relocation_refers :
   ∀ (set : object_id -> type 0) (world : environment) (now : linux_state)
       (o : task_object) (f : clone_unshare_flags) (give : task_object -> operation)
-      (names : namespace uts) (net : namespace network) (table : file_table) ->
+      (names : namespace uts) (table : file_table) ->
     task_within set o -> file_table_within set table ->
     (
       creates_within set (give (task_after_clone_or_unshare world o f)) ->
@@ -219,21 +183,23 @@ let relocation_refers :
           refers_only_to set (give (task_after_clone_or_unshare world o f))
     ) ->
     every (creates_within set) (
-      clone_unshare_operations world now o f give names net table
+      clone_unshare_operations world now o f give names table
     ) ->
     every (refers_only_to set) (
-      clone_unshare_operations world now o f give names net table
+      clone_unshare_operations world now o f give names table
     ) :=
   opaque
-    | set world now o f give names net table mine files fair made ->
-      parts_refer
-        set world now o f give names net table mine files fair made.0 made.1.0.0
-        made.1.0.1 made.1.1.0 made.1.1.1
+    | set world now o f give names table mine files fair made ->
+      parts_refer set world now o f give names table mine files fair made.0 (
+        each_kind (creates_within set) (
+          namespace_creation_operations world o f names
+        ) made.1.0
+      ) made.1.1.0 made.1.1.1
 
 let parts_refer :
   ∀ (set : object_id -> type 0) (world : environment) (now : linux_state)
       (o : task_object) (f : clone_unshare_flags) (give : task_object -> operation)
-      (names : namespace uts) (net : namespace network) (table : file_table) ->
+      (names : namespace uts) (table : file_table) ->
     task_within set o -> file_table_within set table ->
     (
       creates_within set (give (task_after_clone_or_unshare world o f)) ->
@@ -241,16 +207,18 @@ let parts_refer :
           refers_only_to set (give (task_after_clone_or_unshare world o f))
     ) ->
     every (creates_within set) (user_namespace_creation_operations world now o f) ->
-    every (creates_within set) (namespace_creation_operations world o f uts names) ->
-    every (creates_within set) (namespace_creation_operations world o f network net) ->
+    (
+      ∀ (k : namespace_kind) ->
+        every (creates_within set) (namespace_creation_operations world o f names k)
+    ) ->
     every (creates_within set) (file_table_copy_operations world f table) ->
     creates_within set (give (task_after_clone_or_unshare world o f)) ->
     every (refers_only_to set) (
-      clone_unshare_operations world now o f give names net table
+      clone_unshare_operations world now o f give names table
     ) :=
   opaque
-    | set world now o f give names net table mine files fair space a b c last ->
-      with_home set world now o f give names net table mine files fair a b c last (
+    | set world now o f give names table mine files fair space a c last ->
+      with_home set world now o f give names table mine files fair a c last (
         chosen_space set f.new_user_namespace world.candidates.user_namespace o.credential (
           made_of now o.credential
         ) space mine.user_namespace
@@ -259,15 +227,17 @@ let parts_refer :
 let with_home :
   ∀ (set : object_id -> type 0) (world : environment) (now : linux_state)
       (o : task_object) (f : clone_unshare_flags) (give : task_object -> operation)
-      (names : namespace uts) (net : namespace network) (table : file_table) ->
+      (names : namespace uts) (table : file_table) ->
     task_within set o -> file_table_within set table ->
     (
       creates_within set (give (task_after_clone_or_unshare world o f)) ->
         task_within set (task_after_clone_or_unshare world o f) ->
           refers_only_to set (give (task_after_clone_or_unshare world o f))
     ) ->
-    every (creates_within set) (namespace_creation_operations world o f uts names) ->
-    every (creates_within set) (namespace_creation_operations world o f network net) ->
+    (
+      ∀ (k : namespace_kind) ->
+        every (creates_within set) (namespace_creation_operations world o f names k)
+    ) ->
     every (creates_within set) (file_table_copy_operations world f table) ->
     creates_within set (give (task_after_clone_or_unshare world o f)) ->
     set (
@@ -276,14 +246,14 @@ let with_home :
       ).user_namespace_id
     ) ->
     every (refers_only_to set) (
-      clone_unshare_operations world now o f give names net table
+      clone_unshare_operations world now o f give names table
     ) :=
   opaque
-    | set world now o f give names net table mine files fair a b c last home ->
+    | set world now o f give names table mine files fair a c last home ->
       every_clone_unshare_operation (refers_only_to set) (
         user_namespace_creation_operations world now o f
-      ) (namespace_creation_operations world o f uts names) (
-        namespace_creation_operations world o f network net
+      ) (
+        namespace_creation_operations world o f names
       ) (file_table_copy_operations world f table) (
         give (task_after_clone_or_unshare world o f)
       ) (
@@ -294,31 +264,14 @@ let with_home :
           )
         ) mine.user_namespace
       ) (
-        only_if_every (refers_only_to set) (f.new_namespace uts) (
-          create_namespace (
-            k := uts,
-            n := world.candidates.namespaces uts,
-            o := (
-              owner_user_namespace_id := (
-                credentials_after_clone_or_unshare world o f
-              ).user_namespace_id,
-              content := names.content,
-            ),
-          )
-        ) home
-      ) (
-        only_if_every (refers_only_to set) (f.new_namespace network) (
-          create_namespace (
-            k := network,
-            n := world.candidates.namespaces network,
-            o := (
-              owner_user_namespace_id := (
-                credentials_after_clone_or_unshare world o f
-              ).user_namespace_id,
-              content := net.content,
-            ),
-          )
-        ) home
+        | (k : namespace_kind) ->
+          only_if_every (refers_only_to set) (f.new_namespace k) (
+            create_namespace (
+              k := k,
+              n := world.candidates.namespaces k,
+              o := new_namespace_of_kind world o f names k,
+            )
+          ) (home)
       ) (
         only_if_every (refers_only_to set) f.new_file_table (
           create_file_table (f := world.candidates.file_table, o := table)
@@ -326,27 +279,12 @@ let with_home :
       ) (
         fair last (
           namespaces :=
-            | (k : namespace_kind) -> (
-              match k with
-                | uts     ->
-                  chosen_namespace set (f.new_namespace uts) uts (
-                    world.candidates.namespaces uts
-                  ) (o.namespaces uts) (
-                    owner_user_namespace_id := (
-                      credentials_after_clone_or_unshare world o f
-                    ).user_namespace_id,
-                    content := names.content,
-                  ) a (mine.namespaces uts)
-                | network ->
-                  chosen_namespace set (f.new_namespace network) network (
-                    world.candidates.namespaces network
-                  ) (o.namespaces network) (
-                    owner_user_namespace_id := (
-                      credentials_after_clone_or_unshare world o f
-                    ).user_namespace_id,
-                    content := net.content,
-                  ) b (mine.namespaces network)
-            ),
+            | (k : namespace_kind) ->
+              chosen_namespace set (f.new_namespace k) k (
+                world.candidates.namespaces k
+              ) (o.namespaces k) (
+                new_namespace_of_kind world o f names k
+              ) (a k) (mine.namespaces k),
           user_namespace := home,
           file_table     :=
             chosen_table
@@ -355,13 +293,16 @@ let with_home :
         )
       )
 
-// A relocation is five parts in this order.
+// A relocation has these parts in this order.
 let {pub} every_clone_unshare_operation :
-  ∀ (claim : operation -> type 0) (a b c d : operation_sequence) (e : operation) ->
-    every claim a -> every claim b -> every claim c -> every claim d -> claim e ->
-    every claim (sequence (a, sequence (sequence (b, c), sequence (d, one e)))) :=
+  ∀ (claim : operation -> type 0) (a : operation_sequence)
+      (kinds : namespace_kind -> operation_sequence) (d : operation_sequence)
+      (e : operation) ->
+    every claim a -> (∀ (k : namespace_kind) -> every claim (kinds k)) ->
+    every claim d -> claim e ->
+    every claim (sequence (a, sequence (for_every_kind kinds, sequence (d, one e)))) :=
   opaque
-    | claim a b c d e p q r s v -> (p, ((q, r), (s, v)))
+    | claim a kinds d e p q s v -> (p, (on_every_kind claim kinds q, (s, v)))
 
 let chosen_namespace :
   ∀ (set : object_id -> type 0) (asked : bool) (k : namespace_kind)

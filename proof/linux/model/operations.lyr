@@ -4,8 +4,9 @@ let env.core.universe.(type)
 
 let env.package.(
   model.objects.(
-    file_table, file_table_id, namespace_kind, namespace, namespace_id, open_file,
-    open_file_id, task_id, task_object, user_namespace, user_namespace_id,
+    file_table, file_table_id, ipc, mount, namespace, namespace_id, namespace_kind,
+    network, open_file, open_file_id, pid_for_children, task_id, task_object,
+    user_namespace, user_namespace_id, uts,
   ),
   model.state.(linux_state),
   model.uid_maps.(uid_map),
@@ -36,6 +37,17 @@ let {pub} operation_sequence : type 0 := (
   | one      operation
   | sequence (operation_sequence, operation_sequence)
 )
+
+let {pub} for_every_kind :
+  (∀ (k : namespace_kind) -> operation_sequence) -> operation_sequence :=
+  | work ->
+    sequence (
+      work uts,
+      sequence (
+        work network,
+        sequence (work mount, sequence (work ipc, work pid_for_children)),
+      ),
+    )
 
 let {pub} apply_operation : linux_state -> operation -> linux_state :=
   | now (start_task       m)      -> put_task now m.t m.o

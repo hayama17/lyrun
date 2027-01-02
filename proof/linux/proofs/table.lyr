@@ -2,15 +2,18 @@
 let env.core.(proof.(elim, refl), universe.(type))
 
 let env.std.(
-  proof.path.(symm),
+  proof.path.(cong, symm),
   proof.set.(decides, no, yes),
   proof.truth.(carry),
 )
 
 let env.package.(
-  model.objects.(namespace_kind, kind_decided, namespace, namespace_id, ns_decided),
+  model.objects.(
+    ipc, kind_decided, mount, namespace, namespace_id, namespace_kind, network,
+    ns_decided, pid_for_children, uts,
+  ),
   model.table.(holds_if_present, impossible, none, option, put, some, there_and),
-  model.updates.(as_kind, put_of_kind),
+  model.updates.(as_kind, new_or_old, only_entry, put_of_kind),
 )
 
 let {pub} weaken :
@@ -93,14 +96,44 @@ let {pub} at_put_by_identity :
             | (z : namespace_kind) (q : j = z) ->
               ∀ (x : namespace_id z) ->
                 claim z x (tables z x) ->
-                claim z x (as_kind q (put (ns_decided j) (tables j) n (some new)) x)
-          ) (
-            | (x : namespace_id j) (old : claim j x (tables j x)) ->
-              at_put (ns_decided j) (claim j x) (tables j) n (some new) x (
-                | (here : x = n) ->
-                  carry (
-                    | (x : namespace_id j) -> claim j x (some new)
-                  ) (symm here) if_new
-              ) old
-          ) same x if_old
+                claim z x (new_or_old (as_kind q (only_entry j n new) x) (tables z x))
+          ) (same_kind claim tables j n new if_new) same x if_old
         | no _     -> if_old
+
+let same_kind :
+  ∀ (claim : ∀ (k : namespace_kind) -> namespace_id k -> option (namespace k) -> type 0)
+      (tables : ∀ (k : namespace_kind) -> namespace_id k -> option (namespace k))
+      (j : namespace_kind) (n : namespace_id j) (new : namespace j) ->
+    claim j n (some new) ->
+    ∀ (x : namespace_id j) ->
+    claim j x (tables j x) ->
+    claim j x (new_or_old (only_entry j n new x) (tables j x)) := opaque
+      | claim tables j n new if_new x old ->
+        at_put (ns_decided j) (
+          | (e : option (namespace j)) -> claim j x (new_or_old e (tables j x))
+        ) (| (x : namespace_id j) -> none {a := namespace j}) n (some new) x (
+          | (here : x = n) ->
+            carry (| (x : namespace_id j) -> claim j x (some new)) (symm here) if_new
+        ) old
+
+let {pub} put_kind_here :
+  ∀ (tables : ∀ (k : namespace_kind) -> namespace_id k -> option (namespace k))
+      (k : namespace_kind) (n : namespace_id k) (new : namespace k) ->
+    put_of_kind tables k n new k n = some new := opaque
+      | tables uts     n new -> over_the_old uts     n new (tables uts     n)
+      | tables network n new -> over_the_old network n new (tables network n)
+      | tables mount   n new -> over_the_old mount   n new (tables mount   n)
+      | tables ipc     n new -> over_the_old ipc     n new (tables ipc     n)
+      | tables pid_for_children n new ->
+        over_the_old pid_for_children n new (tables pid_for_children n)
+
+let over_the_old :
+  ∀ (k : namespace_kind) (n : namespace_id k) (new : namespace k)
+      (old : option (namespace k)) ->
+    new_or_old (only_entry k n new n) old = some new := opaque
+      | k n new old ->
+        cong (| (e : option (namespace k)) -> new_or_old e old) (
+          put_here (ns_decided k) (
+            | (x : namespace_id k) -> none {a := namespace k}
+          ) n (some new)
+        )

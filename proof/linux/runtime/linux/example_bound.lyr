@@ -1,29 +1,25 @@
 // The prctl of lock_down succeeds and gives the next state of example_states.lyr. One
 // file for each call, or they are too much for one check.
-let env.core.(bool.(true), proof.(refl))
+let env.core.proof.(refl)
 
 let env.package.(
-  model.objects.(task),
+  model.table.(option),
+  model.objects.(namespace, namespace_id, namespace_kind, task),
   model.privileges.(forbid_new_privileges),
   model.syscalls.(prctl),
-  runtime.linux.after_call.(after_call, succeeds),
-  runtime.linux.example_states.(after_prctl, after_user),
+  runtime.linux.example_states.(after_clone, after_prctl, after_user, among),
   runtime.linux.world_of_calls.(now_and_then),
   runtime.linux.it_gets_there.(it_gets_there),
   model.history.(reachable),
 )
 
-let {pub} it_is_bound : reachable after_user after_prctl := opaque it_gets_there (
-  now_and_then 0
-) after_user after_prctl (task 1) (
-  prctl forbid_new_privileges
-) none_are_new bound_is_there
+let {pub} it_is_bound : reachable after_user after_prctl :=
+  opaque among_any after_clone.namespaces
 
-let none_are_new :
-  succeeds (now_and_then 0) after_user (task 1) (prctl forbid_new_privileges) = true :=
-  opaque refl
-
-let bound_is_there :
-  after_call (now_and_then 0) after_user (task 1) (prctl forbid_new_privileges)
-    = after_prctl :=
-  opaque refl
+let among_any :
+  ∀ (spaces : ∀ (k : namespace_kind) -> namespace_id k -> option (namespace k)) ->
+    reachable (among spaces after_user) (among spaces after_prctl) := opaque
+      | spaces ->
+        it_gets_there (now_and_then 0) (among spaces after_user) (
+          among spaces after_prctl
+        ) (task 1) (prctl forbid_new_privileges) refl refl

@@ -6,13 +6,13 @@ let env.package.(
   model.objects.(task_id, user_id),
   model.syscalls.(failed, success, syscall_outcome),
   model.table.(none, some),
-  records.record.(world),
+  records.record.(for_kinds, world),
 )
 
 // Everything new gets a number that nothing had before. They are small, since the checker
 // counts to each of them.
 let {pub} now_and_then : nat -> environment :=
-  | i -> world_with_programs (world true 5 5 5 6 (i + 2))
+  | i -> world_with_programs (world true 5 5 (for_kinds {a := nat} 5 6 6 6 6) (i + 2))
 
 let world_with_programs : environment -> environment :=
   | w -> (

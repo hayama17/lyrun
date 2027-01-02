@@ -12,10 +12,10 @@ let env.package.(
   model.container.(at_root, confined, every_kind, object_confined, under),
   model.environment.(environment),
   model.objects.(
-    active, file_table, namespace_kind, namespace, network, task_decided, task_id,
-    task_entry, task_object, user_namespace, user_namespace_id, namespace_id, uts,
+    active, file_table, namespace_kind, namespace, task_decided, task_id, task_entry,
+    task_object, user_namespace, user_namespace_id, namespace_id, uts,
   ),
-  model.operations.(sequence, change_task, one, operation_sequence),
+  model.operations.(change_task, for_every_kind, one, operation_sequence, sequence),
   model.runtime.(alone, separate),
   model.state.(linux_state),
   model.syscalls.(
@@ -28,7 +28,7 @@ let env.package.(
   proofs.calls.relocate.(refused_or_done),
   proofs.confinement.belonging.(made_confined),
   proofs.confinement.later.(kept),
-  proofs.confinement.made.(network_is_there, space_is_there, uts_is_there),
+  proofs.confinement.made.(namespace_is_there, space_is_there),
   proofs.confinement.stages.(ends_made, hide, leads, second_makes),
   proofs.table.(put_here),
   proofs.launch.given.(
@@ -48,13 +48,13 @@ let {pub} first_gives :
       refused_or_done (gives_a_root now t) world now t o alone (
         | (new : task_object) -> change_task (t := t, o := new)
       ) (refused_gives_nothing now t) (
-        | (a : namespace uts) (b : namespace network) (table : file_table)
+        | (a : namespace uts) (table : file_table)
           (held : now.file_tables o.file_table = some table)
           (free : all_unused world now) (ok : success = success) (later : linux_state) (
             same : leads now (
               clone_unshare_operations world now o alone (
                 | (new : task_object) -> change_task (t := t, o := new)
-              ) a b table
+              ) a table
             ) later
           ) -> (
             root := world.candidates.user_namespace,
@@ -64,8 +64,8 @@ let {pub} first_gives :
             ) (
               given now later t (task_after_clone_or_unshare world o alone) (
                 user_namespace_creation_operations world now o alone
-              ) (namespace_creation_operations world o alone uts a) (
-                namespace_creation_operations world o alone network b
+              ) (
+                for_every_kind (namespace_creation_operations world o alone a)
               ) (file_table_copy_operations world alone table) same
             ) (
               user       := at_root refl,
@@ -101,13 +101,13 @@ let {pub} second_gives :
       refused_or_done (gives_the_rest root now t) world now t o separate (
         | (new : task_object) -> change_task (t := t, o := new)
       ) (refused_gives_no_rest now root t) (
-        | (a : namespace uts) (b : namespace network) (table : file_table)
+        | (a : namespace uts) (table : file_table)
           (held : now.file_tables o.file_table = some table)
           (free : all_unused world now) (ok : success = success) (later : linux_state) (
             same : leads now (
               clone_unshare_operations world now o separate (
                 | (new : task_object) -> change_task (t := t, o := new)
-              ) a b table
+              ) a table
             ) later
           ) (k : kept now later) (h : confined now root no_kind t) ->
             confined_if_given later root every_kind t (
@@ -115,11 +115,11 @@ let {pub} second_gives :
             ) (
               given now later t (task_after_clone_or_unshare world o separate) (
                 user_namespace_creation_operations world now o separate
-              ) (namespace_creation_operations world o separate uts a) (
-                namespace_creation_operations world o separate network b
+              ) (
+                for_every_kind (namespace_creation_operations world o separate a)
               ) (file_table_copy_operations world separate table) same
             ) (
-              rest_is_confined root world now later t o a b table k (
+              rest_is_confined root world now later t o a table k (
                 carry (
                   there_and (
                     | (life : task_entry) ->
@@ -134,23 +134,22 @@ let {pub} second_gives :
 
 let rest_is_confined :
   ∀ (root : user_namespace_id) (world : environment) (now later : linux_state)
-      (t : task_id) (o : task_object) (a : namespace uts) (b : namespace network)
-      (table : file_table) ->
+      (t : task_id) (o : task_object) (a : namespace uts) (table : file_table) ->
     kept now later -> object_confined now root no_kind o ->
     leads now (
       clone_unshare_operations world now o separate (
         | (new : task_object) -> change_task (t := t, o := new)
-      ) a b table
+      ) a table
     ) later ->
     object_confined later root every_kind (
       task_after_clone_or_unshare world o separate
     ) :=
   opaque
-    | root world now later t o a b table k h same ->
+    | root world now later t o a table k h same ->
       made_confined root every_kind world now later o separate (
         user_namespace_depth_or_zero now.user_namespaces o.credential.user_namespace_id
           + 1
-      ) a.content b.content k h.user (
+      ) a k h.user (
         | (j : namespace_kind) (asked : 0 = 0) (no : true = false) ->
           absurd (
             there_and (
@@ -160,21 +159,14 @@ let rest_is_confined :
       ) (
         space_is_there world now later o separate (
           | (new : task_object) -> change_task (t := t, o := new)
-        ) a b table (
+        ) a table (
           | (s : linux_state) (new : task_object) (u : user_namespace_id)
             (x : user_namespace) (h : s.user_namespaces u = some x) -> h
         ) same
       ) (
-        uts_is_there world now later o separate (
+        namespace_is_there world now later o separate (
           | (new : task_object) -> change_task (t := t, o := new)
-        ) a b table (
-          | (s : linux_state) (new : task_object) (k : namespace_kind)
-            (n : namespace_id k) (x : namespace k) (h : s.namespaces k n = some x) -> h
-        ) same
-      ) (
-        network_is_there world now later o separate (
-          | (new : task_object) -> change_task (t := t, o := new)
-        ) a b table (
+        ) a table (
           | (s : linux_state) (new : task_object) (k : namespace_kind)
             (n : namespace_id k) (x : namespace k) (h : s.namespaces k n = some x) -> h
         ) same
@@ -183,21 +175,18 @@ let rest_is_confined :
 // unshare ends by giving the new object to the caller.
 let given :
   ∀ (now later : linux_state) (t : task_id) (new : task_object)
-      (a b c d : operation_sequence) ->
+      (a b d : operation_sequence) ->
     leads now (
-      sequence (
-        a,
-        sequence (sequence (b, c), sequence (d, one (change_task (t := t, o := new)))),
-      )
+      sequence (a, sequence (b, sequence (d, one (change_task (t := t, o := new)))))
     ) later ->
     later.tasks t = some (active new) := opaque
-      | now later t new a b c d same ->
+      | now later t new a b d same ->
         ends_made (| (s : linux_state) -> s.tasks t = some (active new)) now later a (
-          sequence (sequence (b, c), sequence (d, one (change_task (t := t, o := new))))
+          sequence (b, sequence (d, one (change_task (t := t, o := new))))
         ) (
           second_makes (
             | (s : linux_state) -> s.tasks t = some (active new)
-          ) (sequence (b, c)) (sequence (d, one (change_task (t := t, o := new)))) (
+          ) b (sequence (d, one (change_task (t := t, o := new)))) (
             second_makes (
               | (s : linux_state) -> s.tasks t = some (active new)
             ) d (one (change_task (t := t, o := new))) (

@@ -4,7 +4,7 @@ let env.core.(bool.(true), universe.(type))
 let env.package.(
   model.access.(is_shallow_enough),
   model.environment.(environment),
-  model.objects.(active, file_table, namespace, network, task_id, task_object, uts),
+  model.objects.(active, file_table, namespace, task_id, task_object, uts),
   model.operations.(operation),
   model.state.(linux_state, object_id),
   model.syscalls.(
@@ -36,10 +36,10 @@ let {pub} relocate_is_sound :
       refused_or_done (
         syscall_proof_obligations set now t (0 = 0)
       ) world now t o f give (refusal_is_sound set now t (0 = 0)) (
-        | (names : namespace uts) (net : namespace network) (table : file_table)
+        | (names : namespace uts) (table : file_table)
           (held : now.file_tables o.file_table = some table)
           (new : all_unused world now) ->
-            relocation_is_sound set world now t o f give names net table found held new (
+            relocation_is_sound set world now t o f give names table found held new (
               fair new (task_after_clone_or_unshare world o f)
             )
       )
@@ -51,11 +51,11 @@ let {pub} refused_or_done :
       (give : task_object -> operation) ->
     (∀ (why : errno) -> claim (reject_without_operations why)) ->
     (
-      ∀ (names : namespace uts) (net : namespace network) (table : file_table) ->
+      ∀ (names : namespace uts) (table : file_table) ->
         now.file_tables o.file_table = some table -> all_unused world now ->
         claim (
           succeed_with_operations (
-            clone_unshare_operations world now o f give names net table
+            clone_unshare_operations world now o f give names table
           )
         )
     ) ->
@@ -63,15 +63,52 @@ let {pub} refused_or_done :
       | claim world now t o f give if_not if_done ->
         by_find claim (now.namespaces uts (o.namespaces uts)) esrch (
           | (names : namespace uts) ->
-            require_entry_or_fail (
-              now.namespaces network (o.namespaces network)
-            ) esrch (
-              | (net : namespace network) ->
-                require_entry_or_fail (now.file_tables o.file_table) esrch (
-                  | (table : file_table) ->
+            require_entry_or_fail (now.file_tables o.file_table) esrch (
+              | (table : file_table) ->
+                require_condition_or_fail (
+                  all_candidate_ids_are_free world now
+                ) enomem (
+                  require_condition_or_fail (
+                    required_if_requested f.new_user_namespace (
+                      is_shallow_enough now o.credential
+                    )
+                  ) enospc (
                     require_condition_or_fail (
-                      all_candidate_ids_are_free world now
-                    ) enomem (
+                      may_clone_or_unshare world now t o f
+                    ) eperm (
+                      succeed_with_operations (
+                        clone_unshare_operations world now o f give names table
+                      )
+                    )
+                  )
+                )
+            )
+        ) (if_not esrch) (
+          | (names : namespace uts)
+            (n : now.namespaces uts (o.namespaces uts) = some names) ->
+              by_find claim (now.file_tables o.file_table) esrch (
+                | (table : file_table) ->
+                  require_condition_or_fail (
+                    all_candidate_ids_are_free world now
+                  ) enomem (
+                    require_condition_or_fail (
+                      required_if_requested f.new_user_namespace (
+                        is_shallow_enough now o.credential
+                      )
+                    ) enospc (
+                      require_condition_or_fail (
+                        may_clone_or_unshare world now t o f
+                      ) eperm (
+                        succeed_with_operations (
+                          clone_unshare_operations world now o f give names table
+                        )
+                      )
+                    )
+                  )
+              ) (if_not esrch) (
+                | (table : file_table)
+                  (held : now.file_tables o.file_table = some table) ->
+                    by_ask claim (all_candidate_ids_are_free world now) enomem (
                       require_condition_or_fail (
                         required_if_requested f.new_user_namespace (
                           is_shallow_enough now o.credential
@@ -81,24 +118,13 @@ let {pub} refused_or_done :
                           may_clone_or_unshare world now t o f
                         ) eperm (
                           succeed_with_operations (
-                            clone_unshare_operations world now o f give names net table
+                            clone_unshare_operations world now o f give names table
                           )
                         )
                       )
-                    )
-                )
-            )
-        ) (if_not esrch) (
-          | (names : namespace uts)
-            (n : now.namespaces uts (o.namespaces uts) = some names) ->
-              by_find claim (now.namespaces network (o.namespaces network)) esrch (
-                | (net : namespace network) ->
-                  require_entry_or_fail (now.file_tables o.file_table) esrch (
-                    | (table : file_table) ->
-                      require_condition_or_fail (
-                        all_candidate_ids_are_free world now
-                      ) enomem (
-                        require_condition_or_fail (
+                    ) (if_not enomem) (
+                      | (new : all_candidate_ids_are_free world now = true) ->
+                        by_ask claim (
                           required_if_requested f.new_user_namespace (
                             is_shallow_enough now o.credential
                           )
@@ -107,90 +133,24 @@ let {pub} refused_or_done :
                             may_clone_or_unshare world now t o f
                           ) eperm (
                             succeed_with_operations (
-                              clone_unshare_operations
-                                world now o f give names net table
+                              clone_unshare_operations world now o f give names table
                             )
                           )
-                        )
-                      )
-                  )
-              ) (if_not esrch) (
-                | (net : namespace network)
-                  (m : now.namespaces network (o.namespaces network) = some net) ->
-                    by_find claim (now.file_tables o.file_table) esrch (
-                      | (table : file_table) ->
-                        require_condition_or_fail (
-                          all_candidate_ids_are_free world now
-                        ) enomem (
-                          require_condition_or_fail (
-                            required_if_requested f.new_user_namespace (
+                        ) (if_not enospc) (
+                          | (
+                            shallow : required_if_requested f.new_user_namespace (
                               is_shallow_enough now o.credential
-                            )
-                          ) enospc (
-                            require_condition_or_fail (
-                              may_clone_or_unshare world now t o f
-                            ) eperm (
+                            ) = true
+                          ) ->
+                            by_ask claim (may_clone_or_unshare world now t o f) eperm (
                               succeed_with_operations (
-                                clone_unshare_operations
-                                  world now o f give names net table
+                                clone_unshare_operations world now o f give names table
                               )
+                            ) (if_not eperm) (
+                              | (ok : may_clone_or_unshare world now t o f = true) ->
+                                if_done names table held (offer_is_unused world now new)
                             )
-                          )
                         )
-                    ) (if_not esrch) (
-                      | (table : file_table)
-                        (held : now.file_tables o.file_table = some table) ->
-                          by_ask claim (all_candidate_ids_are_free world now) enomem (
-                            require_condition_or_fail (
-                              required_if_requested f.new_user_namespace (
-                                is_shallow_enough now o.credential
-                              )
-                            ) enospc (
-                              require_condition_or_fail (
-                                may_clone_or_unshare world now t o f
-                              ) eperm (
-                                succeed_with_operations (
-                                  clone_unshare_operations
-                                    world now o f give names net table
-                                )
-                              )
-                            )
-                          ) (if_not enomem) (
-                            | (new : all_candidate_ids_are_free world now = true) ->
-                              by_ask claim (
-                                required_if_requested f.new_user_namespace (
-                                  is_shallow_enough now o.credential
-                                )
-                              ) enospc (
-                                require_condition_or_fail (
-                                  may_clone_or_unshare world now t o f
-                                ) eperm (
-                                  succeed_with_operations (
-                                    clone_unshare_operations
-                                      world now o f give names net table
-                                  )
-                                )
-                              ) (if_not enospc) (
-                                | (
-                                  shallow : required_if_requested f.new_user_namespace (
-                                    is_shallow_enough now o.credential
-                                  ) = true
-                                ) ->
-                                  by_ask claim (
-                                    may_clone_or_unshare world now t o f
-                                  ) eperm (
-                                    succeed_with_operations (
-                                      clone_unshare_operations
-                                        world now o f give names net table
-                                    )
-                                  ) (if_not eperm) (
-                                    | (ok : may_clone_or_unshare world now t o f = true) ->
-                                      if_done names net table held (
-                                        offer_is_unused world now new
-                                      )
-                                  )
-                              )
-                          )
                     )
               )
         )

@@ -1,15 +1,16 @@
 // Linux after boot, in small, and the empty state.
-let env.core.bool.(bool, false, true)
+let env.core.(bool.(bool, false, true), num.(nat))
 
 let env.package.(
+  model.syscalls.(first_content),
   model.objects.(
-    capability, credential, fd, fd_decided, file, file_table, file_table_id, files,
-    namespace_kind, name, namespace_id, network, not_modelled, ns, open_file_id,
-    other_file, task, task_id, task_object, user, user_namespace, user_namespace_id,
-    userns, uts, user_id,
+    capability, credential, fd, fd_decided, file, file_table, file_table_id, files, ipc,
+    mount, name, namespace, namespace_id, namespace_kind, network, not_modelled, ns,
+    open_file_id, other_file, pid_for_children, task, task_id, task_object, user,
+    user_id, user_namespace, user_namespace_id, userns,
   ),
   model.state.(linux_state),
-  model.table.(none, put, some),
+  model.table.(none, option, put, some),
   model.uid_maps.(last_line),
   model.updates.(
     put_user_namespace, put_file_table, put_namespace, put_open_file, put_task,
@@ -27,20 +28,43 @@ let {pub} with_file_table : linux_state := put_file_table with_open_file (
   files 0
 ) one_descriptor
 
-let {pub} with_open_file : linux_state := put_open_file with_network (file 0) (
+let {pub} with_open_file : linux_state := put_open_file with_every_kind (file 0) (
   target   := other_file,
   position := 0,
 )
 
-let {pub} with_network : linux_state := put_namespace with_uts network (ns 0) (
-  owner_user_namespace_id := userns 0,
-  content                 := not_modelled,
+let {pub} with_every_kind : linux_state := (
+  tasks           := with_user.tasks,
+  namespaces      := first_of_each_kind,
+  user_namespaces := with_user.user_namespaces,
+  uid_maps        := with_user.uid_maps,
+  file_tables     := with_user.file_tables,
+  open_files      := with_user.open_files,
 )
 
-let {pub} with_uts : linux_state := put_namespace with_user uts (ns 0) (
-  owner_user_namespace_id := userns 0,
-  content                 := name 0,
-)
+let {pub} first_of_each_kind :
+  ∀ (k : namespace_kind) -> namespace_id k -> option (namespace k) :=
+  | k (ns 0) ->
+    some (owner_user_namespace_id := userns 0, content := first_content (name 0) k)
+  | k _ -> none
+
+// One of each kind but the first, with this number and this owner.
+let {pub} put_the_other_kinds :
+  linux_state -> nat -> user_namespace_id -> linux_state :=
+  | now n owner ->
+    put_namespace (
+      put_namespace (
+        put_namespace (
+          put_namespace (now) network (ns n) (
+            owner_user_namespace_id := owner,
+            content                 := not_modelled,
+          )
+        ) mount (ns n) (owner_user_namespace_id := owner, content := not_modelled)
+      ) ipc (ns n) (owner_user_namespace_id := owner, content := not_modelled)
+    ) pid_for_children (ns n) (
+      owner_user_namespace_id := owner,
+      content                 := not_modelled,
+    )
 
 // Every number is the user itself. Linux has all of the 32 bits here, which is more than the
 // checker can count to.

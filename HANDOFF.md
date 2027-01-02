@@ -67,18 +67,18 @@ delete --force ID      # 2 回目。コンテナはもう無いが、runc は 0 
 
 Linux のモデルを作り直している。設計と、今どこまでできたかは [docs/linux-model.md](docs/linux-model.md) にある。
 
-Runtime と Properties まで書いた。起動が成功すれば、コンテナの Task はホストの UTS と Network の Namespace を変えられない（`theorems/launch.lyr` の `the_host_is_safe`）。
+Runtime と Properties まで書いた。起動が成功すれば、コンテナの Task はホストの Namespace を、どの種類でも変えられない（`theorems/launch.lyr` の `the_host_is_safe`）。
 
 前に残していた 2 つの問いには、次のように答えた。
 
 - コンテナの Task が届く範囲は、User Namespace の木の中の場所で定義した（`model/container.lyr` の `confined`）
 - ソケットで fd を送る操作は、先に足さなくてよいと判断した。`confined` は、持っている fd について何も言わないためだ
 
-Runtime の設計は [docs/runtime-design.md](docs/runtime-design.md) で確定した。[docs/runtime-plan.md](docs/runtime-plan.md) の段階 0 は終わり、証明は `proof/linux/runtime/` にある。段階 1 は、`create` と `start` が動き、`clone` と `sethostname` をモデルと照合し、実機の x86-64 の CI で動かすところまで終わった。段階 2 では、Linux Model に `open_other`、uid の対応表、`setresuid`、`prctl`、`execve` を足した。命令の意味も syscall の列に差し替えた。`lock_down` は、root でない uid の capability を空にする。uid の対応表は、子が `hear_mapped` で判定する。`run` の直前の判定も共有した。`execve` を呼ぶときに隔離、権限、ユーザーがそろっていることは、`ready_at_execve` で証明した。段階 2 は終わり、次は段階 3 である。
+Runtime の設計は [docs/runtime-design.md](docs/runtime-design.md) で確定した。[docs/runtime-plan.md](docs/runtime-plan.md) の段階 0 は終わり、証明は `proof/linux/runtime/` にある。段階 1 は、`create` と `start` が動き、`clone` と `sethostname` をモデルと照合し、実機の x86-64 の CI で動かすところまで終わった。段階 2 では、Linux Model に `open_other`、uid の対応表、`setresuid`、`prctl`、`execve` を足した。命令の意味も syscall の列に差し替えた。`lock_down` は、root でない uid の capability を空にする。uid の対応表は、子が `hear_mapped` で判定する。`run` の直前の判定も共有した。`execve` を呼ぶときに隔離、権限、ユーザーがそろっていることは、`ready_at_execve` で証明した。段階 2 は終わった。段階 3 では、capability、余分な fd、Mount・PID・IPC の Namespace まで進み、次は rootfs への切り替えである。
 
 照合の方法は [docs/linux-model.md](docs/linux-model.md) の「実装の記録と、モデルとの照合」にある。
 
-その後は、PID と Mount の Namespace をモデルに足す。
+その後は、Mount の中身をモデルに足す。
 
 Lyren に欲しい機能は、GitHub の issue #1〜#13 に書いた。優先順位はラベル `priority: high`、`medium`、`low` で付けた。
 

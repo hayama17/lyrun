@@ -9,7 +9,10 @@ let env.package.(
   model.state.(id_used, the_user_namespace),
   proofs.launch.given.(new_root),
   examples.booted.(booted, one_descriptor),
-  model.objects.(capability, files, namespace_kind, network, task, userns, uts),
+  model.objects.(
+    capability, files, ipc, mount, namespace_kind, network, pid_for_children, task,
+    userns, uts,
+  ),
   runtime.linux.calls.(settings),
   runtime.linux.container_ready.(container_ready),
   runtime.linux.example_states.(after_mark, the_child),
@@ -50,6 +53,11 @@ let it_is_isolated : new_root (are_separate everything) booted after_mark (task 
           match k with
             | uts     -> (| (asked : are_separate everything uts)     -> at_root refl)
             | network -> (| (asked : are_separate everything network) -> at_root refl)
+            | mount   -> (| (asked : are_separate everything mount)   -> at_root refl)
+            | ipc     -> (| (asked : are_separate everything ipc)     -> at_root refl)
+            | pid_for_children -> (
+              | (asked : are_separate everything pid_for_children) -> at_root refl
+            )
         ),
     ),
   )

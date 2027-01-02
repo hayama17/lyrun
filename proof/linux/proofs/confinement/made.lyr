@@ -1,12 +1,16 @@
 // What clone and unshare make is there afterwards.
-let env.core.bool.(true)
+let env.core.(
+  bool.(true),
+  proof.(refl),
+  universe.(type),
+)
 
 let env.package.(
   model.capable.(user_namespace_depth_or_zero, user_namespace_for_creator),
   model.environment.(environment),
   model.objects.(
-    credential, file_table, namespace_kind, namespace, namespace_id, network,
-    ns_decided, task_object, user_namespace, user_namespace_id, userns_decided, uts,
+    credential, file_table, namespace_kind, namespace, namespace_id, task_object,
+    user_namespace, user_namespace_id, userns_decided, uts,
   ),
   model.operations.(
     apply_operation, create_file_table, create_namespace, create_user_namespace,
@@ -14,27 +18,27 @@ let env.package.(
   ),
   model.state.(linux_state),
   model.syscalls.(
-    clone_unshare_flags, credentials_after_clone_or_unshare,
-    namespace_creation_operations, user_namespace_creation_operations,
-    task_after_clone_or_unshare, clone_unshare_operations,
+    clone_unshare_flags, clone_unshare_operations, namespace_creation_operations,
+    new_namespace_of_kind, task_after_clone_or_unshare,
+    user_namespace_creation_operations,
   ),
-  model.table.(some),
-  proofs.confinement.five_stages.(after_first, after_second, after_third),
-  proofs.confinement.stages.(leads, when_asked),
-  proofs.table.(put_here),
+  model.table.(option, some),
+  proofs.confinement.five_stages.(after_first, after_kind),
+  proofs.confinement.stages.(hide, if_keeps, leads, one_keeps, when_asked),
+  proofs.table.(at_put_by_identity, put_here, put_kind_here),
 )
 
 let {pub} space_is_there :
   ∀ (world : environment) (now later : linux_state) (o : task_object)
       (f : clone_unshare_flags) (give : task_object -> operation) (a : namespace uts)
-      (b : namespace network) (table : file_table) ->
+      (table : file_table) ->
     (
       ∀ (s : linux_state) (new : task_object) (u : user_namespace_id)
           (x : user_namespace) ->
         s.user_namespaces u = some x ->
         (apply_operation s (give new)).user_namespaces u = some x
     ) ->
-    leads now (clone_unshare_operations world now o f give a b table) later ->
+    leads now (clone_unshare_operations world now o f give a table) later ->
     f.new_user_namespace = true ->
     later.user_namespaces world.candidates.user_namespace = some (
       user_namespace_for_creator o.credential (
@@ -43,39 +47,10 @@ let {pub} space_is_there :
       )
     ) :=
   opaque
-    | world now later o f give a b table spaces same asked ->
-      after_first (
-        | (s : linux_state) ->
-          s.user_namespaces world.candidates.user_namespace = some (
-            user_namespace_for_creator o.credential (
-              user_namespace_depth_or_zero now.user_namespaces o.credential.user_namespace_id + 1
-            )
-          )
-      ) now later (f.new_namespace uts) (f.new_namespace network) f.new_file_table (
+    | world now later o f give a table spaces same asked ->
+      after_first (has_the_space world now o) now later (
         user_namespace_creation_operations world now o f
-      ) (
-        create_namespace (
-          k := uts,
-          n := world.candidates.namespaces uts,
-          o := (
-            owner_user_namespace_id := (
-              credentials_after_clone_or_unshare world o f
-            ).user_namespace_id,
-            content := a.content,
-          ),
-        )
-      ) (
-        create_namespace (
-          k := network,
-          n := world.candidates.namespaces network,
-          o := (
-            owner_user_namespace_id := (
-              credentials_after_clone_or_unshare world o f
-            ).user_namespace_id,
-            content := b.content,
-          ),
-        )
-      ) (
+      ) (namespace_creation_operations world o f a) f.new_file_table (
         create_file_table (f := world.candidates.file_table, o := table)
       ) (give (task_after_clone_or_unshare world o f)) (
         when_asked now f.new_user_namespace (
@@ -85,14 +60,7 @@ let {pub} space_is_there :
               user_namespace_depth_or_zero now.user_namespaces o.credential.user_namespace_id + 1
             ),
           )
-        ) (
-          | (s : linux_state) ->
-            s.user_namespaces world.candidates.user_namespace = some (
-              user_namespace_for_creator o.credential (
-                user_namespace_depth_or_zero now.user_namespaces o.credential.user_namespace_id + 1
-              )
-            )
-        ) (
+        ) (has_the_space world now o) (
           put_here userns_decided now.user_namespaces world.candidates.user_namespace (
             some (
               user_namespace_for_creator o.credential (
@@ -102,30 +70,15 @@ let {pub} space_is_there :
           )
         ) asked
       ) (
-        | (s : linux_state) (
-          h : s.user_namespaces world.candidates.user_namespace = some (
-            user_namespace_for_creator o.credential (
-              user_namespace_depth_or_zero now.user_namespaces o.credential.user_namespace_id + 1
+        | (j : namespace_kind) ->
+          if_keeps (has_the_space world now o) (f.new_namespace j) (
+            create_namespace (
+              k := j,
+              n := world.candidates.namespaces j,
+              o := new_namespace_of_kind world o f a j,
             )
-          )
-        ) -> h
-      ) (
-        | (s : linux_state) (
-          h : s.user_namespaces world.candidates.user_namespace = some (
-            user_namespace_for_creator o.credential (
-              user_namespace_depth_or_zero now.user_namespaces o.credential.user_namespace_id + 1
-            )
-          )
-        ) -> h
-      ) (
-        | (s : linux_state) (
-          h : s.user_namespaces world.candidates.user_namespace = some (
-            user_namespace_for_creator o.credential (
-              user_namespace_depth_or_zero now.user_namespaces o.credential.user_namespace_id + 1
-            )
-          )
-        ) -> h
-      ) (
+          ) (| (s : linux_state) (h : has_the_space world now o s) -> h)
+      ) (| (s : linux_state) (h : has_the_space world now o s) -> h) (
         | (s : linux_state) ->
           spaces s (
             task_after_clone_or_unshare world o f
@@ -136,236 +89,90 @@ let {pub} space_is_there :
           )
       ) same
 
-let {pub} uts_is_there :
+let has_the_space :
+  environment -> linux_state -> task_object -> linux_state -> type 0 :=
+  | world now o s ->
+    s.user_namespaces world.candidates.user_namespace = some (
+      user_namespace_for_creator o.credential (
+        user_namespace_depth_or_zero now.user_namespaces o.credential.user_namespace_id
+          + 1
+      )
+    )
+
+let {pub} namespace_is_there :
   ∀ (world : environment) (now later : linux_state) (o : task_object)
       (f : clone_unshare_flags) (give : task_object -> operation) (a : namespace uts)
-      (b : namespace network) (table : file_table) ->
+      (table : file_table) ->
     (
       ∀ (s : linux_state) (new : task_object) (k : namespace_kind) (n : namespace_id k)
           (x : namespace k) ->
         s.namespaces k n = some x ->
         (apply_operation s (give new)).namespaces k n = some x
     ) ->
-    leads now (clone_unshare_operations world now o f give a b table) later ->
-    f.new_namespace uts = true ->
-    later.namespaces uts (
-      world.candidates.namespaces uts
-    ) = some (
-      owner_user_namespace_id := (
-        credentials_after_clone_or_unshare world o f
-      ).user_namespace_id,
-      content := a.content,
-    ) :=
+    leads now (clone_unshare_operations world now o f give a table) later ->
+    ∀ (k : namespace_kind) ->
+    f.new_namespace k = true ->
+    later.namespaces k (world.candidates.namespaces k)
+      = some (new_namespace_of_kind world o f a k) :=
   opaque
-    | world now later o f give a b table names same asked ->
-      after_second (
-        | (s : linux_state) ->
-          s.namespaces uts (
-            world.candidates.namespaces uts
-          ) = some (
-            owner_user_namespace_id := (
-              credentials_after_clone_or_unshare world o f
-            ).user_namespace_id,
-            content := a.content,
-          )
-      ) now later (
+    | world now later o f give a table names same k asked ->
+      after_kind (has_the_kind world o f a k) now later (
         user_namespace_creation_operations world now o f
-      ) (f.new_namespace uts) (f.new_namespace network) f.new_file_table (
-        create_namespace (
-          k := uts,
-          n := world.candidates.namespaces uts,
-          o := (
-            owner_user_namespace_id := (
-              credentials_after_clone_or_unshare world o f
-            ).user_namespace_id,
-            content := a.content,
-          ),
-        )
-      ) (
-        create_namespace (
-          k := network,
-          n := world.candidates.namespaces network,
-          o := (
-            owner_user_namespace_id := (
-              credentials_after_clone_or_unshare world o f
-            ).user_namespace_id,
-            content := b.content,
-          ),
-        )
-      ) (
+      ) (namespace_creation_operations world o f a) k f.new_file_table (
         create_file_table (f := world.candidates.file_table, o := table)
       ) (give (task_after_clone_or_unshare world o f)) (
-        | (s : linux_state) ->
-          when_asked s (f.new_namespace uts) (
+        | (j : namespace_kind) ->
+          if_keeps (has_the_kind world o f a k) (f.new_namespace j) (
             create_namespace (
-              k := uts,
-              n := world.candidates.namespaces uts,
-              o := (
-                owner_user_namespace_id := (
-                  credentials_after_clone_or_unshare world o f
-                ).user_namespace_id,
-                content := a.content,
-              ),
+              k := j,
+              n := world.candidates.namespaces j,
+              o := new_namespace_of_kind world o f a j,
             )
-          ) (
-            | (s : linux_state) ->
-              s.namespaces uts (
-                world.candidates.namespaces uts
-              ) = some (
-                owner_user_namespace_id := (
-                  credentials_after_clone_or_unshare world o f
-                ).user_namespace_id,
-                content := a.content,
+          ) (another_keeps_it world o f a k j)
+      ) (
+        hide (
+          | (s : linux_state) ->
+            when_asked s (f.new_namespace k) (
+              create_namespace (
+                k := k,
+                n := world.candidates.namespaces k,
+                o := new_namespace_of_kind world o f a k,
               )
-          ) (
-            put_here (ns_decided uts) (s.namespaces uts) (
-              world.candidates.namespaces uts
-            ) (
-              some (
-                owner_user_namespace_id := (
-                  credentials_after_clone_or_unshare world o f
-                ).user_namespace_id,
-                content := a.content,
+            ) (has_the_kind world o f a k) (
+              put_kind_here s.namespaces k (world.candidates.namespaces k) (
+                new_namespace_of_kind world o f a k
               )
-            )
-          ) asked
-      ) (
-        | (s : linux_state) (
-          h : s.namespaces uts (
-            world.candidates.namespaces uts
-          ) = some (
-            owner_user_namespace_id := (
-              credentials_after_clone_or_unshare world o f
-            ).user_namespace_id,
-            content := a.content,
-          )
-        ) -> h
-      ) (
-        | (s : linux_state) (
-          h : s.namespaces uts (
-            world.candidates.namespaces uts
-          ) = some (
-            owner_user_namespace_id := (
-              credentials_after_clone_or_unshare world o f
-            ).user_namespace_id,
-            content := a.content,
-          )
-        ) -> h
-      ) (
+            ) asked
+        )
+      ) (| (s : linux_state) (h : has_the_kind world o f a k s) -> h) (
         | (s : linux_state) ->
           names s (
             task_after_clone_or_unshare world o f
-          ) uts (world.candidates.namespaces uts) (
-            owner_user_namespace_id := (
-              credentials_after_clone_or_unshare world o f
-            ).user_namespace_id,
-            content := a.content,
-          )
+          ) k (world.candidates.namespaces k) (new_namespace_of_kind world o f a k)
       ) same
 
-let {pub} network_is_there :
-  ∀ (world : environment) (now later : linux_state) (o : task_object)
-      (f : clone_unshare_flags) (give : task_object -> operation) (a : namespace uts)
-      (b : namespace network) (table : file_table) ->
-    (
-      ∀ (s : linux_state) (new : task_object) (k : namespace_kind) (n : namespace_id k)
-          (x : namespace k) ->
-        s.namespaces k n = some x ->
-        (apply_operation s (give new)).namespaces k n = some x
-    ) ->
-    leads now (clone_unshare_operations world now o f give a b table) later ->
-    f.new_namespace network = true ->
-    later.namespaces network (
-      world.candidates.namespaces network
-    ) = some (
-      owner_user_namespace_id := (
-        credentials_after_clone_or_unshare world o f
-      ).user_namespace_id,
-      content := b.content,
+let has_the_kind :
+  environment -> task_object -> clone_unshare_flags -> namespace uts ->
+    namespace_kind -> linux_state -> type 0 :=
+  | world o f a k s ->
+    s.namespaces k (world.candidates.namespaces k)
+      = some (new_namespace_of_kind world o f a k)
+
+let another_keeps_it :
+  ∀ (world : environment) (o : task_object) (f : clone_unshare_flags)
+      (a : namespace uts) (k j : namespace_kind) ->
+    one_keeps (has_the_kind world o f a k) (
+      create_namespace (
+        k := j,
+        n := world.candidates.namespaces j,
+        o := new_namespace_of_kind world o f a j,
+      )
     ) :=
   opaque
-    | world now later o f give a b table names same asked ->
-      after_third (
-        | (s : linux_state) ->
-          s.namespaces network (
-            world.candidates.namespaces network
-          ) = some (
-            owner_user_namespace_id := (
-              credentials_after_clone_or_unshare world o f
-            ).user_namespace_id,
-            content := b.content,
-          )
-      ) now later (
-        user_namespace_creation_operations world now o f
-      ) (
-        namespace_creation_operations world o f uts a
-      ) (f.new_namespace network) f.new_file_table (
-        create_namespace (
-          k := network,
-          n := world.candidates.namespaces network,
-          o := (
-            owner_user_namespace_id := (
-              credentials_after_clone_or_unshare world o f
-            ).user_namespace_id,
-            content := b.content,
-          ),
-        )
-      ) (
-        create_file_table (f := world.candidates.file_table, o := table)
-      ) (give (task_after_clone_or_unshare world o f)) (
-        | (s : linux_state) ->
-          when_asked s (f.new_namespace network) (
-            create_namespace (
-              k := network,
-              n := world.candidates.namespaces network,
-              o := (
-                owner_user_namespace_id := (
-                  credentials_after_clone_or_unshare world o f
-                ).user_namespace_id,
-                content := b.content,
-              ),
-            )
-          ) (
-            | (s : linux_state) ->
-              s.namespaces network (
-                world.candidates.namespaces network
-              ) = some (
-                owner_user_namespace_id := (
-                  credentials_after_clone_or_unshare world o f
-                ).user_namespace_id,
-                content := b.content,
-              )
-          ) (
-            put_here (ns_decided network) (s.namespaces network) (
-              world.candidates.namespaces network
-            ) (
-              some (
-                owner_user_namespace_id := (
-                  credentials_after_clone_or_unshare world o f
-                ).user_namespace_id,
-                content := b.content,
-              )
-            )
-          ) asked
-      ) (
-        | (s : linux_state) (
-          h : s.namespaces network (
-            world.candidates.namespaces network
-          ) = some (
-            owner_user_namespace_id := (
-              credentials_after_clone_or_unshare world o f
-            ).user_namespace_id,
-            content := b.content,
-          )
-        ) -> h
-      ) (
-        | (s : linux_state) ->
-          names s (
-            task_after_clone_or_unshare world o f
-          ) network (world.candidates.namespaces network) (
-            owner_user_namespace_id := (
-              credentials_after_clone_or_unshare world o f
-            ).user_namespace_id,
-            content := b.content,
-          )
-      ) same
+    | world o f a k j s h ->
+      at_put_by_identity (
+        | (i : namespace_kind) (n : namespace_id i) (e : option (namespace i)) ->
+          e = some (new_namespace_of_kind world o f a i)
+      ) s.namespaces j (world.candidates.namespaces j) (
+        new_namespace_of_kind world o f a j
+      ) k (world.candidates.namespaces k) refl h

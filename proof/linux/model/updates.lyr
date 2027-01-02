@@ -1,18 +1,17 @@
 // The smallest changes of a state. None of them asks whether a task may make it.
-let env.std.proof.set.(no, yes)
-
 let env.package.(
   model.objects.(
     active, file_decided, file_table, file_table_id, files_decided, finished,
-    namespace_kind, kind_decided, namespace, namespace_id, ns_decided, open_file,
+    kind_decided, namespace, namespace_id, namespace_kind, ns_decided, open_file,
     open_file_id, task_decided, task_id, task_object, user_namespace, user_namespace_id,
     userns_decided,
   ),
   model.state.(linux_state),
-  model.table.(option, put, some, none),
+  model.table.(none, option, put, some),
   model.uid_maps.(uid_map),
 )
-let env.core.proof.(elim)
+let env.core.(proof.(elim), universe.(type))
+let env.std.proof.set.(no, yes)
 
 // A new task, or a task with other credentials, namespaces or another file table.
 let {pub} put_task : linux_state -> task_id -> task_object -> linux_state :=
@@ -91,15 +90,32 @@ let {pub} put_open_file : linux_state -> open_file_id -> open_file -> linux_stat
     open_files      := put file_decided now.open_files f (some new),
   )
 
-// The tables of all kinds with one new entry.
+// The tables of all kinds with one new entry. The old ones stand here once: if they stood in
+// both branches, a state would double in size with each entry.
 let {pub} put_of_kind :
   (∀ (k : namespace_kind) -> namespace_id k -> option (namespace k)) ->
     ∀ (j : namespace_kind) ->
     namespace_id j -> namespace j ->
     ∀ (k : namespace_kind) -> namespace_id k -> option (namespace k) :=
-  | tables j n new k -> match kind_decided j k with
-    | yes same -> as_kind same (put (ns_decided j) (tables j) n (some new))
-    | no _     -> tables k
+  | tables j n new k x -> new_or_old (new_of_kind j n new k x) (tables k x)
+
+let {pub} new_or_old : ∀ {a : type 0} -> option a -> option a -> option a :=
+  | (some new) _ -> some new
+  | none old     -> old
+
+let {pub} new_of_kind :
+  ∀ (j : namespace_kind) ->
+    namespace_id j -> namespace j ->
+    ∀ (k : namespace_kind) -> namespace_id k -> option (namespace k) :=
+  | j n new k x -> match kind_decided j k with
+    | yes same -> as_kind same (only_entry j n new) x
+    | no _     -> none
+
+let {pub} only_entry :
+  ∀ (j : namespace_kind) ->
+    namespace_id j -> namespace j -> namespace_id j -> option (namespace j) :=
+  | j n new ->
+    put (ns_decided j) (| (x : namespace_id j) -> none {a := namespace j}) n (some new)
 
 let {pub} as_kind :
   ∀ {j k : namespace_kind} ->

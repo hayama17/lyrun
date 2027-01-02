@@ -115,7 +115,7 @@ Linux Model と実際の Linux の一致は、定理の内部の仮定ではな�
 
 足す条件は、設計書の「崩れ方で確かめ方を変える」の表で分けてから、`container_ready` の項目にする。
 
-- [ ] Mount、PID、IPC の Namespace を `spawn` に足す
+- [x] Mount、PID、IPC の Namespace を `spawn` に足す
 - [ ] rootfs への切り替えを命令として足す
 - [x] `config.json` の capability を受け付け、段階 2 の上限に使う。受け付ける形は、[設計書](runtime-design.md)の「`run` の直前と、`execve` の後」にある
 - [x] 余分な fd を閉じる処理を `run` に入れる。3 番以降に close-on-exec を付け、`execve` で閉じる
@@ -158,7 +158,7 @@ rootfs の切り替えは Linux Model に無い。この段階では、テスト
 
 ## 段階 6: Mount をモデルに足す
 
-- [ ] Mount Namespace、マウント、root と cwd を Linux Model に足す
+- [ ] マウント、root と cwd を Linux Model に足す。Mount Namespace は、段階 3 で所有者だけを足した
 - [ ] ホストのファイルに届かないことを、定理として書く
 - [ ] rootfs の切り替えの命令に、モデルの意味を与える
 

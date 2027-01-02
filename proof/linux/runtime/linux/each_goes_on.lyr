@@ -2,6 +2,7 @@
 let env.core.(proof.(refl), universe.(type))
 
 let env.package.(
+  model.table.(some),
   model.history.(at_start, call_transition, reachable, syscall_transition),
   model.objects.(task_id),
   model.state.(linux_state),
@@ -38,6 +39,15 @@ let {pub} the_dying_go_on :
       | start w a b d -> (
         past := one_call a.now b.now d.t exit success d.did,
         kept := d.kept,
+      )
+
+let {pub} stays_as_it_is :
+  ∀ (start : linux_state) (a : machine reachable start) ->
+    goes_on reachable start a a := opaque
+      | start a -> (
+        past := nothing_happens a.now,
+        kept :=
+          | (w : process) (t : task_id) (h : a.task_of w = some t) -> h,
       )
 
 let {pub} nothing_happens : ∀ (a : linux_state) -> reachable a a := opaque

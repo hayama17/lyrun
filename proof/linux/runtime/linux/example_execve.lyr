@@ -1,13 +1,47 @@
 // The execve of the child in example_ready.lyr succeeds. Alone here because of its size.
-let env.core.(bool.(true), proof.(refl))
+let env.core.(bool.(false, true), proof.(refl))
+let env.std.proof.(path.(symm), truth.(carry))
 
 let env.package.(
-  model.objects.(task),
+  model.state.(linux_state),
+  examples.booted.(one_descriptor),
+  model.execve.(with_close_on_exec_from),
+  model.environment.(executable),
+  model.table.(none),
+  runtime.linux.example_start.(can_start, it_starts),
+  model.objects.(files, task),
   model.syscalls.(execve),
   runtime.linux.after_call.(succeeds),
-  runtime.linux.example_states.(after_mark),
+  runtime.linux.example_states.(after_mark, the_child),
   runtime.linux.world_of_calls.(now_and_then),
 )
 
+// Said of a state that is after_mark, or the checker would work out the call in the claim.
 let {pub} its_program_starts :
-  succeeds (now_and_then 1) after_mark (task 1) execve = true := opaque refl
+  ∀ (now : linux_state) ->
+    now = after_mark -> succeeds (now_and_then 1) now (task 1) execve = true := opaque
+      | now same ->
+        it_starts (now_and_then 1) now (task 1) (
+          carry (
+            | (now : linux_state) -> can_start (now_and_then 1) now (task 1)
+          ) (symm same) it_can_start
+        )
+
+let it_can_start : can_start (now_and_then 1) after_mark (task 1) := opaque (
+  o     := the_child (files 2) true,
+  file  := plain,
+  table := with_close_on_exec_from 3 one_descriptor,
+  lives := refl,
+  found := refl,
+  held  := refl,
+  free  := refl,
+  may   := refl,
+  lasts := refl,
+)
+
+// The file that the world of the calls has for everyone.
+let plain : executable := (
+  owner_if_set_user_id := none,
+  changes_group        := false,
+  capabilities         := none,
+)
