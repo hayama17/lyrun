@@ -27,7 +27,9 @@ let env.package.(
   proofs.calls.execve.(execve_obeys),
   proofs.calls.privileges.(limit_obeys, prctl_obeys, setresuid_obeys),
   proofs.calls.uid_map.(map_obeys),
-  proofs.confinement.caller.(closing_obeys, look_obeys, open_obeys, rename_obeys),
+  proofs.confinement.caller.(
+    closing_obeys, look_obeys, marking_obeys, open_obeys, rename_obeys,
+  ),
   proofs.confinement.lawful.(is_lawful, lawful_if_obeys, refused_is_lawful),
   proofs.confinement.relocate.(clone_obeys, unshare_obeys),
   proofs.confinement.rules.(obeys),
@@ -81,7 +83,9 @@ let hide_answer :
                 world.can_open_other t
               ) other_file close_on_exec
             )
-        ) (| (d : file_descriptor) -> seal (closing_obeys root kinds now t o d)) (
+        ) (
+          | (d : file_descriptor) -> seal (closing_obeys root kinds now t o d)
+        ) (| (first : nat) -> seal (marking_obeys root kinds now t o first)) (
           | (sets : capability_sets) -> seal (limit_obeys root kinds now t o sets)
         ) (
           | (change : privilege_change) ->

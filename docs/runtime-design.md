@@ -320,7 +320,7 @@ lyrun の 3 本のプログラムだけでなく、`verify` を通るすべて�
 | `hear_born` | `close` 2 回 |
 | `hear_mapped` | `/proc/self/uid_map` と `/proc/self/gid_map` を、1 つずつ開いて閉じる |
 | `check_name` | `/proc/self/ns` のファイルを 2 つ開く。UTS の所有者を開く |
-| `lock_down` | `setresuid`、root でなければ `capset`、`no_new_privs` を付ける `prctl` |
+| `lock_down` | 設定に無い capability を bounding から外す `prctl`、`setresuid`、`capset`、`no_new_privs` を付ける `prctl`、3 番以降の fd に印を付ける `close_on_exec_from` |
 | `run` | `execve` |
 | `find_child` | FIFO を 2 つ開く |
 | そのほか | 無し。1 バイトの読み書きや `rename` は、モデルの状態を変えない |
@@ -418,6 +418,23 @@ lyrun の別のプロセスも、命令の途中に割り込む。割り込む�
 
 bounding からは、`config.json` に無い capability を外す。外すには `CAP_SETPCAP` が要るので、`setresuid` より前に行う。
 上限を守るためには、bounding を外さなくてもよい。`no_new_privs` が付いた Task は、`execve` で permitted を増やせないためである。外すのは、設定のとおりにするためだ。
+
+### 余分な fd を渡さない
+
+コンテナのプログラムには、0 番から 2 番の fd だけを渡す。lyrun を呼んだ側が開いていた fd と、lyrun 自身の fd は渡さない。
+
+| 何を | どこで |
+| --- | --- |
+| 3 番以降に close-on-exec を付ける `close_at_execve` | `runtime/child/open_files.lyr`。`lock_down` の最後に呼ぶ |
+| 判定 `may_be_open` | `runtime/decisions/run.lyr` |
+| 判定が真のときに、`execve` の後の表が 0 番から 2 番だけになること `a_program_gets_three` | `runtime/decisions/open_files.lyr` |
+| `execve` の直前に読み直す `only_three` | `runtime/child/open_files.lyr`。`execve` を呼ぶ関数の中にある |
+
+- **閉じずに印を付ける理由**: 子は、`execve` の失敗を FIFO `outcome` で知らせる。そのため、`execve` までは自分の fd が要る。
+- **モデルの操作**: 印を付ける操作は `close_on_exec_from` で、Linux の `close_range` に `CLOSE_RANGE_CLOEXEC` を渡したものに当たる。
+- **実際の操作**: `/proc/self/fd` をたどり、fd ごとに `fcntl` を呼ぶ。`close_range` が Rosetta に無く、手元で試せないためだ。
+- **信頼すること**: たどっている間に、ほかの Task が子の fd の表を変えないこと。子は `CLONE_FILES` を付けずに作るので、表を共有する Task はいない。`/proc/self/fd` が、開いている fd をすべて示すことも信頼する。
+- **まだ言わないこと**: `ready_at_execve` は、fd について何も言わない。印が `execve` まで残ることは、実行時の読み直しだけで確かめている。
 
 ### コンテナのプログラムが始まるときの状態
 

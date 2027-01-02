@@ -22,6 +22,7 @@ let env.package.(
   linux.process.(restore_sigpipe),
   report.(status_of),
   linux.trouble.(ended_early, not_its_own, not_my_part, of_linux, other_users, trouble),
+  child.open_files.(close_at_execve),
   child.program.(execve),
   child.user.(
     are_they_right, become, bound_by, go_to, keep_only, no_new_privs, right_users,
@@ -91,15 +92,16 @@ let {pub} told : ear -> () / unsafe, diverge, fail trouble :=
     | some _ -> ()
     | none   -> fail ended_early
 
-// shortcut: no inherited descriptor is closed, until stage 3 of docs/runtime-plan.md.
-let locked : right_users -> ref request -> () / unsafe, diverge, fail trouble :=
+let locked :
+  right_users -> ref request -> () / fs.read, unsafe, diverge, fail trouble :=
   | given r -> (
     restore_sigpipe ();
     bound_by r.capabilities;
     become given r.uid r.gid;
     keep_only (limit_of r);
     go_to (string.view r.cwd);
-    no_new_privs ()
+    no_new_privs ();
+    close_at_execve ()
   )
 
 // Only root can have some at execve, see limit_of in proof/linux/runtime/linux/calls.lyr.
@@ -108,7 +110,7 @@ let limit_of : ref request -> u64 :=
     | 0 -> r.capabilities
     | _ -> 0
 
-let run_it : ref launch -> () / unsafe, diverge, fail trouble :=
+let run_it : ref launch -> () / fs.read, unsafe, diverge, fail trouble :=
   | l -> (
     tell l.outcome 0;
     match with (attempt trouble) (execute l.wanted) with
@@ -123,7 +125,7 @@ let run_it : ref launch -> () / unsafe, diverge, fail trouble :=
       )
   )
 
-let execute : ref request -> () / unsafe, diverge, fail trouble :=
+let execute : ref request -> () / fs.read, unsafe, diverge, fail trouble :=
   | r -> match ref r.args with
     | cons (program, _) -> execve (limit_of r) (string.view program) r.args r.env
     | nil               -> fail not_my_part

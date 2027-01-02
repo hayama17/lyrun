@@ -5,16 +5,18 @@ let env.core.bool.(bool, false, true)
 let env.std.proof.truth.(and, inverse, or, when_true)
 
 let env.package.(
+  model.uid_maps.(no_more_than),
   model.access.(is_root_where_it_is, is_same_user, required_capabilities_covered),
   model.capable.(check_capability),
   model.environment.(environment, executable),
   model.objects.(
-    capability, credential, descriptor_entry, file_table, setuid, task_id, task_object,
-    user_id,
+    capability, credential, descriptor_entry, fd_number, file_table, setuid, task_id,
+    task_object, user_id,
   ),
   model.state.(linux_state),
   model.table.(none, option, some),
 )
+let env.core.num.(nat)
 
 // The ambient set is never larger than the others, and a file that counts on capabilities
 // does not start without them.
@@ -179,6 +181,16 @@ let {pub} from_the_file : credential -> executable -> capability -> bool :=
     | some f ->
       or (and (who.bounding c) (f.permitted c)) (
         and (who.inheritable c) (f.inheritable c)
+      )
+
+// What close_range does with CLOSE_RANGE_CLOEXEC, from the first number on and without an end.
+let {pub} with_close_on_exec_from : nat -> file_table -> file_table :=
+  | first table d -> match table d with
+    | none   -> none
+    | some e ->
+      some (
+        file          := e.file,
+        close_on_exec := or e.close_on_exec (no_more_than (fd_number d) first),
       )
 
 // do_close_on_exec.

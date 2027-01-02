@@ -18,8 +18,8 @@ let env.package.(
   model.privileges.(capability_sets, drop_from_bounding, forbid_new_privileges),
   model.state.(linux_state),
   model.syscalls.(
-    capset, close, execve, exit, of_kind, of_user, open_namespace, open_other, prctl,
-    setresuid, success, syscall, syscall_outcome, write_uid_map_file,
+    capset, close, close_on_exec_from, execve, exit, of_kind, of_user, open_namespace,
+    open_other, prctl, setresuid, success, syscall, syscall_outcome, write_uid_map_file,
   ),
   model.table.(some),
   model.uid_maps.(last_line, uid_line),
@@ -110,7 +110,10 @@ let {pub} becomes_it_and_no_more : settings -> call_list :=
       as_it_is (setresuid wanted.uid),
       then_call (
         as_it_is (capset (no_more_than (limit_of wanted))),
-        then_call (as_it_is (prctl forbid_new_privileges), no_call),
+        then_call (
+          as_it_is (prctl forbid_new_privileges),
+          then_call (as_it_is (close_on_exec_from 3), no_call),
+        ),
       ),
     )
 

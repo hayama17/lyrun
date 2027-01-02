@@ -2,6 +2,10 @@
 // about the model, and the native code about what Linux says of the process.
 let env.core.universe.(type)
 
+// Asked of each open descriptor. standard is one of the first three, which the program gets.
+let {pub} may_be_open : (a -> a -> a) -> a -> a -> a :=
+  | either standard closes -> either standard closes
+
 // bound is no_new_privs, and held is what the process is permitted.
 let {pub} may_run : (a -> a -> a) -> (k -> k -> a) -> a -> k -> k -> a :=
   | both fits bound held limit -> both bound (fits held limit)

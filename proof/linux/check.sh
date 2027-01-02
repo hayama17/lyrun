@@ -78,6 +78,8 @@ refuse() {
   turn; refuse "what the file shows is not the map" runtime/decisions/asked_users 's/same  : now.uid_maps u = uid_map_in_the_kernel now u lines/same  : 0 = 0/' runtime/decisions/asked_users a_yes_lasts &
   turn; refuse "the child becomes a user without a look at its map" runtime/programs 's/do hear_mapped give_up (/do hear_born give_up (/' runtime/hostname child_verifies &
   turn; refuse "the program runs without no_new_privs" runtime/decisions/run 's/both bound (fits held limit)/both (fits held limit) (fits held limit)/' runtime/decisions/limited_run ready_is_yes &
+  turn; refuse "three files are four" runtime/decisions/open_files 's/no_more_than 2 (fd_number d)/no_more_than 3 (fd_number d)/' runtime/decisions/open_files this_one_is_closed &
+  turn; refuse "a mark leaves out the first one" runtime/decisions/open_files 's/with_close_on_exec_from 3/with_close_on_exec_from 4/' runtime/decisions/open_files marked &
   turn; refuse "nobody asks for the limit" runtime/decisions/run 's/both bound (fits held limit)/both bound bound/' runtime/decisions/limited_run ready_is_yes &
   turn; refuse "the child shares the namespaces of the host" runtime/linux/starts 's/new_namespace      := separate/new_namespace      := | (k : namespace_kind) -> false/;s/bool.(bool, true)/bool.(bool, false, true)/' runtime/linux/spawn fits &
   turn; refuse "the program runs without the last question" runtime/linux/calls 's/after_a_yes (asked := may_i_run, next := execve)/as_it_is execve/' runtime/linux/asks_to_run at_run_it_asked &

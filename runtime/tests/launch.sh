@@ -63,6 +63,16 @@ start 0
 CapPrm: 0000000000000000
 CapBnd: 0000000000000000"
 
+# No shell here, since that has files of its own. Left out is the directory that ls reads, and
+# what Rosetta opens for a program, where that runs it.
+next; bundle '["/bin/ls","-l","/proc/self/fd"]' ''
+{ create 77</etc/hostname >open; start; sleep 1
+  sed -n '/busybox$/d;/rosetta$/d;/\/fd$/d;s/.* \([0-9]*\) -> .*/\1/p' open; } |
+  check "the program gets three files, and not the one of the caller" "start 0
+0
+1
+2"
+
 next; bundle '["/bin/none"]'
 # The child and start both speak, and either can be first.
 { create; start; } | sort | check "a program that is not there" "create 0

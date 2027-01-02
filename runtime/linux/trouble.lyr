@@ -22,6 +22,8 @@ let {pub} trouble := (
   | not_its_own
   | other_users
   | too_much
+  | open_files
+  | not_a_number
   | not_my_part
   | no_fifo
   | not_private
@@ -30,17 +32,19 @@ let {pub} trouble := (
 )
 
 let {pub} why : trouble -> string / alloc, fail oom :=
-  | of_linux n  -> "error ${n} of Linux"
-  | of_file e   -> reason e
-  | ended_early -> "the other process ended before it answered"
-  | not_its_own -> "the host name is not the container's own"
-  | other_users -> "the container has not the users that the config asks for"
-  | too_much    -> "the program could have a capability that it must not have"
-  | not_my_part -> "this process has no such instruction"
-  | no_fifo     -> "this is no FIFO"
-  | not_private -> "/run/lyrun is no directory that only its user can write"
-  | id_taken    -> "there is a container with this ID"
-  | no_memory   -> "there is no memory"
+  | of_linux n   -> "error ${n} of Linux"
+  | of_file e    -> reason e
+  | ended_early  -> "the other process ended before it answered"
+  | not_its_own  -> "the host name is not the container's own"
+  | other_users  -> "the container has not the users that the config asks for"
+  | too_much     -> "the program could have a capability that it must not have"
+  | open_files   -> "the program would get a file that is not its own"
+  | not_a_number -> "a descriptor has no number"
+  | not_my_part  -> "this process has no such instruction"
+  | no_fifo      -> "this is no FIFO"
+  | not_private  -> "/run/lyrun is no directory that only its user can write"
+  | id_taken     -> "there is a container with this ID"
+  | no_memory    -> "there is no memory"
 
 // What a function of C gave, if that is no error.
 let {pub} checked : i64 -> i64 / unsafe, fail trouble :=

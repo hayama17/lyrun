@@ -1,5 +1,6 @@
 // The calls that act on the caller alone obey.
 let env.core.(
+  num.(nat),
   bool.(bool, false, true),
   proof.(refl),
   universe.(type),
@@ -8,6 +9,7 @@ let env.core.(
 let env.std.(proof.path.(symm), proof.truth.(and, carry))
 
 let env.package.(
+  model.execve.(with_close_on_exec_from),
   model.access.(required_capabilities_covered, may_open_task_namespace),
   model.container.(object_confined, under),
   model.environment.(environment),
@@ -19,11 +21,12 @@ let env.package.(
   model.operations.(change_task, one, write_file_table, write_namespace),
   model.state.(linux_state),
   model.syscalls.(
-    require_condition_or_fail, succeed_with_operations, eacces, ebadf, emfile, enoent,
-    enomem, eperm, errno, esrch, require_entry_or_fail, slot_is_empty, evaluate_close,
-    evaluate_capset, evaluate_open, evaluate_open_namespace, selected_namespace_target,
-    all_candidate_ids_are_free, open_operations, evaluate_hostname_write,
-    lookup_active_task, namespace_selector, replace_task_credentials,
+    all_candidate_ids_are_free, eacces, ebadf, emfile, enoent, enomem, eperm, errno,
+    esrch, evaluate_capset, evaluate_close, evaluate_close_on_exec,
+    evaluate_hostname_write, evaluate_open, evaluate_open_namespace, lookup_active_task,
+    namespace_selector, open_operations, replace_task_credentials,
+    require_condition_or_fail, require_entry_or_fail, selected_namespace_target,
+    slot_is_empty, succeed_with_operations,
   ),
   model.table.(none, put, some, there_and),
   proofs.calls.offer.(offer_is_unused),
@@ -145,6 +148,35 @@ let {pub} closing_obeys :
                   ) later
                 ) -> refl
             )
+        )
+
+let {pub} marking_obeys :
+  ∀ (root : user_namespace_id) (kinds : namespace_kind -> type 0) (now : linux_state)
+      (t : task_id) (o : task_object) (first : nat) ->
+    obeys now root kinds t o (evaluate_close_on_exec now o first) := opaque
+      | root kinds now t o first ->
+        by_find (obeys now root kinds t o) (now.file_tables o.file_table) ebadf (
+          | (table : file_table) ->
+            succeed_with_operations (
+              one (
+                write_file_table (
+                  f := o.file_table,
+                  o := with_close_on_exec_from first table,
+                )
+              )
+            )
+        ) (refusal_obeys now root kinds t o ebadf) (
+          | (table : file_table) (a : now.file_tables o.file_table = some table)
+            (later : linux_state) (
+              same : leads now (
+                one (
+                  write_file_table (
+                    f := o.file_table,
+                    o := with_close_on_exec_from first table,
+                  )
+                )
+              ) later
+            ) -> refl
         )
 
 // An open file gives no power by itself, so it does not matter which one it is.

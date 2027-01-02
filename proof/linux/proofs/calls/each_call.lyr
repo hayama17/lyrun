@@ -16,12 +16,12 @@ let env.package.(
   model.privileges.(capability_sets, privilege_change),
   model.state.(linux_state),
   model.syscalls.(
-    dispatch_syscall, succeed_with_operations, eacces, evaluate_setns, eperm, esrch,
-    clone_unshare_flags, with_active_caller, evaluate_close, evaluate_capset,
-    evaluate_open, evaluate_open_namespace, reject_without_operations,
-    evaluate_clone_or_unshare, evaluate_hostname_write, syscall_result,
-    lookup_active_task, syscall, namespace_selector, evaluate_uid_map_write,
-    evaluate_setresuid, evaluate_prctl, evaluate_execve,
+    clone_unshare_flags, dispatch_syscall, eacces, eperm, esrch, evaluate_capset,
+    evaluate_clone_or_unshare, evaluate_close, evaluate_close_on_exec, evaluate_execve,
+    evaluate_hostname_write, evaluate_open, evaluate_open_namespace, evaluate_prctl,
+    evaluate_setns, evaluate_setresuid, evaluate_uid_map_write, lookup_active_task,
+    namespace_selector, reject_without_operations, succeed_with_operations, syscall,
+    syscall_result, with_active_caller,
   ),
   model.table.(some),
   model.uid_maps.(uid_map),
@@ -76,6 +76,7 @@ let {pub} for_each_call :
         )
     ) ->
     (∀ (d : file_descriptor) -> claim (evaluate_close now o d)) ->
+    (∀ (first : nat) -> claim (evaluate_close_on_exec now o first)) ->
     (∀ (sets : capability_sets) -> claim (evaluate_capset now t o sets)) ->
     (∀ (change : privilege_change) -> claim (evaluate_prctl world now t o change)) ->
     (∀ (number : nat) -> claim (evaluate_setresuid world now t o number)) ->
@@ -83,10 +84,10 @@ let {pub} for_each_call :
     claim (succeed_with_operations (one (finish_task t))) ->
     ∀ (call : syscall) -> claim (dispatch_syscall world now t o call) := opaque
       | claim world now t o clones unshares enters names writes maps looks opens closes
-        limits changes becomes runs exits call ->
+        marks limits changes becomes runs exits call ->
           elim (
             | (call : syscall) -> claim (dispatch_syscall world now t o call)
-          ) clones unshares enters names writes maps looks opens closes limits changes becomes runs exits call
+          ) clones unshares enters names writes maps looks opens closes marks limits changes becomes runs exits call
 
 let {pub} by_running :
   ∀ (claim : syscall_result -> type 0) (now : linux_state) (t : task_id)

@@ -222,7 +222,7 @@ let {pub} fd_decided : decides file_descriptor := elim (
     )
 )
 
-let fd_number : file_descriptor -> nat :=
+let {pub} fd_number : file_descriptor -> nat :=
   | (fd n) -> n
 
 let {pub} ns_decided : ∀ (k : namespace_kind) -> decides (namespace_id k) :=

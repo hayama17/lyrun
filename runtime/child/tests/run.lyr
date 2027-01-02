@@ -9,22 +9,38 @@ let env.core.(
   result.(err, ok),
   text.(str, string),
 )
-let env.std.(io.(println), list.(cons, nil))
+let env.std.(fs, io.(println), list.(cons, nil))
 let env.package.(
+  child.open_files.(close_at_execve),
   child.program.(execve),
   child.user.(keep_only, no_new_privs),
   linux.process.(clone, end_here, ended, i_am_new, parent_of),
-  linux.trouble.(too_much, trouble),
+  linux.abi.(linux),
+  linux.namespace.(space_of),
+  linux.trouble.(open_files, too_much, trouble),
 )
 
 // CAP_KILL, and CAP_BPF for the upper half of the bits.
 let two : u64 := 0x8000000020
 
+let c_dup : i32 -> i32 / unsafe := foreign (symbol := "dup", ..linux)
+
 let text : str -> string / alloc, fail oom :=
   | s -> "${s}"
 
-let run : bool -> u64 -> u64 -> () / alloc, unsafe, diverge, fail oom, fail trouble :=
-  | bound kept limit -> (
+let run :
+  bool -> bool -> u64 -> u64 ->
+    () / fs.read, alloc, unsafe, diverge, fail oom, fail trouble :=
+  | more bound kept limit -> (
+    close_at_execve ();
+    // This one closes by itself, and a duplicate does not.
+    let _ := space_of "/proc/self/ns/user";
+    match more with
+      | true  -> (
+        let _ := c_dup 0;
+        ()
+      )
+      | false -> ();
     keep_only kept;
     match bound with
       | true  -> no_new_privs ()
@@ -33,27 +49,32 @@ let run : bool -> u64 -> u64 -> () / alloc, unsafe, diverge, fail oom, fail trou
     execve limit "/bin/sh" args nil
   )
 
-// 200 if lyrun said no.
-let child_gives : bool -> u64 -> u64 -> i32 / alloc, unsafe, diverge, fail trouble :=
-  | bound kept limit -> match clone 0 with
+// 200 and 202 if lyrun said no.
+let child_gives :
+  bool -> bool -> u64 -> u64 -> i32 / fs.read, alloc, unsafe, diverge, fail trouble :=
+  | more bound kept limit -> match clone 0 with
     | i_am_new    -> (
       end_here (
-        match with (attempt oom) (with (attempt trouble) (run bound kept limit)) with
-          | ok (err too_much) -> 200
-          | _                 -> 201
+        match with (
+          attempt oom
+        ) (with (attempt trouble) (run more bound kept limit)) with
+          | ok (err too_much)   -> 200
+          | ok (err open_files) -> 202
+          | _                   -> 201
       );
       0
     )
     | parent_of c -> ended c
 
-let all : () -> () / log, alloc, unsafe, diverge, fail oom, fail trouble :=
+let all : () -> () / log, fs.read, alloc, unsafe, diverge, fail oom, fail trouble :=
   | () -> (
-    println "root with no_new_privs: ${child_gives true two two}";
-    println "root without it: ${child_gives false two two}";
-    println "a user without capabilities: ${child_gives true 0 0}";
-    println "a user without no_new_privs: ${child_gives false 0 0}";
-    println "a user with capabilities: ${child_gives true two 0}";
-    println "root with one too many: ${child_gives true two 0x20}"
+    println "root with no_new_privs: ${child_gives false true two two}";
+    println "root without it: ${child_gives false false two two}";
+    println "a user without capabilities: ${child_gives false true 0 0}";
+    println "a user without no_new_privs: ${child_gives false false 0 0}";
+    println "a user with capabilities: ${child_gives false true two 0}";
+    println "root with one too many: ${child_gives false true two 0x20}";
+    println "root with one more open file: ${child_gives true true two two}"
   )
 
 let main :=

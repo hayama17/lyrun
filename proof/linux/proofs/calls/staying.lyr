@@ -19,17 +19,18 @@ let env.package.(
   model.privileges.(capability_sets, credentials_after_setresuid, privilege_change),
   model.state.(linux_state),
   model.syscalls.(
-    capset, clone, clone_unshare_flags, close, dispatch_syscall, eacces, eperm,
-    evaluate_clone_or_unshare, evaluate_setns, execve, exit, namespace_selector,
-    open_namespace, open_other, prctl, sethostname, setns, setresuid, syscall,
-    syscall_result, unshare, write_hostname_file, write_uid_map_file,
+    capset, clone, clone_unshare_flags, close, close_on_exec_from, dispatch_syscall,
+    eacces, eperm, evaluate_clone_or_unshare, evaluate_setns, execve, exit,
+    namespace_selector, open_namespace, open_other, prctl, sethostname, setns,
+    setresuid, syscall, syscall_result, unshare, write_hostname_file,
+    write_uid_map_file,
   ),
   model.table.(impossible, some),
   model.uid_maps.(uid_map),
   proofs.calls.at_home.(
     clone_is_fine, close_is_fine, fine_capset, fine_execve, fine_look, fine_prctl,
-    fine_uid_map, keeps_the_person, name_is_fine, open_is_fine, result_is_fine,
-    setresuid_is_fine,
+    fine_uid_map, keeps_the_person, mark_is_fine, name_is_fine, open_is_fine,
+    result_is_fine, setresuid_is_fine,
   ),
   proofs.calls.bounds.(seal, sealed),
   proofs.calls.each_known_call.(for_each_known_call),
@@ -111,6 +112,9 @@ let {pub} a_call_that_stays_is_fine :
         ) (
           | (d : file_descriptor) (e : close d = call) (h : 0 = 0) ->
             seal (close_is_fine claim now o d)
+        ) (
+          | (first : nat) (e : close_on_exec_from first = call) (h : 0 = 0) ->
+            seal (mark_is_fine claim now o first)
         ) (
           | (sets : capability_sets) (e : capset sets = call) (h : 0 = 0) ->
             fine_capset claim now t o sets keeps was

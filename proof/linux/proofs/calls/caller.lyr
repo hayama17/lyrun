@@ -1,14 +1,16 @@
 // Every call but clone and unshare is sound. Each proof goes through the same questions as
 // the call.
 let env.core.(
+  num.(nat),
   bool.(bool, true),
-  proof.(refl),
+  proof.(elim, refl),
   universe.(type),
 )
 
 let env.std.proof.truth.(and)
 
 let env.package.(
+  model.execve.(with_close_on_exec_from),
   model.access.(required_capabilities_covered),
   model.objects.(
     active, capability, file_descriptor, descriptor_entry, fd_decided, file_table,
@@ -17,11 +19,11 @@ let env.package.(
   model.operations.(change_task, finish_task, one, write_file_table, write_namespace),
   model.state.(linux_state, object_id, the_open_file, the_task),
   model.syscalls.(
-    require_condition_or_fail, succeed_with_operations, ebadf, eperm, errno, esrch,
-    require_entry_or_fail, evaluate_close, evaluate_capset, evaluate_hostname_write,
-    replace_task_credentials,
+    ebadf, eperm, errno, esrch, evaluate_capset, evaluate_close, evaluate_close_on_exec,
+    evaluate_hostname_write, replace_task_credentials, require_condition_or_fail,
+    require_entry_or_fail, succeed_with_operations,
   ),
-  model.table.(holds_if_present, none, put, some),
+  model.table.(holds_if_present, none, option, put, some),
   model.well_formed.(task_within, well_formed),
   proofs.calls.rules.(
     by_ask, by_find, from_file_table, from_namespace, from_task, refusal_is_sound,
@@ -157,6 +159,62 @@ let {pub} closing_is_sound :
               )
             )
         )
+
+let {pub} marking_is_sound :
+  ∀ (set : object_id -> type 0) (now : linux_state) (t : task_id) (o : task_object)
+      (first : nat) ->
+    now.tasks t = some (active o) ->
+    syscall_proof_obligations set now t (0 = 0) (evaluate_close_on_exec now o first) :=
+  opaque
+    | set now t o first found ->
+      by_find (
+        syscall_proof_obligations set now t (0 = 0)
+      ) (now.file_tables o.file_table) ebadf (
+        | (table : file_table) ->
+          succeed_with_operations (
+            one (
+              write_file_table (
+                f := o.file_table,
+                o := with_close_on_exec_from first table,
+              )
+            )
+          )
+      ) (refusal_is_sound set now t (0 = 0) ebadf) (
+        | (table : file_table) (there : now.file_tables o.file_table = some table) -> (
+          unused := refl,
+          refers :=
+            | (shut : closed_under_references set now) (caller : set (the_task t))
+              (s : 0 = 0) (made : 0 = 0) (x : file_descriptor) ->
+                a_mark_opens_nothing set first table x (
+                  from_file_table set now o.file_table table there shut (
+                    from_task set now t o found shut caller
+                  ).file_table x
+                ),
+          spaces :=
+            | (h : well_formed now) -> refl,
+        )
+      )
+
+let a_mark_opens_nothing :
+  ∀ (set : object_id -> type 0) (first : nat) (table : file_table)
+      (x : file_descriptor) ->
+    its_file_is_in set (table x) ->
+    its_file_is_in set (with_close_on_exec_from first table x) := opaque
+      | set first table x -> marked_or_not set first x (table x)
+
+let marked_or_not :
+  ∀ (set : object_id -> type 0) (first : nat) (x : file_descriptor)
+      (entry : option descriptor_entry) ->
+    its_file_is_in set entry ->
+    its_file_is_in set (
+      with_close_on_exec_from first (| (d : file_descriptor) -> entry) x
+    ) :=
+  opaque
+    | _ _ _ none h     -> h
+    | _ _ _ (some _) h -> h
+
+let its_file_is_in : (object_id -> type 0) -> option descriptor_entry -> type 0 :=
+  | set -> holds_if_present (| (e : descriptor_entry) -> set (the_open_file e.file))
 
 // Any change of the caller is sound if what it refers to then is in the set.
 let {pub} change_is_sound :

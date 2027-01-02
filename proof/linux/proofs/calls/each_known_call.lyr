@@ -14,13 +14,13 @@ let env.package.(
   model.privileges.(capability_sets, privilege_change),
   model.state.(linux_state),
   model.syscalls.(
-    dispatch_syscall, succeed_with_operations, eacces, evaluate_setns, eperm,
-    clone_unshare_flags, evaluate_close, evaluate_capset, evaluate_open,
-    evaluate_open_namespace, evaluate_clone_or_unshare, evaluate_hostname_write,
-    syscall_result, clone, unshare, setns, sethostname, write_hostname_file,
-    write_uid_map_file, open_namespace, open_other, close, capset, prctl, setresuid,
-    execve, exit, syscall, namespace_selector, evaluate_uid_map_write,
-    evaluate_setresuid, evaluate_prctl, evaluate_execve,
+    capset, clone, clone_unshare_flags, close, close_on_exec_from, dispatch_syscall,
+    eacces, eperm, evaluate_capset, evaluate_clone_or_unshare, evaluate_close,
+    evaluate_close_on_exec, evaluate_execve, evaluate_hostname_write, evaluate_open,
+    evaluate_open_namespace, evaluate_prctl, evaluate_setns, evaluate_setresuid,
+    evaluate_uid_map_write, execve, exit, namespace_selector, open_namespace,
+    open_other, prctl, sethostname, setns, setresuid, succeed_with_operations, syscall,
+    syscall_result, unshare, write_hostname_file, write_uid_map_file,
   ),
   model.uid_maps.(uid_map),
 )
@@ -80,6 +80,10 @@ let {pub} for_each_known_call :
     ) ->
     (∀ (d : file_descriptor) -> claim (close d) (evaluate_close now o d)) ->
     (
+      ∀ (first : nat) ->
+        claim (close_on_exec_from first) (evaluate_close_on_exec now o first)
+    ) ->
+    (
       ∀ (sets : capability_sets) -> claim (capset sets) (evaluate_capset now t o sets)
     ) ->
     (
@@ -94,7 +98,7 @@ let {pub} for_each_known_call :
     claim exit (succeed_with_operations (one (finish_task t))) ->
     ∀ (call : syscall) -> claim call (dispatch_syscall world now t o call) := opaque
       | claim world now t o clones unshares enters names writes maps looks opens closes
-        limits changes becomes runs exits call ->
+        marks limits changes becomes runs exits call ->
           elim (
             | (call : syscall) -> claim call (dispatch_syscall world now t o call)
-          ) clones unshares enters names writes maps looks opens closes limits changes becomes runs exits call
+          ) clones unshares enters names writes maps looks opens closes marks limits changes becomes runs exits call

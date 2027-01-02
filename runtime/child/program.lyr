@@ -8,11 +8,12 @@ let env.core.(
   ptr.(unsafe),
   text.(str, string),
 )
-let env.std.list.(list)
+let env.std.(fs, list.(list))
 let env.package.(
   linux.abi.(linux),
   linux.memory.(text_at, texts_at),
   linux.trouble.(done, too_much, trouble),
+  child.open_files.(only_three),
   child.user.(privileges),
 )
 let env.deps.linux.runtime.decisions.run.(may_run)
@@ -23,11 +24,13 @@ let c_execve : u64 -> u64 -> u64 -> i32 / unsafe := foreign (
 )
 
 // Comes back only with trouble. limit has a bit for each capability that the program may
-// have. What a yes means is in proof/linux/runtime/decisions/limited_run.lyr.
+// have. What a yes means is in limited_run.lyr and open_files.lyr of
+// proof/linux/runtime/decisions.
 let {super} execve :
   u64 -> str -> ref (list string) -> ref (list string) ->
-    () / unsafe, diverge, fail trouble :=
+    () / fs.read, unsafe, diverge, fail trouble :=
   | limit program args env -> (
+    only_three ();
     let (bound, held) := privileges ();
     match may_run (| a b -> a ∧ b) fits bound held limit with
       | true  -> done (i64 (c_execve (text_at program) (texts_at args) (texts_at env)))

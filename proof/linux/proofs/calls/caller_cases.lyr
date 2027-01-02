@@ -18,15 +18,18 @@ let env.package.(
   model.privileges.(capability_sets, privilege_change),
   model.state.(task_entry_is_active, linux_state, object_id, the_task),
   model.syscalls.(
-    succeed_with_operations, eacces, eperm, evaluate_close, evaluate_capset,
-    evaluate_open, evaluate_open_namespace, evaluate_hostname_write, namespace_selector,
-    evaluate_uid_map_write, evaluate_setresuid, evaluate_prctl, evaluate_execve,
+    eacces, eperm, evaluate_capset, evaluate_close, evaluate_close_on_exec,
+    evaluate_execve, evaluate_hostname_write, evaluate_open, evaluate_open_namespace,
+    evaluate_prctl, evaluate_setresuid, evaluate_uid_map_write, namespace_selector,
+    succeed_with_operations,
   ),
   model.table.(some),
   model.uid_maps.(uid_map),
   proofs.calls.bounded.(bounded_if_same, bounded_if_sound),
   proofs.calls.bounds.(syscall_postconditions, sealed),
-  proofs.calls.caller.(closing_is_sound, exit_is_sound, rename_is_sound),
+  proofs.calls.caller.(
+    closing_is_sound, exit_is_sound, marking_is_sound, rename_is_sound,
+  ),
   proofs.calls.open_namespace.(look_is_sound, open_is_sound),
   proofs.calls.execve.(execve_is_sound),
   proofs.calls.privileges.(limit_is_sound, prctl_is_sound, setresuid_is_sound),
@@ -132,6 +135,18 @@ let {pub} close_case :
         bounded_if_same set now t o (evaluate_close now o d) found (
           closing_is_sound set now t o d found
         )
+
+let {pub} mark_case :
+  ∀ (set : object_id -> type 0) (world : environment) (now : linux_state) (t : task_id)
+      (o : task_object) ->
+    now.tasks t = some (active o) ->
+    ∀ (first : nat) ->
+    sealed (syscall_postconditions set now) (evaluate_close_on_exec now o first) :=
+  opaque
+    | set world now t o found first ->
+      bounded_if_same set now t o (evaluate_close_on_exec now o first) found (
+        marking_is_sound set now t o first found
+      )
 
 let {pub} capset_case :
   ∀ (set : object_id -> type 0) (world : environment) (now : linux_state) (t : task_id)

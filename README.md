@@ -44,5 +44,5 @@ cd ../lyrun
 ## まだ無いもの
 
 cgroup、seccomp、イメージの取得、外部との通信、OCI の state / kill / delete。
-rootfs への切り替えと、余分な fd を閉じる処理もまだ無い。コンテナの root が持つ capability は、`config.json` の `capabilities` にあるものだけである。
+rootfs への切り替えもまだ無い。コンテナの root が持つ capability は、`config.json` の `capabilities` にあるものだけである。
 信頼できないコードの隔離には使わない。

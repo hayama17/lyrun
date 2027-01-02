@@ -1,0 +1,27 @@
+// The close_on_exec_from of lock_down succeeds and gives the next state of example_states.lyr. One
+// file for each call, or they are too much for one check.
+let env.core.(bool.(true), proof.(refl))
+
+let env.package.(
+  model.objects.(task),
+  model.syscalls.(close_on_exec_from),
+  runtime.linux.after_call.(after_call, succeeds),
+  runtime.linux.example_states.(after_lock_down, after_prctl),
+  runtime.linux.world_of_calls.(now_and_then),
+  runtime.linux.it_gets_there.(it_gets_there),
+  model.history.(reachable),
+)
+
+let {pub} its_files_are_marked : reachable after_prctl after_lock_down :=
+  opaque it_gets_there (now_and_then 0) after_prctl after_lock_down (task 1) (
+    close_on_exec_from 3
+  ) none_are_new marks_are_there
+
+let none_are_new :
+  succeeds (now_and_then 0) after_prctl (task 1) (close_on_exec_from 3) = true :=
+  opaque refl
+
+let marks_are_there :
+  after_call (now_and_then 0) after_prctl (task 1) (close_on_exec_from 3)
+    = after_lock_down :=
+  opaque refl

@@ -3,6 +3,7 @@
 let env.core.bool.(bool, false, true)
 
 let env.package.(
+  model.execve.(with_close_on_exec_from),
   examples.booted.(acting, booted, one_descriptor),
   model.objects.(
     files, name, namespace_kind, network, not_modelled, ns, task, task_object, user,
@@ -59,4 +60,8 @@ let {pub} the_child : bool -> task_object :=
 
 let {pub} after_user : linux_state := put_task after_maps (task 1) (the_child false)
 
-let {pub} after_lock_down : linux_state := put_task after_user (task 1) (the_child true)
+let {pub} after_prctl : linux_state := put_task after_user (task 1) (the_child true)
+
+let {pub} after_lock_down : linux_state := put_file_table after_prctl (files 1) (
+  with_close_on_exec_from 3 one_descriptor
+)

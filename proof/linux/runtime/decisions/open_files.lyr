@@ -1,0 +1,62 @@
+// What may_be_open says of the program that execve starts: it gets the first three
+// descriptors and no other one.
+let env.core.(
+  bool.(bool, false, true),
+  num.(nat),
+  proof.(refl),
+  universe.(type),
+)
+
+let env.std.proof.truth.(absurd, or)
+
+let env.package.(
+  model.execve.(with_close_on_exec_from, without_close_on_exec),
+  model.objects.(descriptor_entry, fd, fd_number, file_descriptor, file_table),
+  model.table.(impossible, none, option, some),
+  model.uid_maps.(no_more_than),
+  runtime.decisions.run.(may_be_open),
+)
+
+let is_standard : file_descriptor -> bool :=
+  | d -> no_more_than 2 (fd_number d)
+
+let is_fine : file_descriptor -> option descriptor_entry -> type 0 :=
+  | _ none     -> 0 = 0
+  | d (some e) -> may_be_open or (is_standard d) e.close_on_exec = true
+
+// The answer yes for each descriptor that is open.
+let {pub} all_may_be_open : file_table -> type 0 :=
+  | table -> ∀ (d : file_descriptor) -> is_fine d (table d)
+
+let {pub} a_program_gets_three :
+  ∀ (table : file_table) ->
+    all_may_be_open table ->
+    ∀ (n : nat) -> without_close_on_exec table (fd (n + 3)) = none := opaque
+      | table yes n -> this_one_is_closed n (table (fd (n + 3))) (yes (fd (n + 3)))
+
+let this_one_is_closed :
+  ∀ (n : nat) (entry : option descriptor_entry) ->
+    is_fine (fd (n + 3)) entry ->
+    without_close_on_exec (| (d : file_descriptor) -> entry) (fd (n + 3)) = none :=
+  opaque
+    | _ none _                 -> refl
+    | n (some (file, true))  _ -> refl
+    | n (some (file, false)) h ->
+      absurd (some (file := file, close_on_exec := false) = none) h
+
+// The last call of lock_down gives that answer for every table.
+let {pub} the_mark_is_enough :
+  ∀ (table : file_table) -> all_may_be_open (with_close_on_exec_from 3 table) := opaque
+    | table d -> marked d (table d)
+
+let marked :
+  ∀ (d : file_descriptor) (entry : option descriptor_entry) ->
+    is_fine d (with_close_on_exec_from 3 (| (x : file_descriptor) -> entry) d) := opaque
+      | _ none          -> refl
+      | (fd 0) (some _) -> refl
+      | (fd 1) (some _) -> refl
+      | (fd 2) (some _) -> refl
+      | (fd 3) (some (file, true))        -> refl
+      | (fd 3) (some (file, false))       -> refl
+      | (fd (n + 4)) (some (file, true))  -> refl
+      | (fd (n + 4)) (some (file, false)) -> refl

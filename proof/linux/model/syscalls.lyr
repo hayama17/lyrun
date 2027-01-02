@@ -18,7 +18,9 @@ let env.package.(
   ),
   model.capable.(user_namespace_depth_or_zero, user_namespace_for_creator),
   model.environment.(environment, executable),
-  model.execve.(may_execve, task_after_execve, without_close_on_exec),
+  model.execve.(
+    may_execve, task_after_execve, with_close_on_exec_from, without_close_on_exec,
+  ),
   model.objects.(
     active, credential, descriptor_entry, fd_decided, file_descriptor, file_table,
     file_target, finished, hostname, kind_decided, namespace, namespace_file,
@@ -54,6 +56,9 @@ let {pub} syscall : type 0 := (
   // Opening anything else, as a file or a FIFO. The bool is O_CLOEXEC.
   | open_other          bool
   | close               file_descriptor
+  // All descriptors from this number on. A walk with fcntl is the same while no other task
+  // has the table.
+  | close_on_exec_from  nat
   | capset              capability_sets
   | prctl               privilege_change
   // All three users at once, with the number that one has where the task is.
@@ -144,11 +149,12 @@ let {pub} dispatch_syscall :
     evaluate_open_namespace world now t o m.target m.which
   | world now t o (open_other close_on_exec) ->
     evaluate_open world now o (world.can_open_other t) other_file close_on_exec
-  | _ now _ o (close d)              -> evaluate_close now o d
-  | _ now t o (capset sets)          -> evaluate_capset now t o sets
-  | world now t o (prctl     change) -> evaluate_prctl     world now t o change
-  | world now t o (setresuid number) -> evaluate_setresuid world now t o number
-  | world now t o execve             -> evaluate_execve world now t o
+  | _ now _ o (close d) -> evaluate_close now o d
+  | _ now _ o (close_on_exec_from first) -> evaluate_close_on_exec now o first
+  | _ now t o (capset sets)              -> evaluate_capset now t o sets
+  | world now t o (prctl     change)     -> evaluate_prctl     world now t o change
+  | world now t o (setresuid number)     -> evaluate_setresuid world now t o number
+  | world now t o execve                 -> evaluate_execve world now t o
   | _ _ t _ exit -> succeed_with_operations (one (finish_task t))
 
 // clone and unshare make the same things. They differ in who gets them.
@@ -457,6 +463,21 @@ let {pub} selected_namespace_target :
   task_object -> namespace_selector -> file_target :=
   | o (of_kind k) -> namespace_file (k := k, n := o.namespaces k)
   | o of_user     -> user_namespace_file o.credential.user_namespace_id
+
+let {pub} evaluate_close_on_exec :
+  linux_state -> task_object -> nat -> syscall_result :=
+  | now o first ->
+    require_entry_or_fail (now.file_tables o.file_table) ebadf (
+      | (table : file_table) ->
+        succeed_with_operations (
+          one (
+            write_file_table (
+              f := o.file_table,
+              o := with_close_on_exec_from first table,
+            )
+          )
+        )
+    )
 
 let {pub} evaluate_close :
   linux_state -> task_object -> file_descriptor -> syscall_result :=

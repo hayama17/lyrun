@@ -118,8 +118,9 @@ Linux Model と実際の Linux の一致は、定理の内部の仮定ではな�
 - [ ] Mount、PID、IPC の Namespace を `spawn` に足す
 - [ ] rootfs への切り替えを命令として足す
 - [x] `config.json` の capability を受け付け、段階 2 の上限に使う。受け付ける形は、[設計書](runtime-design.md)の「`run` の直前と、`execve` の後」にある
-- [ ] 余分な fd を閉じる処理を `lock_down` に入れる
-- [ ] `run` の直前に、fd を読み直す検査を足す
+- [x] 余分な fd を閉じる処理を `lock_down` に入れる。3 番以降に close-on-exec を付け、`execve` で閉じる
+- [x] `run` の直前に、fd を読み直す検査を足す
+- [ ] `execve` を呼ぶときに 3 番以降がすべて閉じる状態であることを、lyrun の実行全体について証明し、`container_ready` の項目にする
 - [ ] 「設定に名前があるときだけ `set_name` を行う」ことを証明する
 - [x] `runtime/main.lyr`、`runtime/steps.lyr`、`runtime/sys.c`、`proof/launch.lyr` を消す
 - [x] `proof/uts/` を消す

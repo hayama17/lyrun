@@ -17,8 +17,9 @@ let env.package.(
   ),
   model.state.(linux_state),
   model.syscalls.(
-    capset, clone, close, execve, exit, open_namespace, open_other, prctl, sethostname,
-    setns, setresuid, syscall, unshare, write_hostname_file, write_uid_map_file,
+    capset, clone, close, close_on_exec_from, execve, exit, open_namespace, open_other,
+    prctl, sethostname, setns, setresuid, syscall, unshare, write_hostname_file,
+    write_uid_map_file,
   ),
   model.table.(impossible, some),
   proofs.calls.staying.(stays_put),
@@ -52,6 +53,7 @@ let {pub} is_harmless : nat -> type 0 -> syscall -> type 0 :=
   | _ _ (open_namespace _)      -> 0 = 0
   | _ _ (open_other _)          -> 0 = 0
   | _ _ (close _)               -> 0 = 0
+  | _ _ (close_on_exec_from _)  -> 0 = 0
   | _ _ (capset _)              -> 0 = 0
   | _ _ (prctl _)               -> 0 = 0
   | uid _ (setresuid number)    -> number = uid
@@ -69,6 +71,7 @@ let {pub} harmless_stays :
       | _ _ (write_uid_map_file _)  -> (| (h : 0      = 0)   -> h)
       | _ _ (open_namespace _)      -> (| (h : 0      = 0)   -> h)
       | _ _ (open_other _)          -> (| (h : 0      = 0)   -> h)
+      | _ _ (close_on_exec_from _)  -> (| (h : 0      = 0)   -> h)
       | _ _ (close _)               -> (| (h : 0      = 0)   -> h)
       | _ _ (capset _)              -> (| (h : 0      = 0)   -> h)
       | _ _ (prctl _)               -> (| (h : 0      = 0)   -> h)
@@ -169,7 +172,7 @@ let locking_down_stays :
             ) (
               a_drop_stays wanted.uid (wanted.capabilities setpcap) setpcap (
                 becomes_it_and_no_more wanted
-              ) ((refl, (refl, (refl, refl))))
+              ) ((refl, (refl, (refl, (refl, refl)))))
             )
           )
         )
@@ -209,6 +212,7 @@ let weaker :
       | _ _ _ (write_uid_map_file _) _  -> (| (h : 0      = 0)   -> h)
       | _ _ _ (open_namespace _) _      -> (| (h : 0      = 0)   -> h)
       | _ _ _ (open_other _) _          -> (| (h : 0      = 0)   -> h)
+      | _ _ _ (close_on_exec_from _) _  -> (| (h : 0      = 0)   -> h)
       | _ _ _ (close _) _               -> (| (h : 0      = 0)   -> h)
       | _ _ _ (capset _) _              -> (| (h : 0      = 0)   -> h)
       | _ _ _ (prctl _) _               -> (| (h : 0      = 0)   -> h)

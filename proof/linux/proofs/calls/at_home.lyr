@@ -11,7 +11,7 @@ let env.package.(
   model.access.(may_open_task_namespace, may_take_user, user_with_number),
   model.capable.(user_namespace_depth_or_zero, user_namespace_for_creator),
   model.environment.(environment, executable),
-  model.execve.(credentials_after_execve, may_execve),
+  model.execve.(credentials_after_execve, may_execve, with_close_on_exec_from),
   model.objects.(
     credential, descriptor_entry, fd_decided, file_descriptor, file_table, file_target,
     hostname, namespace, namespace_kind, network, task_id, task_object, user_id,
@@ -29,12 +29,12 @@ let env.package.(
   model.syscalls.(
     all_candidate_ids_are_free, clone_unshare_flags, credentials_after_clone_or_unshare,
     eacces, ebadf, einval, emfile, enoent, enomem, eperm, errno, esrch, evaluate_capset,
-    evaluate_clone_or_unshare, evaluate_close, evaluate_execve, evaluate_hostname_write,
-    evaluate_open, evaluate_open_namespace, evaluate_prctl, evaluate_setresuid,
-    evaluate_uid_map_write, lookup_active_task, namespace_creation_operations,
-    namespace_selector, open_operations, replace_task_credentials,
-    require_condition_or_fail, require_entry_or_fail, selected_namespace_target,
-    slot_is_empty, succeed_with_operations, syscall_result,
+    evaluate_clone_or_unshare, evaluate_close, evaluate_close_on_exec, evaluate_execve,
+    evaluate_hostname_write, evaluate_open, evaluate_open_namespace, evaluate_prctl,
+    evaluate_setresuid, evaluate_uid_map_write, lookup_active_task,
+    namespace_creation_operations, namespace_selector, open_operations,
+    replace_task_credentials, require_condition_or_fail, require_entry_or_fail,
+    selected_namespace_target, slot_is_empty, succeed_with_operations, syscall_result,
   ),
   model.table.(none, put, some),
   model.uid_maps.(uid_map),
@@ -216,6 +216,26 @@ let {pub} close_is_fine :
             by_find (result_is_fine claim) (table d) ebadf (
               | (entry : descriptor_entry) -> without o table d
             ) refl (| (entry : descriptor_entry) (used : table d = some entry) -> refl)
+        )
+
+let {pub} mark_is_fine :
+  ∀ (claim : credential -> type 0) (now : linux_state) (o : task_object)
+      (first : nat) ->
+    result_is_fine claim (evaluate_close_on_exec now o first) := opaque
+      | claim now o first ->
+        by_find (result_is_fine claim) (now.file_tables o.file_table) ebadf (
+          | (table : file_table) ->
+            succeed_with_operations (
+              one (
+                write_file_table (
+                  f := o.file_table,
+                  o := with_close_on_exec_from first table,
+                )
+              )
+            )
+        ) refl (
+          | (table : file_table) (there : now.file_tables o.file_table = some table) ->
+            refl
         )
 
 let without : task_object -> file_table -> file_descriptor -> syscall_result :=

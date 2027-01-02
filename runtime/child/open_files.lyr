@@ -1,0 +1,52 @@
+// The descriptors that the program would get. Whoever calls lyrun may have left some open,
+// and lyrun has some of its own. No other task has the table of the child, so many calls are
+// like the one close_on_exec_from of the proofs.
+let env.core.(
+  bool.(bool, decide_bool, false, true),
+  effect.(diverge, fail),
+  num.(i32, i64, u64),
+  ptr.(unsafe),
+  result.(err, ok),
+  text.(str),
+)
+let env.std.(fs, num.i32)
+let env.package.(
+  linux.abi.(linux),
+  linux.trouble.(done, not_a_number, of_file, open_files, trouble),
+)
+let env.deps.linux.runtime.decisions.run.(may_be_open)
+
+let c_fcntl : i32 -> i32 -> u64 -> i32 / unsafe := foreign (symbol := "fcntl", ..linux)
+
+// The flag lasts until execve, so lyrun can still use its own files.
+let {super} close_at_execve : () -> () / fs.read, unsafe, diverge, fail trouble :=
+  | () -> each_fd (
+    | fd -> match is_fine fd with
+      | true  -> ()
+      | false -> done (i64 (c_fcntl fd 2 1))
+  )
+
+let {super} only_three : () -> () / fs.read, unsafe, diverge, fail trouble :=
+  | () -> each_fd (
+    | fd -> match is_fine fd with
+      | true  -> ()
+      | false -> fail open_files
+  )
+
+// 1 is the flag. One that is not open, as the one that read the directory, gives -1.
+let is_fine : i32 -> bool / unsafe :=
+  | fd -> (
+    let closes := match c_fcntl fd 1 0 with
+      | 0 -> false
+      | _ -> true;
+    may_be_open (| a b -> a ∨ b) (decide_bool (fd < 3)) closes
+  )
+
+let each_fd : (i32 -> () / e) -> () / fs.read, fail trouble, e :=
+  | step -> match fs.read_dir "/proc/self/fd" with
+    | err e    -> fail (of_file e)
+    | ok names -> fs.entries (
+      | () _ name -> match i32.parse name with
+        | ok fd -> step fd
+        | err _ -> fail not_a_number
+    ) () names
