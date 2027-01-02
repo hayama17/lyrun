@@ -40,10 +40,14 @@ maker below: $2
 END
   then echo "ok   $1"; else echo "FAIL $1"; fi
 }
+part() { # tree, entry, title; what it has to say comes in
+  cp -R "$work/tree" "$work/$1"; cat >"$work/$1/want"
+  out=$(build "$work/$1" "runtime/child/tests/$2.lyr") || { echo "FAIL $3: $out"; return; }
+  ready && on_linux "$1" 'timeout 20 ./x' >"$work/$1/got"
+  if diff "$work/$1/want" "$work/$1/got"; then echo "ok   $3"; else echo "FAIL $3"; fi
+}
 users() {
-  out=$(build "$work/users" runtime/child/tests/users.lyr) || { echo "FAIL the maps: $out"; return; }
-  ready && on_linux users 'timeout 9 ./x' >"$work/users/got"
-  if diff - "$work/users/got" <<END
+  part users users "only the maps that were asked for" <<END
 as asked: 0
 another user outside: 200
 another user inside: 200
@@ -52,7 +56,16 @@ other groups: 200
 no map: 200
 value ()
 END
-  then echo "ok   only the maps that were asked for"; else echo "FAIL the maps"; fi
+}
+limited() {
+  part limited run "only a limited program runs" <<END
+root with no_new_privs: 7
+root without it: 200
+a user without capabilities: 7
+a user without no_new_privs: 200
+a user with capabilities: 200
+value ()
+END
 }
 launch() {
   out=$(build "$work/tree" runtime/lyrun.lyr) || { echo "FAIL build: $out"; return; }
@@ -63,6 +76,7 @@ launch() {
   refused "another process sets the name" "no public name rename_myself" starter.lyr 'let env.package.child.name.(rename_myself)' &
   refused "another process runs the program" "no public name execve" creator.lyr 'let env.package.child.program.(execve)' &
   refused "an answer that nobody gave" "no public name checked" child.lyr 'let env.package.child.name.(checked)' &
+  refused "a program without the question" "no public name c_execve" child.lyr 'let env.package.child.program.(c_execve)' &
   refused "users that nobody looked at" "no public name seen" child.lyr 'let env.package.child.user.(seen)' &
   refused "any system call" "no public name c_syscall" child.lyr 'let env.package.linux.process.(c_syscall)' &
   refused "a byte to any file" "no public name mouth_at" child.lyr 'let env.package.linux.line.(mouth_at)' &
@@ -71,7 +85,7 @@ launch() {
   refused "the child writes a file" "fs.write" child.lyr '' 's|hear_born  *-> ()|hear_born -> filed (fs.write_text "/x" "y")|;s/trouble\.(/&filed, /' &
   refused "a second way to sethostname" "sethostname" child/user.lyr '' 's/symbol := "chdir"/symbol := "sethostname"/' &
   suite config & suite perform &
-  { cp -R "$work/tree" "$work/users"; users; } &
+  users & limited &
   # The names change the host of this machine, so one after the other.
   {
     name "the host keeps its name" $'200\nvalue ()\nhost' ''

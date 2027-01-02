@@ -335,6 +335,7 @@ state_after_syscall = operations を順に適用した状態
 | `a_map_stays` | 一度書かれた対応表は、誰が何を呼んでも変わらない |
 | `no_second_write` | 対応表があれば、次の書き込みは `EPERM` になる。中身が同じでも、誰が書いても変わらない |
 | `only_numbers_of_the_parent` | 書けた対応表の外の番号は、すべて親の対応表にある |
+| `others_leave_it` | ほかの Task が何を呼んでも、Task の Credential、Namespace の所属、`no_new_privs` は変わらない。変わるのは、終わったことになる場合だけである |
 | `nothing_is_gained` | `setresuid` で permitted は増えない。secure bits がどうなっていても成り立つ |
 | `leaving_root_drops_everything` | 中の 0 番からほかの番号に変わると、permitted と effective は空になる。secure bits が 2 つとも無いときに限る |
 | `a_program_stays_in_the_limit` | `no_new_privs` が付き、permitted が上限に収まる Task が `execve` に成功すると、その直後の permitted と effective も上限に収まる |

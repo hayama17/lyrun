@@ -1,0 +1,169 @@
+// What may_run says of the program that execve starts. The answer is about one moment, and
+// it still counts at execve: the others cannot change what a task may do.
+let env.core.(
+  bool.(bool, true),
+  proof.(elim, refl),
+  universe.(type),
+)
+
+let env.std.proof.(
+  path.(symm, trans),
+  truth.(and, by_case, carry, first, second, together),
+)
+
+let env.package.(
+  model.access.(required_capabilities_covered),
+  model.environment.(environment),
+  model.objects.(active, capability, finished, task_entry, task_id, task_object),
+  model.state.(linux_state),
+  model.syscalls.(
+    evaluate_syscall, execve, lookup_active_task, state_after_syscall, success,
+  ),
+  model.table.(impossible, option, some),
+  proofs.calls.other_tasks.(as_it_was, others_go_on, others_leave_it),
+  runtime.decisions.run.(may_run),
+  theorems.execve.(a_program_stays_in_the_limit, is_limited, is_ready),
+)
+
+// What is trusted of the sets that the runtime compares: one fits into another if and only
+// if it has no capability that the other one has not.
+let {pub} compares_sets :
+  ∀ {k : type 0} -> (k -> k -> bool) -> ((capability -> bool) -> k) -> type 0 :=
+  | {k : type 0} (fits : k -> k -> bool) (set : (capability -> bool) -> k) -> (
+    no_more :
+      ∀ (held limit : capability -> bool) ->
+        fits (set held) (set limit) = true ->
+        required_capabilities_covered held limit = true,
+    no_less :
+      ∀ (held limit : capability -> bool) ->
+        required_capabilities_covered held limit = true ->
+        fits (set held) (set limit) = true,
+  )
+
+let {pub} says_yes :
+  ∀ {k : type 0} ->
+    (k -> k -> bool) -> ((capability -> bool) -> k) -> (capability -> bool) -> bool ->
+    (capability -> bool) -> type 0 :=
+  | {k : type 0} (fits : k -> k -> bool) (set : (capability -> bool) -> k)
+    (limit : capability -> bool) (bound : bool) (held : capability -> bool) ->
+      may_run and fits bound (set held) (set limit) = true
+
+// The task x asks Linux twice, and the others may do anything before, between and after.
+let {pub} looks_at_itself :
+  ∀ {k : type 0} ->
+    (k -> k -> bool) -> ((capability -> bool) -> k) -> (capability -> bool) ->
+    task_id -> linux_state -> type 0 :=
+  | {k : type 0} (fits : k -> k -> bool) (set : (capability -> bool) -> k)
+    (limit : capability -> bool) (x : task_id) (now : linux_state) -> (
+      one   : linux_state,
+      two   : linux_state,
+      o     : task_object,
+      p     : task_object,
+      bound : one.tasks x = some (active o),
+      on    : others_go_on x one two,
+      held  : two.tasks x = some (active p),
+      ends  : others_go_on x two now,
+      yes   : says_yes fits set limit o.no_new_privs p.credential.permitted,
+    )
+
+let {pub} ready_is_yes :
+  ∀ {k : type 0} (fits : k -> k -> bool) (set : (capability -> bool) -> k)
+      (limit : capability -> bool) (o : task_object) ->
+    compares_sets fits set -> is_ready limit o ->
+    says_yes fits set limit o.no_new_privs o.credential.permitted := opaque
+      | {k : type 0} (fits : k -> k -> bool) (set : (capability -> bool) -> k)
+        (limit : capability -> bool) (o : task_object) (right : compares_sets fits set)
+        (ready : is_ready limit o) ->
+          together o.no_new_privs (
+            fits (set o.credential.permitted) (set limit)
+          ) ready.bound (right.no_less o.credential.permitted limit ready.fits)
+
+let {pub} yes_is_ready :
+  ∀ {k : type 0} (fits : k -> k -> bool) (set : (capability -> bool) -> k)
+      (limit : capability -> bool) (x : task_id) (now : linux_state) ->
+    compares_sets fits set ->
+    ∀ (l : looks_at_itself fits set limit x now) (q : task_object) ->
+    now.tasks x = some (active q) -> (ready : is_ready limit q, same : l.p = q) :=
+  opaque
+    | {k : type 0} (fits : k -> k -> bool) (set : (capability -> bool) -> k)
+      (limit : capability -> bool) (x : task_id) (now : linux_state)
+      (right : compares_sets fits set) (l : looks_at_itself fits set limit x now)
+      (q : task_object) (here : now.tasks x = some (active q)) -> (
+        ready := carry (is_ready limit) (
+          still_the_same l.p q (now.tasks x) (
+            others_leave_it x l.p l.two now l.held l.ends
+          ) here
+        ) (
+          bound := carry (| (o : task_object) -> o.no_new_privs = true) (
+            still_the_same l.o l.p (l.two.tasks x) (
+              others_leave_it x l.o l.one l.two l.bound l.on
+            ) l.held
+          ) (
+            first l.o.no_new_privs (
+              fits (set l.p.credential.permitted) (set limit)
+            ) l.yes
+          ),
+          fits := right.no_more l.p.credential.permitted limit (
+            second l.o.no_new_privs (
+              fits (set l.p.credential.permitted) (set limit)
+            ) l.yes
+          ),
+        ),
+        same := still_the_same l.p q (now.tasks x) (
+          others_leave_it x l.p l.two now l.held l.ends
+        ) here,
+      )
+
+// The program of the container has no capability outside the limit.
+let {pub} a_yes_limits_the_program :
+  ∀ {k : type 0} (fits : k -> k -> bool) (set : (capability -> bool) -> k)
+      (limit : capability -> bool) (world : environment) (x : task_id)
+      (now : linux_state) ->
+    compares_sets fits set ->
+    ∀ (l : looks_at_itself fits set limit x now) ->
+    (evaluate_syscall world now x execve).outcome = success ->
+    ∀ (new : task_object) ->
+    lookup_active_task (state_after_syscall world now x execve) x = some new ->
+    is_limited limit l.p.credential.user_namespace_id new := opaque
+      | {k : type 0} (fits : k -> k -> bool) (set : (capability -> bool) -> k)
+        (limit : capability -> bool) (world : environment) (x : task_id)
+        (now : linux_state) (right : compares_sets fits set)
+        (l : looks_at_itself fits set limit x now) ->
+          a_program_stays_in_the_limit limit l.p.credential.user_namespace_id world now x (
+            | (q : task_object) (here : now.tasks x = some (active q)) -> (
+              ready := (yes_is_ready fits set limit x now right l q here).ready,
+              place := carry (
+                | (o : task_object) ->
+                  o.credential.user_namespace_id = l.p.credential.user_namespace_id
+              ) (yes_is_ready fits set limit x now right l q here).same refl,
+            )
+          )
+
+let still_the_same :
+  ∀ (o q : task_object) (e : option task_entry) ->
+    as_it_was o e -> e = some (active q) -> o = q := opaque
+      | o q e was here ->
+        by_case was (
+          | (h : e = some (active o)) -> carry (is_this o) (trans (symm h) here) refl
+        ) (
+          | (h : e = some finished) ->
+            impossible (o = q) (carry has_ended (trans (symm h) here) refl)
+        )
+
+let is_this : task_object -> option task_entry -> type 0 :=
+  | o e ->
+    elim (| (e : option task_entry) -> type 0) (1 ≤ 0) (
+      | (life : task_entry) ->
+        elim (
+          | (life : task_entry) -> type 0
+        ) (| (q : task_object) -> o = q) (1 ≤ 0) life
+    ) e
+
+let has_ended : option task_entry -> type 0 :=
+  | e ->
+    elim (| (e : option task_entry) -> type 0) (1 ≤ 0) (
+      | (life : task_entry) ->
+        elim (
+          | (life : task_entry) -> type 0
+        ) (| (q : task_object) -> 1 ≤ 0) (0 = 0) life
+    ) e

@@ -86,7 +86,7 @@ Lyren を上げる変更と、証明を足す変更は、別の PR に分ける�
 - [x] 16 個の命令の意味を、syscall の列に差し替える。途中での失敗と、途中の死も、同じ列から決める
 - [x] `lock_down` で、capability を上限まで落とす。上限は、root なら全部、そうでなければ空である
 - [x] uid の対応表について、判定を共有する。子が `hear_mapped` で読み、`runtime/decisions/users.lyr` の `is_the_line` で判定する
-- [ ] `run` の直前の `no_new_privs` と capability について、判定を共有する。判定が真なら上限を超えないことは、`a_program_stays_in_the_limit` で証明してある
+- [x] `run` の直前の `no_new_privs` と capability について、判定を共有する。判定が真なら上限を超えないことは、`a_program_stays_in_the_limit` で証明してある
 
 パイプを作る操作は足さない。lyrun は、最初の命令より前にパイプを作るためである。
 

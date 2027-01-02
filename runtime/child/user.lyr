@@ -14,8 +14,8 @@ let env.core.(
 let env.std.(fs, list.(cons, list, nil), text.(words))
 let env.package.(
   linux.abi.(linux),
-  linux.memory.(put_byte, room, text_at),
-  linux.trouble.(done, no_memory, of_file, other_users, trouble),
+  linux.memory.(number_in, put_byte, room, text_at),
+  linux.trouble.(checked, done, no_memory, of_file, other_users, trouble),
 )
 let env.deps.linux.runtime.decisions.users.(is_the_line)
 
@@ -32,6 +32,8 @@ let c_setresuid : u32 -> u32 -> u32 -> i32 / unsafe := foreign (
 )
 
 let c_capset : u64 -> u64 -> i32 / unsafe := foreign (symbol := "capset", ..linux)
+
+let c_capget : u64 -> u64 -> i32 / unsafe := foreign (symbol := "capget", ..linux)
 
 let c_chdir : u64 -> i32 / unsafe := foreign (symbol := "chdir", ..linux)
 
@@ -87,14 +89,32 @@ let {super} become : right_users -> u32 -> u32 -> () / unsafe, fail trouble :=
 // that was another user from the start would keep every capability.
 let {super} drop_capabilities : () -> () / unsafe, fail trouble :=
   | () -> (
-    // _LINUX_CAPABILITY_VERSION_3 is 0x20080522, and the process 0 is the caller. All three
-    // sets are empty, and with the inheritable one Linux empties the ambient one.
+    // All three sets are empty, and with the inheritable one Linux empties the ambient one.
+    done (i64 (c_capset (version_3 ()) (room 24)))
+  )
+
+// Whether no_new_privs is on, and a bit for each capability that is permitted.
+let {super} privileges : () -> (bool, u64) / unsafe, fail trouble :=
+  | () -> (
+    let bound := checked (i64 (c_prctl 39 0 0 0 0));
+    // Two records of effective, permitted and inheritable: first the low bits, then the
+    // high ones. number_in reads 24 bytes, so there is room behind them.
+    let sets := room 48;
+    done (i64 (c_capget (version_3 ()) sets));
+    let low  := number_in (sets + 4)  & 0xffffffff;
+    let high := number_in (sets + 16) & 0xffffffff;
+    (decide_bool (bound = 1), low | (high << 32))
+  )
+
+// _LINUX_CAPABILITY_VERSION_3 is 0x20080522, and the process 0 is the caller.
+let version_3 : () -> u64 / unsafe :=
+  | () -> (
     let head := room 8;
     put_byte head 0x22;
     put_byte (head + 1) 0x05;
     put_byte (head + 2) 0x08;
     put_byte (head + 3) 0x20;
-    done (i64 (c_capset head (room 24)))
+    head
   )
 
 let {super} go_to : str -> () / unsafe, diverge, fail trouble :=

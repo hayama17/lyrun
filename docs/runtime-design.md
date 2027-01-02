@@ -384,8 +384,20 @@ lyrun の別のプロセスも、命令の途中に割り込む。割り込む�
 根拠は [`cap_bprm_creds_from_file`](https://github.com/torvalds/linux/blob/v6.12/security/commoncap.c) にある。`no_new_privs` が付いていて permitted が増えるときは、元の permitted との共通部分に切り詰める。
 その後で ambient を足すが、ambient は元の permitted に含まれる。含まれないときは、`execve` が `EPERM` で失敗する。
 
-- **判定と `execve` の間**: Credential は、その Task 自身しか変えない。判定の後に、自分で変える命令を挟まないことは、プログラムの形で示す。
-- **省略できないこと**: `run` が起動に使う値は、判定からしか作れないようにする。`set_name` と同じ方法である。
+判定と実行側の部品は次のとおりである。
+
+| 部品 | 場所 |
+| --- | --- |
+| 判定 `may_run` | `runtime/decisions/run.lyr` |
+| 判定が真のときのプログラムの権限 `a_yes_limits_the_program` | `runtime/decisions/limited_run.lyr` |
+| 観測 `privileges`。`prctl` と `capget` で読む | `runtime/child/user.lyr` |
+| 判定してから `execve` を呼ぶ関数 | `runtime/child/program.lyr` |
+
+- **判定と `execve` の間**: ほかの Task が何を呼んでも、その Task の権限は変わらない。`proofs/calls/other_tasks.lyr` の `others_leave_it` で証明した。2 回に分けて読む間も同じである。
+- **自分で変えないこと**: 判定と `execve` の間に、lyrun 自身は権限を変える syscall を呼ばない。これは証明ではなく、`runtime/child/program.lyr` の 1 つの関数を読んで確かめる。
+- **省略できないこと**: C の `execve` を束縛しているのは、判定をする関数だけである。権限は一度成り立てば続く性質ではないので、`set_name` と違い、判定の結果を値として渡さない。
+- **信頼すること**: `prctl` と `capget` が、今の権限を返すこと。ビットの比較が、capability の集合の比較と同じであること。
+- **実行全体の定理との関係**: `lyrun_is_safe` は、この判定の結果をまだ使っていない。
 - **言わないこと**: プログラムが後で新しい User Namespace を作ると、その中ではすべての capability を持つ。上限は、`execve` した User Namespace の中だけの話である。
 
 `limit` は、段階 2 では uid から決める。root なら全部、そうでなければ空とする。段階 3 で `config.json` の capability を使う。
@@ -413,7 +425,7 @@ bounding は、まだ落とさない。`no_new_privs` が付いた Task は、`e
 | ファイル、`uid_map`、`execve` の効果 | ○ Linux Model に足し、命令ごとの列に入れた | | 記録と照合 | |
 | 対応表が求めたとおりか | ○ 判定が真なら、その後も uid は設定のユーザーを指す | ○ 子が読み、`is_the_line` で判定する | ○ 違う対応表と、書かれていない対応表を試す | 読み方を信頼する。gid の証明は無い |
 | UTS を所有する User Namespace | ○ 判定が真なら安全である | ○ `may_rename` で判定する | ○ 誤った子の作り方を試す | 読み方を信頼する |
-| `execve` の後の capability | ○ 判定が真なら上限を超えない | ○ `run` の直前に `may_run` で判定する | | 読み方を信頼する |
+| `execve` の後の capability | ○ 判定が真なら上限を超えない | ○ `execve` の直前に `may_run` で判定する | ○ 権限が多い子と、`no_new_privs` の無い子を試す | 読み方を信頼する |
 | 残った fd | | ○ `run` の直前に読む | | |
 | 管理ディレクトリを他人が書けないこと | | ○ 所有者と権限を調べる | | root は信頼する |
 | `request` がプログラムに正しく反映されること | 段階 3 で足す | | ○ | |

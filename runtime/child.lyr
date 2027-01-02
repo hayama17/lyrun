@@ -6,7 +6,7 @@ let env.core.(
   effect.(attempt, diverge, fail, state),
   bool.(bool, false, true),
   mem.(alloc, mut, ref),
-  num.(i64, u32, u8),
+  num.(i64, u32, u64, u8),
   option.(none, option, some),
   ptr.(unsafe),
   result.(err, ok),
@@ -97,12 +97,20 @@ let locked : right_users -> ref request -> () / unsafe, diverge, fail trouble :=
   | given r -> (
     restore_sigpipe ();
     become given r.uid r.gid;
-    match r.uid with
-      | 0 -> ()
-      | _ -> drop_capabilities ();
+    match limit_of r with
+      | 0 -> drop_capabilities ()
+      | _ -> ();
     go_to (string.view r.cwd);
     no_new_privs ()
   )
+
+// A bit for each capability that the program may have.
+// shortcut: root may have all of them, until stage 3 of docs/runtime-plan.md reads them
+// from config.json.
+let limit_of : ref request -> u64 :=
+  | r -> match r.uid with
+    | 0 -> 0xffffffffffffffff
+    | _ -> 0
 
 let run_it : ref launch -> () / unsafe, diverge, fail trouble :=
   | l -> (
@@ -121,5 +129,5 @@ let run_it : ref launch -> () / unsafe, diverge, fail trouble :=
 
 let execute : ref request -> () / unsafe, diverge, fail trouble :=
   | r -> match ref r.args with
-    | cons (program, _) -> execve (string.view program) r.args r.env
+    | cons (program, _) -> execve (limit_of r) (string.view program) r.args r.env
     | nil               -> fail not_my_part

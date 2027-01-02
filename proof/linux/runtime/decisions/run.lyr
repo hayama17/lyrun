@@ -1,0 +1,7 @@
+// What the child asks right before execve, and the only place that says so. The proofs ask it
+// about the model, and the native code about what Linux says of the process.
+let env.core.universe.(type)
+
+// bound is no_new_privs, and held is what the process is permitted.
+let {pub} may_run : (a -> a -> a) -> (k -> k -> a) -> a -> k -> k -> a :=
+  | both fits bound held limit -> both bound (fits held limit)

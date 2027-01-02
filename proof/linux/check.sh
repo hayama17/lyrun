@@ -77,6 +77,9 @@ refuse() {
   turn; refuse "one right number is enough" runtime/decisions/users 's/both (same inside_now inside)/both (same count_now count)/' runtime/decisions/asked_users yes_is_right &
   turn; refuse "what the file shows is not the map" runtime/decisions/asked_users 's/same  : now.uid_maps u = uid_map_in_the_kernel now u lines/same  : 0 = 0/' runtime/decisions/asked_users a_yes_lasts &
   turn; refuse "the child becomes a user without a look at its map" runtime/programs 's/do hear_mapped give_up (/do hear_born give_up (/' runtime/hostname child_verifies &
+  turn; refuse "the program runs without no_new_privs" runtime/decisions/run 's/both bound (fits held limit)/both (fits held limit) (fits held limit)/' runtime/decisions/limited_run ready_is_yes &
+  turn; refuse "nobody asks for the limit" runtime/decisions/run 's/both bound (fits held limit)/both bound bound/' runtime/decisions/limited_run ready_is_yes &
+  turn; refuse "the task itself goes on after its look" proofs/calls/other_tasks '/^let {pub} by_another :/,/^$/s/other : x = t -> 1 ≤ 0/other : 0 = 0/' proofs/calls/other_tasks one_call_leaves_it &
   turn; bash records/check.sh &
   wait
 } | tee "$work/all"

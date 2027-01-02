@@ -1,5 +1,7 @@
-// The step from lyrun to the program of the container.
+// The step from lyrun to the program of the container. Nobody else has this call, and the
+// question before it is part of it: its answer is about one moment, so nobody may keep it.
 let env.core.(
+  bool.(bool, decide_bool, false, true),
   effect.(diverge, fail),
   mem.(ref),
   num.(i32, i64, u32, u64),
@@ -10,16 +12,27 @@ let env.std.list.(list)
 let env.package.(
   linux.abi.(linux),
   linux.memory.(text_at, texts_at),
-  linux.trouble.(done,   trouble),
+  linux.trouble.(done, too_much, trouble),
+  child.user.(privileges),
 )
+let env.deps.linux.runtime.decisions.run.(may_run)
 
 let c_execve : u64 -> u64 -> u64 -> i32 / unsafe := foreign (
   symbol := "execve",
   ..linux
 )
 
-// Comes back only with trouble. The program is the first argument.
+// Comes back only with trouble. limit has a bit for each capability that the program may
+// have. What a yes means is in proof/linux/runtime/decisions/limited_run.lyr.
 let {super} execve :
-  str -> ref (list string) -> ref (list string) -> () / unsafe, diverge, fail trouble :=
-  | program args env ->
-    done (i64 (c_execve (text_at program) (texts_at args) (texts_at env)))
+  u64 -> str -> ref (list string) -> ref (list string) ->
+    () / unsafe, diverge, fail trouble :=
+  | limit program args env -> (
+    let (bound, held) := privileges ();
+    match may_run (| a b -> a ∧ b) fits bound held limit with
+      | true  -> done (i64 (c_execve (text_at program) (texts_at args) (texts_at env)))
+      | false -> fail too_much
+  )
+
+let fits : u64 -> u64 -> bool :=
+  | held limit -> decide_bool (held & limit = held)

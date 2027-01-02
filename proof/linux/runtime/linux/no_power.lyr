@@ -1,10 +1,12 @@
 // What the capset of lock_down leaves to a user who is not root, whatever it had.
-let env.core.(bool.(false), proof.(refl))
+let env.core.(bool.(bool, false), proof.(refl))
 
 let env.package.(
-  model.objects.(capability, credential),
-  model.privileges.(credentials_after_capset),
+  model.objects.(capability, credential, task_object),
+  model.privileges.(credentials_after_capset, forbid_new_privileges, task_after_prctl),
+  model.syscalls.(replace_task_credentials),
   runtime.linux.calls.(nothing_at_all),
+  theorems.execve.(is_ready),
 )
 
 let {pub} nothing_is_left :
@@ -16,3 +18,16 @@ let {pub} nothing_is_left :
     ) :=
   opaque
     | who c -> (permitted := refl, effective := refl, inheritable := refl)
+
+// So the question before execve refuses none of them, whatever the limit is.
+let {pub} a_user_is_ready :
+  ∀ (limit : capability -> bool) (o : task_object) ->
+    is_ready limit (
+      task_after_prctl (
+        replace_task_credentials o (
+          credentials_after_capset o.credential nothing_at_all
+        )
+      ) forbid_new_privileges
+    ) :=
+  opaque
+    | limit o -> (bound := refl, fits := refl)
