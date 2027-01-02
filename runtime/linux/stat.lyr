@@ -2,14 +2,13 @@
 let env.core.(
   bool.(bool, decide_bool),
   effect.(diverge, fail),
-  mem.(mut),
   num.(i32, i64, u32, u64),
-  ptr.(ptr, ptr_mut, unsafe),
+  ptr.(unsafe),
   text.(str),
 )
 let env.package.(
   linux.abi.(linux),
-  linux.memory.(text_at),
+  linux.memory.(room,  text_at),
   linux.trouble.(done, trouble),
 )
 
@@ -38,46 +37,20 @@ let fields := (
 
 let stat := layout c fields
 
-let c_fstat : i32 -> ptr_mut stat -> i32 / unsafe := foreign (
-  symbol := "fstat",
-  ..linux
-)
+let c_fstat : i32 -> u64 -> i32 / unsafe := foreign (symbol := "fstat", ..linux)
 
 let c_user : () -> u32 / unsafe := foreign (symbol := "geteuid", ..linux)
 
-let c_lstat : u64 -> ptr_mut stat -> i32 / unsafe := foreign (
-  symbol := "lstat",
-  ..linux
-)
+let c_lstat : u64 -> u64 -> i32 / unsafe := foreign (symbol := "lstat", ..linux)
 
-let no_stat : stat := stat (
-  device    := 0,
-  inode     := 0,
-  links     := 0,
-  mode      := 0,
-  user      := 0,
-  group     := 0,
-  pad       := 0,
-  special   := 0,
-  size      := 0,
-  block     := 0,
-  blocks    := 0,
-  read      := 0,
-  read_n    := 0,
-  written   := 0,
-  written_n := 0,
-  changed   := 0,
-  changed_n := 0,
-  rest_a    := 0,
-  rest_b    := 0,
-  rest_c    := 0,
-)
+// As in memory.lyr. 144 is the size of the record.
+let c_stat_at : u64 -> u64 -> stat / unsafe := foreign (symbol := "memcpy", ..linux)
 
 let stat_of : i32 -> stat / unsafe, fail trouble :=
   | fd -> (
-    let s := mut no_stat;
-    done (i64 (c_fstat fd (ptr.from_mut s)));
-    s
+    let p := room 144;
+    done (i64 (c_fstat fd p));
+    c_stat_at p 144
   )
 
 // How Linux names a file that is held open: the device and the inode number.
@@ -105,8 +78,9 @@ let {pub} is_fifo : i32 -> bool / unsafe, fail trouble :=
 // is write for the group and for others.
 let {pub} private_directory : str -> bool / unsafe, diverge, fail trouble :=
   | path -> (
-    let s  := mut no_stat;
+    let p  := room 144;
     let me := c_user ();
-    done (i64 (c_lstat (text_at path) (ptr.from_mut s)));
+    done (i64 (c_lstat (text_at path) p));
+    let s := c_stat_at p 144;
     decide_bool (s.user = me ∧ s.mode & 0xf012 = 0x4000)
   )

@@ -1,12 +1,15 @@
 // The life of a process: clone, kill and exit.
 let env.core.(
   effect.(fail),
-  mem.(mut),
   num.(i32, i64, u32, u64),
-  ptr.(ptr, ptr_mut, unsafe),
+  ptr.(unsafe),
   universe.(type),
 )
-let env.package.(linux.abi.(linux), linux.trouble.(checked, done, trouble))
+let env.package.(
+  linux.abi.(linux),
+  linux.memory.(number_in, slot),
+  linux.trouble.(checked, done, trouble),
+)
 
 // The clone of C wants a stack and a function. This one goes on from here, as fork does. The
 // symbol could make any call, so it stays in this module.
@@ -15,7 +18,7 @@ let c_syscall : i64 -> u64 -> u64 -> u64 -> u64 -> u64 -> i64 / unsafe := foreig
   ..linux
 )
 
-let c_waitpid : i32 -> ptr_mut i32 -> i32 -> i32 / unsafe := foreign (
+let c_waitpid : i32 -> u64 -> i32 -> i32 / unsafe := foreign (
   symbol := "waitpid",
   ..linux
 )
@@ -48,9 +51,9 @@ let {pub} name_of : child -> i32 :=
 // Waits for the end, and gives the status.
 let {pub} ended : child -> i32 / unsafe, fail trouble :=
   | (child_with pid) -> (
-    let status := mut (i32 0);
-    done (i64 (c_waitpid pid (ptr.from_mut status) 0));
-    (status >> 8) & 255
+    let status := slot ();
+    done (i64 (c_waitpid pid status 0));
+    i32 ((number_in status >> 8) & 255)
   )
 
 let {pub} kill : child -> () / unsafe, fail trouble :=

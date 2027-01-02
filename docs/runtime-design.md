@@ -109,7 +109,7 @@ flowchart TD
 | --- | --- | --- |
 | `programs.lyr` | 命令の型と、create、子、start のプログラム | `proof/linux/runtime/programs.lyr` |
 | コマンド | 引数を読み、`create` か `start` を始める | `runtime/lyrun.lyr` |
-| `request` | `config.json` を読み、対応しない設定を拒否する | `runtime/config.lyr`、`json.lyr` |
+| `request` | `config.json` を読み、対応しない設定を拒否する | `runtime/config.lyr` |
 | `verify` と Runtime Model | 事実、許可、プロセスの合成、安全の定義 | `proof/linux/runtime/` |
 | Linux Model | Linux のオブジェクト、権限、syscall | `proof/linux/` |
 | `perform` と配列 | 命令を順に `act` で起こす。失敗したら後始末の命令に移る | `runtime/perform.lyr` |
@@ -378,7 +378,7 @@ OCI の仕様にある項目で対応しないものは、エラーにする。
 | 依存型と帰納的な定義 | 動く | Linux Model、Runtime Model |
 | ユーザーが定義する effect と Handler | ネイティブで動く | `act` と、役割ごとの Handler |
 | 線形型 | ネイティブで動く。順番の誤り 3 通りが型エラーになった | 1 つの命令の中の fd |
-| `config.json` の読み取り | 標準の JSON ライブラリは、単独では動く。lyrun 全体と一緒にビルドすると、コンパイラの上限に当たる | `request`。今は自前の `runtime/json.lyr` を使う |
+| `config.json` の読み取り | 標準の JSON ライブラリが、lyrun 全体と一緒に動く。ただし、ポインタの演算を使わないことが条件である | `request` |
 | C の関数の束縛 | 整数と、整数へのポインタなら動く | libc の `syscall`、`malloc` など |
 
 ### 組み合わせて実現できること
@@ -400,6 +400,7 @@ OCI の仕様にある項目で対応しないものは、エラーにする。
 | full 方言では、コンストラクタごとに添字が違う型が未対応 | 段階を型の添字で表すことはしない |
 | x86-64 の Linux でだけ C の関数を呼べる | 対象を x86-64 に限る |
 | スライスを C に渡せない | 番地を `u64` で扱う |
+| `ptr.from_mut` などの呼び出しが 1 つでもあると、大きなプログラムのビルドが上限に当たる | C に書かせる場所も番地で扱う。読むときは、C のレコードとして値で受け取る |
 | 証明の検査には、一度に読める量の上限がある | 証明を小さなファイルに分ける |
 
 ### 独自に実装するもの

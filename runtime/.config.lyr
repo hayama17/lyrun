@@ -8,7 +8,6 @@ let {pub} runtime := package (
   targets := [
     binary (name := "lyrun", deps := [rename, programs]),
     suite (name := "config",  source := "tests/config.lyr"),
-    suite (name := "json",    source := "tests/json.lyr"),
     suite (name := "perform", source := "tests/perform.lyr", deps := [programs]),
   ],
   dialect := full,

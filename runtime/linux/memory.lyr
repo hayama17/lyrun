@@ -1,14 +1,15 @@
-// Texts for C. An address is a number here, since Lyren lends no text to C on Linux. They are
-// never given back: a process of lyrun lives for a few calls.
+// What C reads and writes. An address is a number here, since Lyren lends no text to C on
+// Linux, and since one call of ptr.from_mut anywhere makes the compiler run out of steps. The
+// memory is never given back: a process of lyrun lives for a few calls.
 let env.core.(
   array.(slice),
   effect.(diverge),
-  mem.(mut, ref),
+  mem.(ref),
   num.(u8, u32, u64),
-  ptr.(ptr, unsafe),
+  ptr.(unsafe),
   text.(str, string),
 )
-let env.std.list.(cons, list, nil, size)
+let env.std.(list.(cons, list, nil, size), num.u64)
 let env.package.linux.abi.(linux)
 
 let c_calloc : u64 -> u64 -> u64 / unsafe := foreign (symbol := "calloc", ..linux)
@@ -20,17 +21,36 @@ let c_memset : u64 -> u32 -> u64 -> u64 / unsafe := foreign (
 
 let c_abort : () -> u64 / unsafe := foreign (symbol := "abort", ..linux)
 
-// One symbol of C can have one type only, so this is not memcpy.
-let c_store : u64 -> ptr u64 -> u64 -> u64 / unsafe := foreign (
-  symbol := "memmove",
-  ..linux
+let numbers := (
+  first  : u64,
+  second : u64,
+  third  : u64,
 )
 
+let three := layout c numbers
+
+// A large record comes back at the address that stands first, which Lyren hands over itself.
+// That is where memmove copies to. It has to fill all of the record.
+let c_numbers : u64 -> u64 -> three / unsafe := foreign (symbol := "memmove", ..linux)
+
 // n bytes of zero. Without memory there is no way on, and the other processes see the end.
-let room : u64 -> u64 / unsafe :=
+let {pub} room : u64 -> u64 / unsafe :=
   | n -> match c_calloc 1 n with
     | 0 -> c_abort ()
     | p -> p
+
+// A place for one number that C writes or reads, all zero at first.
+let {pub} slot : () -> u64 / unsafe :=
+  | () -> room 24
+
+let {pub} number_in : u64 -> u64 / unsafe :=
+  | p -> (c_numbers p 24).first
+
+let {pub} put_byte : u64 -> u8 -> () / unsafe :=
+  | p b -> (
+    let _ := c_memset p (u32 b) 1;
+    ()
+  )
 
 // A zero stands behind the text, and behind the addresses of the texts.
 let {pub} text_at : str -> u64 / unsafe, diverge :=
@@ -43,7 +63,7 @@ let {pub} text_at : str -> u64 / unsafe, diverge :=
 
 let put_bytes : u64 -> ref (slice u8) -> u32 -> () / unsafe, diverge :=
   | p b i when i < slice.len b -> (
-    let _ := c_memset (p + u64 i) (u32 b[i]) 1;
+    put_byte (p + u64 i) b[i];
     put_bytes p b (i + 1)
   )
   | _ _ _ -> ()
@@ -58,7 +78,7 @@ let {pub} texts_at : ref (list string) -> u64 / unsafe, diverge :=
 let put_texts : u64 -> ref (list string) -> () / unsafe, diverge :=
   | _ nil -> ()
   | p (cons (x, later)) -> (
-    let at := mut (text_at (string.view x));
-    let _  := c_store p (ptr.as_const (ptr.from_mut at)) 8;
+    let at := u64.bytes_le (text_at (string.view x));
+    put_bytes p at[0..8] 0;
     put_texts (p + 8) later
   )

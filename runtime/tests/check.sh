@@ -55,7 +55,7 @@ launch() {
   # /proc/sys/kernel/hostname is a file too.
   refused "the child writes a file" "fs.write" child.lyr 'let env.std.fs' 's|hear_born  *-> ()|hear_born -> filed (fs.write_text "/x" "y")|;s/trouble\.(/&filed, /' &
   refused "a second way to sethostname" "sethostname" child/user.lyr '' 's/symbol := "chdir"/symbol := "sethostname"/' &
-  suite config & suite json & suite perform &
+  suite config & suite perform &
   # The names change the host of this machine, so one after the other.
   {
     name "the host keeps its name" $'200\nvalue ()\nhost' ''

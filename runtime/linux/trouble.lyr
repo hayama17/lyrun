@@ -2,21 +2,18 @@
 let env.core.(
   effect.(fail),
   failure.(oom),
-  mem.(alloc, mut),
+  mem.(alloc),
   num.(i64, u32, u64),
-  ptr.(ptr, ptr_mut, unsafe),
+  ptr.(unsafe),
   result.(err, ok, result),
   text.(string),
 )
 let env.std.host.(io_error, reason)
-let env.package.linux.abi.(linux)
+let env.package.(linux.abi.(linux), linux.memory.(number_in, slot))
 
 let c_errno : () -> u64 / unsafe := foreign (symbol := "__errno_location", ..linux)
 
-let c_read_errno : ptr_mut u32 -> u64 -> u64 -> u64 / unsafe := foreign (
-  symbol := "memcpy",
-  ..linux
-)
+let c_copy : u64 -> u64 -> u64 -> () / unsafe := foreign (symbol := "bcopy", ..linux)
 
 let {pub} trouble := (
   | of_linux u32
@@ -45,9 +42,9 @@ let {pub} why : trouble -> string / alloc, fail oom :=
 let {pub} checked : i64 -> i64 / unsafe, fail trouble :=
   | got when 0 ≤ got -> got
   | _ -> (
-    let n := mut (u32 0);
-    let _ := c_read_errno (ptr.from_mut n) (c_errno ()) 4;
-    fail (of_linux n)
+    let n := slot ();
+    c_copy (c_errno ()) n 4;
+    fail (of_linux (u32 (number_in n & 0xffffffff)))
   )
 
 let {pub} done : i64 -> () / unsafe, fail trouble :=

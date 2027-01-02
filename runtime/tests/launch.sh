@@ -51,7 +51,7 @@ lyrun: start: hear_run: error 2 of Linux
 start 1"
 
 next; bundle '["/bin/true"]' '"hostname":"x",' '' / 0
-{ create; left; } | check "config refused: a name without uts" "lyrun: config.json: hostname needs a uts namespace
+{ create; left; } | check "config refused: a name without uts" "lyrun: config.json: /hostname needs a uts namespace
 create 1
 host is host"
 

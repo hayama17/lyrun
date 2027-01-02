@@ -102,7 +102,7 @@ Lyren に欲しい機能は、GitHub の issue #1〜#11 に書いた。優先順
 
 - C を呼ぶプログラムでも、`env.std.fs` と `println` は使える。引数は `/proc/self/cmdline` から読む
 - C を呼ぶプログラムでは、`host.exit` と `testing.suite` の main を使えない
-- lyrun 全体と標準の JSON ライブラリを一緒にビルドすると、`coda_lower` の上限に当たる。`ptr.from_mut` などの呼び出しが原因らしく、調べている
+- `ptr.from_mut` などの呼び出しがどこかに 1 つでもあると、大きなプログラムは `coda_lower` の上限に当たる。誰も呼ばない関数の中でも同じである。`runtime/linux/memory.lyr` は、そのために番地を数で扱う
 - Handler の節から `fail oom` は漏らせない。節の中で `attempt` する
 
 - C を呼ぶ Linux のプログラムでは、引数などのプロセスの機能を Lyren から使えない。`main` を C で包んで受け取っている

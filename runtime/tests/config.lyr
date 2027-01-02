@@ -55,11 +55,11 @@ let main :=
             config "\"hostname\":\"x\"," args "\"namespaces\":[{\"type\":\"user\"}],"
           )
         )
-      ) "hostname needs a uts namespace"
+      ) "/hostname needs a uts namespace"
     with it "no user namespace"
       expect (
         told (string.view (config "" args "\"namespaces\":[{\"type\":\"uts\"}],"))
-      ) "linux.namespaces has no user"
+      ) "/linux/namespaces has not one user"
     with it "two user namespaces"
       expect (
         told (
@@ -67,7 +67,7 @@ let main :=
             config "" args "\"namespaces\":[{\"type\":\"user\"},{\"type\":\"user\"}],"
           )
         )
-      ) "linux.namespaces has user twice"
+      ) "/linux/namespaces has not one user"
     with it "a namespace by path"
       expect (
         told (
@@ -87,7 +87,7 @@ let main :=
     with it "hooks"
       expect (
         told (string.view (config "\"hooks\":{\"prestart\":[{}]}," args both))
-      ) "hooks is not supported"
+      ) "/hooks is not supported"
     with it "seccomp"
       expect (
         told (
@@ -97,28 +97,28 @@ let main :=
               "\"seccomp\":{\"defaultAction\":\"x\"},\"namespaces\":[{\"type\":\"user\"}],"
           )
         )
-      ) "seccomp is not supported"
+      ) "/linux/seccomp is not supported"
     with it "no program"
       expect (
         told (string.view (config "" "\"args\":[]," both))
-      ) "process.args has no program"
+      ) "/process/args has no program"
     with it "a program without its directory"
       expect (
         told (string.view (config "" "\"args\":[\"sh\"]," both))
-      ) "process.args[0] does not start with /"
+      ) "/process/args/0 does not start with /"
     with it "a zero byte"
       expect (
         told (string.view (config "" "\"args\":[\"/bin/sh\\u0000x\"]," both))
-      ) "process.args has a zero byte"
+      ) "/process/args has a zero byte"
     with it "a number as an argument"
       expect (
         told (string.view (config "" "\"args\":[\"/bin/sh\",1]," both))
-      ) "process.args has something that is no text"
+      ) "/process/args has something that is no text"
     with it "a terminal"
       expect (
         told (string.view (config "" "\"terminal\":true,\"args\":[\"/bin/sh\"]," both))
-      ) "terminal is not supported"
+      ) "/process/terminal is not supported"
     with it "no JSON"
-      expect (told "{") "stops to be JSON at byte 1"
+      expect (told "{") "ends too early at offset 1"
     with it "nothing in it"
-      expect (told "{}") "ociVersion is missing"
+      expect (told "{}") "/ociVersion is missing"
