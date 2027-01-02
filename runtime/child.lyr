@@ -12,7 +12,7 @@ let env.core.(
   result.(err, ok),
   text.(string),
 )
-let env.std.list.(cons, nil)
+let env.std.(fs, list.(cons, nil))
 let env.package.(
   config.(request),
   launch.(launch),
@@ -21,9 +21,11 @@ let env.package.(
   perform.(act, child_program, perform),
   linux.process.(restore_sigpipe),
   report.(status_of),
-  linux.trouble.(ended_early, not_its_own, not_my_part, of_linux, trouble),
+  linux.trouble.(ended_early, not_its_own, not_my_part, of_linux, other_users, trouble),
   child.program.(execve),
-  child.user.(become, drop_capabilities, go_to, no_new_privs),
+  child.user.(
+    are_they_right, become, drop_capabilities, go_to, no_new_privs, right_users,
+  ),
 )
 let env.deps.linux.runtime.programs.(
   check_name, give_up, hear_born, hear_mapped, hear_published, instruction, lock_down,
@@ -32,10 +34,11 @@ let env.deps.linux.runtime.programs.(
 
 // All that the child does, up to the program of the container. It gives a status only if
 // that did not start.
-let {pub} live : ref launch -> u32 / io, alloc, unsafe, diverge :=
+let {pub} live : ref launch -> u32 / io, fs.read, alloc, unsafe, diverge :=
   | l -> (
-    let mine : option own_name := mut none;
-    let got := with as_child l mine
+    let mine  : option own_name    := mut none;
+    let users : option right_users := mut none;
+    let got := with as_child l mine users
       perform (child_program (has_name l.wanted));
     status_of "child" got
   )
@@ -45,21 +48,28 @@ let has_name : ref request -> bool :=
     | some _ -> true
     | none   -> false
 
-// mine is what the check of the name gave. set_name has no other way to the call.
+// mine is what the check of the name gave, and users what the look at the maps gave. set_name
+// and lock_down have no other way to their calls.
 let as_child :
-  ref launch -> mut {r} (option own_name) -> (() -> a / (act, e)) ->
-    a / unsafe, diverge, state r, e :=
-  | l mine -> (
-    | (act i k) -> k (with (attempt trouble) (step l mine i))
+  ref launch -> mut {r} (option own_name) -> mut {q} (option right_users) ->
+    (() -> a / (act, e)) -> a / fs.read, alloc, unsafe, diverge, state r, state q, e :=
+  | l mine users -> (
+    | (act i k) -> k (with (attempt trouble) (step l mine users i))
     | x         -> x
   )
 
 let step :
-  ref launch -> mut {r} (option own_name) -> instruction ->
-    () / unsafe, diverge, state r, fail trouble :=
-  | l mine i -> match i with
+  ref launch -> mut {r} (option own_name) -> mut {q} (option right_users) ->
+    instruction ->
+    () / fs.read, alloc, unsafe, diverge, state r, state q, fail trouble :=
+  | l mine users i -> match i with
     | hear_born   -> ()
-    | hear_mapped -> told l.child.hears
+    | hear_mapped -> (
+      told l.child.hears;
+      users := some (
+        are_they_right (string.view l.wanted.uid_map) (string.view l.wanted.gid_map)
+      );
+    )
     | check_name  -> (
       mine := some (may_i_rename l.maker);
     )
@@ -69,10 +79,12 @@ let step :
     | say_ready   -> tell l.child.tells 0
     | hear_published -> told l.child.hears
     | take_permit    -> told l.go
-    | lock_down      -> locked l.wanted
-    | run            -> run_it l
-    | give_up        -> ()
-    | _              -> fail not_my_part
+    | lock_down -> match users with
+      | some given -> locked given l.wanted
+      | none       -> fail other_users
+    | run     -> run_it l
+    | give_up -> ()
+    | _       -> fail not_my_part
 
 let {pub} told : ear -> () / unsafe, diverge, fail trouble :=
   | from -> match hear from with
@@ -81,10 +93,10 @@ let {pub} told : ear -> () / unsafe, diverge, fail trouble :=
 
 // shortcut: root keeps every capability and no inherited descriptor is closed, until stage 3
 // of docs/runtime-plan.md.
-let locked : ref request -> () / unsafe, diverge, fail trouble :=
-  | r -> (
+let locked : right_users -> ref request -> () / unsafe, diverge, fail trouble :=
+  | given r -> (
     restore_sigpipe ();
-    become r.uid r.gid;
+    become given r.uid r.gid;
     match r.uid with
       | 0 -> ()
       | _ -> drop_capabilities ();

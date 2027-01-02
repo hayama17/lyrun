@@ -73,6 +73,10 @@ refuse() {
   turn; refuse "a killed process does what it likes" runtime/linux/calls '/^let {pub} ends_now :/,/^$/s/call_transition t exit success a.now b.now/0 = 0/' runtime/linux/small_steps linux_is_small &
   turn; refuse "the look is from another run" runtime/linux/law_looking_back '/^let {pub} looked_back :/,/^$/s/reachable start before/0 = 0/' runtime/linux/law_looking_back linux_looks_back &
   turn; refuse "lock_down leaves a user its capabilities" runtime/linux/calls '/^let {pub} nothing_at_all :/,/^)/s/-> false/-> true/' runtime/linux/no_power nothing_is_left &
+  turn; refuse "nobody asks who is meant outside" runtime/decisions/users 's/(same outside_now outside)/(same count_now count)/' runtime/decisions/asked_users yes_is_right &
+  turn; refuse "one right number is enough" runtime/decisions/users 's/both (same inside_now inside)/both (same count_now count)/' runtime/decisions/asked_users yes_is_right &
+  turn; refuse "what the file shows is not the map" runtime/decisions/asked_users 's/same  : now.uid_maps u = uid_map_in_the_kernel now u lines/same  : 0 = 0/' runtime/decisions/asked_users a_yes_lasts &
+  turn; refuse "the child becomes a user without a look at its map" runtime/programs 's/do hear_mapped give_up (/do hear_born give_up (/' runtime/hostname child_verifies &
   turn; bash records/check.sh &
   wait
 } | tee "$work/all"

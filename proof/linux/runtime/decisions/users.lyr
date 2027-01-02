@@ -1,0 +1,12 @@
+// What the child asks before it becomes a user, and the only place that says so. The proofs
+// ask it about the model, and the native code about what it sees in /proc.
+let env.core.universe.(type)
+
+// A line of a map: the number inside, the one outside, and how many. First the one that was
+// asked for, and then the one that is there.
+let {pub} is_the_line :
+  (k -> k -> a) -> (a -> a -> a) -> k -> k -> k -> k -> k -> k -> a :=
+  | same both inside outside count inside_now outside_now count_now ->
+    both (same inside_now inside) (
+      both (same outside_now outside) (same count_now count)
+    )

@@ -40,6 +40,20 @@ maker below: $2
 END
   then echo "ok   $1"; else echo "FAIL $1"; fi
 }
+users() {
+  out=$(build "$work/users" runtime/child/tests/users.lyr) || { echo "FAIL the maps: $out"; return; }
+  ready && on_linux users 'timeout 9 ./x' >"$work/users/got"
+  if diff - "$work/users/got" <<END
+as asked: 0
+another user outside: 200
+another user inside: 200
+fewer users: 200
+other groups: 200
+no map: 200
+value ()
+END
+  then echo "ok   only the maps that were asked for"; else echo "FAIL the maps"; fi
+}
 launch() {
   out=$(build "$work/tree" runtime/lyrun.lyr) || { echo "FAIL build: $out"; return; }
   ready && out=$(on_linux tree 'sh runtime/tests/launch.sh "$PWD/x"'); echo "${out:-FAIL launch: nothing ran}"
@@ -49,13 +63,15 @@ launch() {
   refused "another process sets the name" "no public name rename_myself" starter.lyr 'let env.package.child.name.(rename_myself)' &
   refused "another process runs the program" "no public name execve" creator.lyr 'let env.package.child.program.(execve)' &
   refused "an answer that nobody gave" "no public name checked" child.lyr 'let env.package.child.name.(checked)' &
+  refused "users that nobody looked at" "no public name seen" child.lyr 'let env.package.child.user.(seen)' &
   refused "any system call" "no public name c_syscall" child.lyr 'let env.package.linux.process.(c_syscall)' &
   refused "a byte to any file" "no public name mouth_at" child.lyr 'let env.package.linux.line.(mouth_at)' &
   refused "hearing where one tells" "Expected ear, found mouth" child.lyr '' 's/told l\.child\.hears/told l.child.tells/' &
   # /proc/sys/kernel/hostname is a file too.
-  refused "the child writes a file" "fs.write" child.lyr 'let env.std.fs' 's|hear_born  *-> ()|hear_born -> filed (fs.write_text "/x" "y")|;s/trouble\.(/&filed, /' &
+  refused "the child writes a file" "fs.write" child.lyr '' 's|hear_born  *-> ()|hear_born -> filed (fs.write_text "/x" "y")|;s/trouble\.(/&filed, /' &
   refused "a second way to sethostname" "sethostname" child/user.lyr '' 's/symbol := "chdir"/symbol := "sethostname"/' &
   suite config & suite perform &
+  { cp -R "$work/tree" "$work/users"; users; } &
   # The names change the host of this machine, so one after the other.
   {
     name "the host keeps its name" $'200\nvalue ()\nhost' ''

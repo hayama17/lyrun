@@ -1,0 +1,14 @@
+// The child can look at its own map, see example_calls.lyr. With the other examples in one
+// file it is too much for the checker.
+let env.core.(bool.(true), proof.(refl))
+
+let env.package.(
+  examples.booted.(booted),
+  model.objects.(task),
+  runtime.linux.trying_calls.(all_go_well),
+  runtime.program.(child),
+  runtime.programs.(hear_mapped),
+)
+
+let {pub} a_task_looks_at_its_map :
+  all_go_well (task 0) booted child hear_mapped = true := opaque refl

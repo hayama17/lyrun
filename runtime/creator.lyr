@@ -86,7 +86,8 @@ let the : ref (option child) -> child / fail trouble :=
 
 // One clone. The child does its own program with its own handler and never comes back here.
 // Each side closes what the other one has, or it would not see that the other one is gone.
-let child_of : ref launch -> child / io, alloc, unsafe, diverge, fail trouble :=
+let child_of :
+  ref launch -> child / io, fs.read, alloc, unsafe, diverge, fail trouble :=
   | l -> match clone l.wanted.flags with
     | parent_of c -> (
       closed l.child.hears l.child.tells;

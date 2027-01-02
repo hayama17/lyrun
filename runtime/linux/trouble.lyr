@@ -20,6 +20,7 @@ let {pub} trouble := (
   | of_file  io_error
   | ended_early
   | not_its_own
+  | other_users
   | not_my_part
   | no_fifo
   | not_private
@@ -32,6 +33,7 @@ let {pub} why : trouble -> string / alloc, fail oom :=
   | of_file e   -> reason e
   | ended_early -> "the other process ended before it answered"
   | not_its_own -> "the host name is not the container's own"
+  | other_users -> "the container has not the users that the config asks for"
   | not_my_part -> "this process has no such instruction"
   | no_fifo     -> "this is no FIFO"
   | not_private -> "/run/lyrun is no directory that only its user can write"

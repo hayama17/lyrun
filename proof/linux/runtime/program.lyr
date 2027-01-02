@@ -53,7 +53,7 @@ let {pub} needs : role -> instruction -> facts :=
     ) nothing child_confined nothing it_is_ready nothing nothing nothing nothing (
       only (same_role me) nobody (same_role me) true false false false
     ) (only (same_role me) nobody nobody true false false false) nothing nothing (
-      only (same_role me) nobody nobody false false false false
+      only (same_role me) nobody nobody true false false false
     ) (
       only (same_role me) (same_role me) nobody false false false false
     ) nothing it_is_found it_is_found nothing nothing i

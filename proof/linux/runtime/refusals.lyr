@@ -67,7 +67,11 @@ let not_after_a_no :
 
 let no_running_without_a_permit :
   verify child (
-    then (hear_born, give_up, then (lock_down, give_up, then (run, give_up, ends)))
+    then (
+      hear_born,
+      give_up,
+      then (hear_mapped, give_up, then (lock_down, give_up, then (run, give_up, ends))),
+    )
   ) nothing false = false :=
   refl
 
@@ -77,12 +81,33 @@ let no_running_twice :
       hear_born,
       give_up,
       then (
-        lock_down,
+        hear_mapped,
         give_up,
-        then (take_permit, give_up, then (run, give_up, then (run, give_up, ends))),
+        then (
+          lock_down,
+          give_up,
+          then (take_permit, give_up, then (run, give_up, then (run, give_up, ends))),
+        ),
       ),
     )
   ) nothing false = false :=
+  refl
+
+// Nobody becomes a user before the look at the map.
+let no_user_without_a_map :
+  verify child (
+    then (hear_born, give_up, then (lock_down, give_up, ends))
+  ) nothing false = false :=
+  refl
+
+let a_user_with_a_map :
+  verify child (
+    then (
+      hear_born,
+      give_up,
+      then (hear_mapped, give_up, then (lock_down, give_up, ends)),
+    )
+  ) nothing false = true :=
   refl
 
 let no_sending_twice :

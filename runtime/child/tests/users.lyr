@@ -1,0 +1,47 @@
+// Maps that are as asked and maps that are not, on a real Linux. The machine has the map
+// "0 0 4294967295" for its users and its groups.
+let env.core.(
+  effect.(attempt, diverge, fail, log),
+  mem.(alloc),
+  num.(i32, u32),
+  ptr.(unsafe),
+  result.(err, ok),
+  text.(str),
+)
+let env.std.(fs, io.(println))
+let env.package.(
+  child.user.(are_they_right),
+  linux.process.(clone, end_here, ended, i_am_new, parent_of),
+  linux.trouble.(other_users, trouble),
+)
+
+let all : str := "0 0 4294967295"
+
+// 0 for a yes and 200 for a no.
+let asked : str -> str -> u32 / fs.read, alloc, diverge :=
+  | users groups -> match with (attempt trouble) (are_they_right users groups) with
+    | ok _            -> 0
+    | err other_users -> 200
+    | err _           -> 201
+
+// Nobody has written a map for this child.
+let without_a_map : () -> i32 / fs.read, alloc, unsafe, diverge, fail trouble :=
+  | () -> match clone 0x10000000 with
+    | i_am_new    -> (
+      end_here (asked all all);
+      0
+    )
+    | parent_of c -> ended c
+
+let main :=
+  | () -> (
+    let _ := with unsafe;
+    println "as asked: ${asked all all}";
+    println "another user outside: ${asked "0 1000 4294967295" all}";
+    println "another user inside: ${asked "1 0 4294967295" all}";
+    println "fewer users: ${asked "0 0 1" all}";
+    println "other groups: ${asked all "0 1000 1"}";
+    match with (attempt trouble) (without_a_map ()) with
+      | ok n  -> println "no map: ${n}"
+      | err _ -> println "no end"
+  )

@@ -1,0 +1,157 @@
+// What is_the_line says of a user namespace, and that it stays so: each number in there is
+// the user that the config means by it. That is what setresuid goes by.
+let env.core.(
+  bool.(bool, true),
+  num.(nat),
+  proof.(elim, refl),
+  universe.(type),
+)
+
+let env.std.proof.(path.(trans), truth.(and, carry, first, onto, second, together))
+
+let env.package.(
+  model.access.(user_with_number),
+  model.history.(reachable),
+  model.objects.(user_id, user_namespace_id),
+  model.state.(linux_state),
+  model.syscalls.(uid_map_in_the_kernel),
+  model.table.(has_entry, none, option),
+  model.uid_maps.(last_line, uid_line, uid_map, user_of_number),
+  proofs.confinement.history.(history_keeps),
+  runtime.decisions.users.(is_the_line),
+)
+
+// What is trusted of the texts that the runtime compares: two are the same if and only if
+// they stand for one number.
+let {pub} reads_numbers : ∀ {k : type 0} -> (k -> k -> bool) -> (nat -> k) -> type 0 :=
+  | {k : type 0} (same : k -> k -> bool) (text : nat -> k) -> (
+    only_one : ∀ (m n : nat) -> same (text m) (text n) = true -> m = n,
+    itself   : ∀ (n : nat) -> same (text n) (text n) = true,
+  )
+
+// /proc/self/uid_map shows the map that is there as somebody in the parent would write it.
+let {pub} is_shown : linux_state -> user_namespace_id -> uid_map -> type 0 :=
+  | now u lines -> (
+    there : has_entry (now.uid_maps u),
+    same  : now.uid_maps u = uid_map_in_the_kernel now u lines,
+  )
+
+let {pub} says_yes :
+  ∀ {k : type 0} -> (k -> k -> bool) -> (nat -> k) -> uid_line -> uid_line -> type 0 :=
+  | {k : type 0} (same : k -> k -> bool) (text : nat -> k) (asked seen : uid_line) ->
+    is_the_line same and (text asked.inside) (
+      text asked.outside
+    ) (text asked.count) (text seen.inside) (text seen.outside) (text seen.count) = true
+
+let {pub} yes_is_right :
+  ∀ {k : type 0} (same : k -> k -> bool) (text : nat -> k) (asked seen : uid_line) ->
+    reads_numbers same text -> says_yes same text asked seen -> seen = asked := opaque
+      | {k : type 0} (same : k -> k -> bool) (text : nat -> k) (asked seen : uid_line)
+        (reads : reads_numbers same text) (yes : says_yes same text asked seen) ->
+          same_line seen asked (
+            reads.only_one seen.inside asked.inside (
+              first (same (text seen.inside) (text asked.inside)) (
+                and (
+                  same (text seen.outside) (text asked.outside)
+                ) (same (text seen.count) (text asked.count))
+              ) yes
+            )
+          ) (
+            reads.only_one seen.outside asked.outside (
+              first (
+                same (text seen.outside) (text asked.outside)
+              ) (
+                same (text seen.count) (text asked.count)
+              ) (the_rest same text asked seen yes)
+            )
+          ) (
+            reads.only_one seen.count asked.count (
+              second (
+                same (text seen.outside) (text asked.outside)
+              ) (
+                same (text seen.count) (text asked.count)
+              ) (the_rest same text asked seen yes)
+            )
+          )
+
+let the_rest :
+  ∀ {k : type 0} (same : k -> k -> bool) (text : nat -> k) (asked seen : uid_line) ->
+    says_yes same text asked seen ->
+    and (
+      same (text seen.outside) (text asked.outside)
+    ) (same (text seen.count) (text asked.count)) = true :=
+  opaque
+    | {k : type 0} (same : k -> k -> bool) (text : nat -> k) (asked seen : uid_line)
+      (yes : says_yes same text asked seen) ->
+        second (same (text seen.inside) (text asked.inside)) (
+          and (
+            same (text seen.outside) (text asked.outside)
+          ) (same (text seen.count) (text asked.count))
+        ) yes
+
+let same_line :
+  ∀ (a b : uid_line) ->
+    a.inside = b.inside -> a.outside = b.outside -> a.count = b.count -> a = b := opaque
+      | a b i o c ->
+        carry (
+          | (x : nat) -> a = (inside := x, outside := b.outside, count := b.count)
+        ) i (
+          carry (
+            | (x : nat) -> a = (inside := a.inside, outside := x, count := b.count)
+          ) o (
+            carry (
+              | (x : nat) -> a = (inside := a.inside, outside := a.outside, count := x)
+            ) c refl
+          )
+        )
+
+// A right map is not refused.
+let {pub} right_is_yes :
+  ∀ {k : type 0} (same : k -> k -> bool) (text : nat -> k) (asked : uid_line) ->
+    reads_numbers same text -> says_yes same text asked asked := opaque
+      | {k : type 0} (same : k -> k -> bool) (text : nat -> k) (asked : uid_line)
+        (reads : reads_numbers same text) ->
+          together (same (text asked.inside) (text asked.inside)) (
+            and (
+              same (text asked.outside) (text asked.outside)
+            ) (same (text asked.count) (text asked.count))
+          ) (reads.itself asked.inside) (
+            together (
+              same (text asked.outside) (text asked.outside)
+            ) (
+              same (text asked.count) (text asked.count)
+            ) (reads.itself asked.outside) (reads.itself asked.count)
+          )
+
+// The user that a line means by a number.
+let {pub} meant_by :
+  linux_state -> user_namespace_id -> uid_line -> nat -> option user_id :=
+  | now u line n -> looked_up (uid_map_in_the_kernel now u (last_line line)) n
+
+let looked_up : option uid_map -> nat -> option user_id :=
+  | known n ->
+    elim (
+      | (known : option uid_map) -> option user_id
+    ) none (| (map : uid_map) -> user_of_number map n) known
+
+// Whatever anybody calls after the look.
+let {pub} a_yes_lasts :
+  ∀ {k : type 0} (same : k -> k -> bool) (text : nat -> k) (asked seen : uid_line)
+      (u : user_namespace_id) (a b : linux_state) ->
+    reads_numbers same text -> has_entry (a.user_namespaces u) ->
+    is_shown a u (last_line seen) -> says_yes same text asked seen -> reachable a b ->
+    ∀ (n : nat) -> user_with_number b u n = meant_by a u asked n := opaque
+      | {k : type 0} (same : k -> k -> bool) (text : nat -> k) (asked seen : uid_line)
+        (u : user_namespace_id) (a b : linux_state) (reads : reads_numbers same text)
+        (here : has_entry (a.user_namespaces u)) (shown : is_shown a u (last_line seen))
+        (yes : says_yes same text asked seen) (past : reachable a b) (n : nat) ->
+          onto (
+            | (x : option uid_map) -> looked_up x n = meant_by a u asked n
+          ) (b.uid_maps u) (uid_map_in_the_kernel a u (last_line asked)) (
+            trans ((history_keeps a b past).maps u here shown.there) (
+              carry (
+                | (l : uid_line) ->
+                  a.uid_maps u = uid_map_in_the_kernel a u (last_line l)
+              ) (yes_is_right same text asked seen reads yes) shown.same
+            )
+          ) refl

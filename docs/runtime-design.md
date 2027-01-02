@@ -164,6 +164,7 @@ sequenceDiagram
   participant S as start
   C->>K: spawn（1 回の clone で User、UTS などを作る）
   C->>K: write_maps
+  K->>K: hear_mapped（自分の対応表を読んで判定する）
   K->>K: check_name（自分の Namespace を見て判定する）
   K->>K: set_name
   K->>C: say_ready
@@ -317,6 +318,7 @@ lyrun の 3 本のプログラムだけでなく、`verify` を通るすべて�
 | `publish` | 許可のファイルを開いて閉じる |
 | `kill_child`、create の `give_up` | コンテナのフォルダを開いて閉じる |
 | `hear_born` | `close` 2 回 |
+| `hear_mapped` | `/proc/self/uid_map` と `/proc/self/gid_map` を、1 つずつ開いて閉じる |
 | `check_name` | `/proc/self/ns` のファイルを 2 つ開く。UTS の所有者を開く |
 | `lock_down` | `setresuid`、root でなければ `capset`、`no_new_privs` を付ける `prctl` |
 | `run` | `execve` |
@@ -409,7 +411,7 @@ bounding は、まだ落とさない。`no_new_privs` が付いた Task は、`e
 | `execve` に成功したかの報告 | | ○ `hear_run` で結果を待つ | ○ 失敗と、直前の強制終了を試す | |
 | `clone`、`sethostname` の効果 | ○ | | 記録と照合（段階 1 から） | |
 | ファイル、`uid_map`、`execve` の効果 | ○ Linux Model に足し、命令ごとの列に入れた | | 記録と照合 | |
-| 対応表が求めたとおりか | | ○ 子が `/proc/self/uid_map` を読む | | |
+| 対応表が求めたとおりか | ○ 判定が真なら、その後も uid は設定のユーザーを指す | ○ 子が読み、`is_the_line` で判定する | ○ 違う対応表と、書かれていない対応表を試す | 読み方を信頼する。gid の証明は無い |
 | UTS を所有する User Namespace | ○ 判定が真なら安全である | ○ `may_rename` で判定する | ○ 誤った子の作り方を試す | 読み方を信頼する |
 | `execve` の後の capability | ○ 判定が真なら上限を超えない | ○ `run` の直前に `may_run` で判定する | | 読み方を信頼する |
 | 残った fd | | ○ `run` の直前に読む | | |
@@ -419,8 +421,25 @@ bounding は、まだ落とさない。`no_new_privs` が付いた Task は、`e
 | Linux Model と実際の Linux の一致 | | | ○ | ○ |
 | Lyren の検査器とコンパイラ、カーネル | | | | ○ |
 
-実行時検査は命令として足す。例えば対応表の検査は、成功すると「対応表が正しい」という事実を与える。
-その事実を `set_name` の前提にすれば、検査を飛ばしたプログラムは `verify` を通らない。
+実行時検査が成功すると、命令が事実を与える。その事実を後の命令の前提にすると、検査を飛ばしたプログラムは `verify` を通らない。
+
+### 対応表の判定
+
+子は `hear_mapped` で、対応表を書いたという知らせを待つ。そのあと自分の対応表を読み、設定と同じかを判定する。新しい命令にしなかったのは、「対応表が書かれた」という事実を、この命令がもう与えているためである。
+`lock_down` は、その事実を前提にする。
+
+> `is_the_line` が真である ⇔ 読んだ行の 3 つの番号が、設定の番号と同じである
+
+`runtime/decisions/asked_users.lyr` の `a_yes_lasts` で、次のことを証明した。
+
+> 判定が真なら、その後に誰が何を呼んでも、その User Namespace の uid は、設定がその番号で指したユーザーを指す
+
+`setresuid` は、この対応で番号をユーザーに直す。
+
+- **省略できないこと**: 実行側の `become` は、判定が真のときにしか作れない値 `right_users` を受け取る。`set_name` と同じ方法である。
+- **信頼すること**: `/proc/self/uid_map` が、今ある対応表を、親の User Namespace から見た番号で示すこと。2 つの文字列が同じなら、同じ番号であること。
+- **gid**: 実行側は `gid_map` も同じ関数で判定する。Linux Model に Group が無いので、意味は証明していない。
+- **実行全体の定理との関係**: `lyrun_is_safe` は、この判定の結果をまだ使っていない。`verify` が言うのは、`lock_down` の前に必ず `hear_mapped` が成功することまでである。
 
 ## 最初のリリースが対応する設定
 

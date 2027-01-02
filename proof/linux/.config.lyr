@@ -3,6 +3,7 @@ let env.std.build.(full, lib, package)
 let {pub} linux := package (
   targets := [
     lib (name := "rename",   source := "runtime/decisions/rename.lyr"),
+    lib (name := "users",    source := "runtime/decisions/users.lyr"),
     lib (name := "programs", source := "runtime/programs.lyr"),
   ],
   dialect := full,

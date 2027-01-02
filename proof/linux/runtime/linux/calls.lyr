@@ -61,7 +61,7 @@ let {pub} calls_of : settings -> closed -> role -> instruction -> call_list :=
       )
     ) no_call (opens false (closes d.first no_call)) (clears_up d me) (
       closes d.first (closes d.second no_call)
-    ) no_call (
+    ) (opens false (closes d.first (opens false (closes d.first no_call)))) (
       then_call (
         open_my_namespace of_user,
         then_call (

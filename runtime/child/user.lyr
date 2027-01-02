@@ -1,15 +1,23 @@
-// Who the process is, and what it may still get.
+// Who the process is, and what it may still get. A number is a user only by the maps of the
+// user namespace, so become asks for right_users, and only a yes of is_the_line makes one.
 let env.core.(
-  effect.(diverge, fail),
+  bool.(bool, decide_bool, false, true),
+  effect.(attempt, diverge, fail),
+  failure.(oom),
+  mem.(alloc, ref),
   num.(i32, i64, u32, u64),
   ptr.(unsafe),
-  text.(str),
+  result.(err, ok),
+  text.(str, string),
+  universe.(type),
 )
+let env.std.(fs, list.(cons, list, nil), text.(words))
 let env.package.(
   linux.abi.(linux),
   linux.memory.(put_byte, room, text_at),
-  linux.trouble.(done, trouble),
+  linux.trouble.(done, no_memory, of_file, other_users, trouble),
 )
+let env.deps.linux.runtime.decisions.users.(is_the_line)
 
 let c_setgroups : u64 -> u64 -> i32 / unsafe := foreign (symbol := "setgroups", ..linux)
 
@@ -33,8 +41,43 @@ let c_prctl : i32 -> u64 -> u64 -> u64 -> u64 -> i32 / unsafe := foreign (
   ..linux
 )
 
-let {super} become : u32 -> u32 -> () / unsafe, fail trouble :=
-  | uid gid -> (
+// It lasts, since Linux takes a map only once, see a_yes_lasts in
+// proof/linux/runtime/decisions/asked_users.lyr.
+let {super} right_users : type 0 := (
+  | seen
+)
+
+// Both are lines as the files have them. The model has no groups, so for theirs there is no
+// more than the same question.
+let {super} are_they_right :
+  str -> str -> right_users / fs.read, alloc, diverge, fail trouble :=
+  | of_users of_groups ->
+    match with (
+      attempt oom
+    ) (
+      is_there "/proc/self/uid_map" of_users ∧ is_there "/proc/self/gid_map" of_groups
+    ) with
+      | ok true  -> seen
+      | ok false -> fail other_users
+      | err _    -> fail no_memory
+
+let is_there : str -> str -> bool / fs.read, alloc, fail oom, fail trouble :=
+  | path asked -> match fs.read_to_string "${path}" with
+    | err e   -> fail (of_file e)
+    | ok text -> match (numbers asked, numbers (string.view text)) with
+      | (cons (c, cons (o, cons (i, nil))), cons (c1, cons (o1, cons (i1, nil)))) ->
+        is_the_line (
+          | a b -> decide_bool (string.view a = string.view b)
+        ) (| a b -> a ∧ b) i o c i1 o1 c1
+      // No line or a second one.
+      | _ -> false
+
+// The last one comes first.
+let numbers : str -> list string / alloc, fail oom :=
+  | line -> words (| (before : list string) (n : str) -> cons ("${n}", before)) nil line
+
+let {super} become : right_users -> u32 -> u32 -> () / unsafe, fail trouble :=
+  | seen uid gid -> (
     done (i64 (c_setgroups 0 0));
     done (i64 (c_setresgid gid gid gid));
     done (i64 (c_setresuid uid uid uid))
