@@ -1,0 +1,85 @@
+// The child leaves the files of the host. None of this is in the model of Linux yet.
+let env.core.(
+  effect.(diverge, fail),
+  num.(i32, i64, u32, u64),
+  ptr.(unsafe),
+  text.(str),
+)
+let env.package.(
+  linux.abi.(linux),
+  linux.memory.(text_at),
+  linux.trouble.(done, trouble),
+)
+
+let c_mount : u64 -> u64 -> u64 -> u64 -> u64 -> i32 / unsafe := foreign (
+  symbol := "mount",
+  ..linux
+)
+
+let c_umount : u64 -> i32 -> i32 / unsafe := foreign (symbol := "umount2", ..linux)
+
+let c_realpath : u64 -> u64 -> u64 / unsafe := foreign (symbol := "realpath", ..linux)
+
+let c_chdir : u64 -> i32 / unsafe := foreign (symbol := "chdir", ..linux)
+
+let c_mkdir : u64 -> u32 -> i32 / unsafe := foreign (symbol := "mkdir", ..linux)
+
+let c_mknod : u64 -> u32 -> u64 -> i32 / unsafe := foreign (symbol := "mknod", ..linux)
+
+let c_setfsuid : u32 -> i32 / unsafe := foreign (symbol := "setfsuid", ..linux)
+
+let c_setfsgid : u32 -> i32 / unsafe := foreign (symbol := "setfsgid", ..linux)
+
+// The C library has no function for pivot_root, which is the call 155.
+let c_syscall : i64 -> u64 -> u64 -> u64 -> u64 -> u64 -> i64 / unsafe := foreign (
+  symbol := "syscall",
+  ..linux
+)
+
+// The paths below the new root are looked up only after the switch: a link in the root file
+// system could lead them to the host before.
+let {super} enter_root : str -> u32 -> u32 -> () / unsafe, diverge, fail trouble :=
+  | "/" _ _ -> ()
+  | root uid gid -> (
+    // Private and recursive, so the host sees none of the mounts.
+    mounted "none" "/" "none" 0x44000 "";
+    // The path may be relative, and the next step leaves the directory it starts from.
+    let new := found (c_realpath (text_at root) 0);
+    done (i64 (c_mount new new (text_at "none") 0x5000 (text_at "")));
+    // The devices come from here. The switch moves only who stands at the root itself.
+    done (i64 (c_chdir (text_at "/dev")));
+    done (c_syscall 155 new new 0 0 0);
+    // Linux makes no file for a user that the container has not. lock_down sets all the users.
+    let _ := c_setfsgid gid;
+    let _ := c_setfsuid uid;
+    // They are there already, or the mounts fail.
+    let _ := c_mkdir (text_at "/proc") 0x16d;
+    let _ := c_mkdir (text_at "/dev")  0x1ed;
+    mounted "proc"  "/proc" "proc"  14 "";
+    mounted "tmpfs" "/dev"  "tmpfs" 10 "mode=755,size=64k";
+    device "null"    "/dev/null";
+    device "zero"    "/dev/zero";
+    device "random"  "/dev/random";
+    device "urandom" "/dev/urandom";
+    // The old root lies on top of the new one.
+    done (i64 (c_umount (text_at "/") 2));
+    done (i64 (c_chdir (text_at "/")))
+  )
+
+let found : u64 -> u64 / unsafe, fail trouble :=
+  | 0  -> (
+    done (-1);
+    0
+  )
+  | at -> at
+
+let device : str -> str -> () / unsafe, diverge, fail trouble :=
+  | from to -> (
+    // A plain file, for the mount to lie on.
+    done (i64 (c_mknod (text_at to) 0x81b6 0));
+    mounted from to "none" 0x1000 ""
+  )
+
+let mounted : str -> str -> str -> u64 -> str -> () / unsafe, diverge, fail trouble :=
+  | from to kind flags data ->
+    done (i64 (c_mount (text_at from) (text_at to) (text_at kind) flags (text_at data)))

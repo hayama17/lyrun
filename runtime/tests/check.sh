@@ -71,6 +71,8 @@ END
 }
 launch() {
   out=$(build "$work/tree" runtime/lyrun.lyr) || { echo "FAIL build: $out"; return; }
+  # A container may mount its /proc only if nothing of ours is hidden.
+  ready && container exec "$box" sh -c 'awk "\$5 ~ \"^/proc/\" { print \$5 }" /proc/self/mountinfo | sort -r | while read -r m; do umount "$m"; done'
   ready && out=$(on_linux tree 'sh runtime/tests/launch.sh "$PWD/x"'); echo "${out:-FAIL launch: nothing ran}"
 }
 

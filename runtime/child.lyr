@@ -23,6 +23,7 @@ let env.package.(
   report.(status_of),
   linux.trouble.(ended_early, not_its_own, not_my_part, of_linux, other_users, trouble),
   child.program.(execve),
+  child.root.(enter_root),
   child.user.(
     are_they_right, become, bound_by, go_to, keep_only, no_new_privs, right_users,
   ),
@@ -76,7 +77,11 @@ let step :
     | set_name    -> match (mine, ref l.wanted.hostname) with
       | (some given, some name) -> rename_myself given (string.view name)
       | _                       -> fail not_its_own
-    | say_ready   -> tell l.child.tells 0
+    // shortcut: the switch is no instruction of its own, until the proofs have one for it.
+    | say_ready   -> (
+      enter_root (string.view l.wanted.root) l.wanted.uid l.wanted.gid;
+      tell l.child.tells 0
+    )
     | hear_published -> told l.child.hears
     | take_permit    -> told l.go
     | lock_down -> match users with

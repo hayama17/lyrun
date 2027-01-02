@@ -447,6 +447,19 @@ bounding からは、`config.json` に無い capability を外す。外すには
 
 `runtime/linux/program_files.lyr` の `the_program_has_no_more` は、その `execve` が成功すると、プログラムの表に 3 番以降が無いことを言う。
 
+### rootfs に切り替える
+
+子は、`say_ready` で準備ができたと伝える前に、`runtime/child/root.lyr` の `enter_root` で rootfs に切り替わる。失敗は `create` の失敗になる。
+
+1. マウントの変更がホストに伝わらないようにし、rootfs を自分自身に bind mount する
+2. ホストの `/dev` に移ってから、`pivot_root` で root を切り替える
+3. 新しい `/proc` と `/dev` をマウントし、`/dev` に `null`、`zero`、`random`、`urandom` を置く
+4. 古い root を外す
+
+- **`/proc` と `/dev` を切り替えの後に作る理由**: rootfs の中の `/proc` が symlink だと、切り替えの前ではホストのパスに行き着く。切り替えの後なら、行き着く先は rootfs の中である。
+- **`setfsuid` を呼ぶ理由**: Linux は、コンテナに無いユーザーが `/dev` にファイルを作ることを断る。Linux Model は、ファイル用のユーザーが実効ユーザーと同じだと仮定している。`lock_down` までの間は、この仮定が成り立たない。その間に、子はファイルを開かない。
+- **まだモデルに無いこと**: マウント、root、cwd。ここで呼ぶ syscall は、`runtime/linux/calls.lyr` の列にも無い。
+
 ### コンテナのプログラムが始まるときの状態
 
 `execve` を呼ぶときに成り立つべきことを、`runtime/linux/container_ready.lyr` の `container_ready` に 1 つにまとめた。rootfs などの保証は、ここに項目を足していく。
@@ -486,8 +499,7 @@ bounding からは、`config.json` に無い capability を外す。外すには
 
 ### 言わないこと
 
-- ホストのファイルから隔離されているとは言わない。Mount Namespace は分けるが、rootfs をまだ切り替えないためだ。
-- ホストのプロセスが見えないとは言わない。`/proc` がまだホストのものだからである。
+- ホストのファイルとプロセスが見えないことは、証明していない。rootfs に切り替わることは、テストだけで確かめている。
 - 起動がいつか終わることは言わない。
 - start が成功と報告したとき、コンテナのプログラムが始まっていることは、定理としては言わない。テストで確かめる。
 - カーネルのバグ、サイドチャネル、資源の使い切りは扱わない。
@@ -532,7 +544,7 @@ bounding からは、`config.json` に無い capability を外す。外すには
 
 ## 最初のリリースが対応する設定
 
-今は、下の表の Namespace を作る。`root.path` は `/` だけを受け付ける。
+今は、下の表の Namespace を作る。`root.path` が `/` なら、ホストのファイルをそのまま使う。
 
 | 設定 | 扱い |
 | --- | --- |
@@ -540,7 +552,9 @@ bounding からは、`config.json` に無い capability を外す。外すには
 | `uts`、`network`、`mount`、`pid`、`ipc` | 新しく作るものだけ |
 | 既存の Namespace への `path` | 拒否する |
 | `hostname` | 省略できる。指定するなら `uts` も要る。OCI の仕様より厳しい、lyrun の制限である |
-| `root.path`、`process.args`、`env`、`cwd` | 対応する |
+| `root.path` | 対応する。`/` 以外には、`mount` と `pid` の Namespace が要る。相対パスは bundle から始まる |
+| `root.readonly` | 拒否する |
+| `process.args`、`env`、`cwd` | 対応する |
 | `process.noNewPrivileges` | `true` を必須にする |
 | `uidMappings`、`gidMappings` | 1 行だけ |
 | seccomp、cgroup、hooks、追加の `mounts` | 拒否する |
@@ -640,6 +654,6 @@ OCI の仕様にある項目で対応しないものは、エラーにする。
 | 課題 | 構造を変えない理由 | 段階 |
 | --- | --- | --- |
 | `request` とプログラムの対応を証明していない | 選択は「名前の有無」の 1 つだけである | 3 |
-| rootfs の処理を新しい構造に移していない | 命令を足す形になる | 3 |
+| rootfs の切り替えが、独立した命令になっていない | 命令を足す形になる | 3 |
 | `kill` と `delete` のときの pid の取り違え | 起動のプログラムの外にある。pidfd と開始時刻で防ぐ | 5 |
 | Mount Namespace の中身が Linux Model に無い | Linux Model の拡張で、Runtime Model は変わらない | 6 |

@@ -7,7 +7,7 @@ hostname host
 bundle() { # args, hostname member, namespaces, cwd, size of the map, uid, its number outside, capabilities
   mkdir -p "b$n"
   cat >"b$n/config.json" <<END
-{"ociVersion":"1.2.1","root":{"path":"/"},${2-\"hostname\":\"inside\",}
+{"ociVersion":"1.2.1","root":{"path":"${root-/}"},${2-\"hostname\":\"inside\",}
  "process":{"cwd":"${4-/}","noNewPrivileges":true,$8"args":$1,"env":["A=yes"],"user":{"uid":${6-0},"gid":0}},
  "linux":{"namespaces":[{"type":"user"}${3-,{\"type\":\"uts\"\}}],
   "uidMappings":[{"containerID":${6-0},"hostID":${7-1000},"size":${5-10}}],"gidMappings":[{"containerID":0,"hostID":1000,"size":10}]}}
@@ -55,6 +55,43 @@ start 0
 mounted
 5
 0"
+
+# A root of its own. Nothing of the host is there but the four devices. The link would lead a
+# mount to the host, were it looked up before the switch.
+next; mkdir -p "b$n/rootfs/inner" "b$n/rootfs/tmp" /inner; cp -a /bin /lib "b$n/rootfs"; ln -s /inner "b$n/rootfs/proc"
+chown -hR 1000:1000 "b$n/rootfs"; touch /outside
+root=rootfs bundle '["/bin/sh","-c","exec >/tmp/out 2>&1; b=/bin/busybox; echo $$; ls /; ls /proc | grep -c ^[0-9]; $b cut -d\" \" -f5 /proc/self/mountinfo | $b sort; echo x >/dev/null && $b head -c 3 /dev/urandom | $b wc -c; mount -t tmpfs x /tmp || echo refused; pwd"]' \
+  '' ',{"type":"uts"},{"type":"network"},{"type":"mount"},{"type":"ipc"},{"type":"pid"}'
+{ create; start; sleep 1; cat "b$n/rootfs/tmp/out"; ls /inner | wc -l; mount | grep -c "b$n"; } |
+  check "a container has only the files of its root" "create 0
+start 0
+1
+bin
+dev
+inner
+lib
+proc
+tmp
+3
+/
+/dev
+/dev/null
+/dev/random
+/dev/urandom
+/dev/zero
+/inner
+3
+mount: permission denied (are you root?)
+refused
+/
+0
+0"
+
+next; root=none bundle '["/bin/true"]' '' ',{"type":"mount"},{"type":"pid"}'
+{ create; left; } | check "no such root" "lyrun: child: say_ready: error 2 of Linux
+lyrun: create: hear_ready: the other process ended before it answered
+create 1
+host is host"
 
 # CAP_KILL and CAP_BPF, which are the bits 5 and 39.
 next; two='["CAP_KILL","CAP_BPF"]'

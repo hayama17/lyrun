@@ -73,7 +73,7 @@ Lyren を上げる変更と、証明を足す変更は、別の PR に分ける�
 
 照合の方法と、分かった違いは [linux-model.md](linux-model.md) の「実装の記録と、モデルとの照合」に書いた。
 
-古い `lyrun ROOTFS COMMAND` は、段階 2 の途中で消した。段階 3 が終わるまで、rootfs に切り替えられる lyrun は無い。
+古い `lyrun ROOTFS COMMAND` は、段階 2 の途中で消した。今の lyrun は、段階 3 で足した `runtime/child/root.lyr` で rootfs に切り替える。
 
 ## 段階 2: 仮定を証明に置き換える
 
@@ -116,7 +116,8 @@ Linux Model と実際の Linux の一致は、定理の内部の仮定ではな�
 足す条件は、設計書の「崩れ方で確かめ方を変える」の表で分けてから、`container_ready` の項目にする。
 
 - [x] Mount、PID、IPC の Namespace を `spawn` に足す
-- [ ] rootfs への切り替えを命令として足す
+- [x] rootfs に切り替える。`runtime/child/root.lyr` にあり、テストだけで確かめている
+- [ ] 切り替えを独立した命令にする。今は `say_ready` の処理の中にある
 - [x] `config.json` の capability を受け付け、段階 2 の上限に使う。受け付ける形は、[設計書](runtime-design.md)の「`run` の直前と、`execve` の後」にある
 - [x] 余分な fd を閉じる処理を `run` に入れる。3 番以降に close-on-exec を付け、`execve` で閉じる
 - [x] `run` の直前に、fd を読み直す検査を足す

@@ -52,7 +52,7 @@ let usage : () -> u32 / io, alloc :=
 let created : str -> str -> u32 / changes :=
   | id bundle -> match fs.read_to_string "${bundle}/config.json" with
     | err cause -> no "lyrun: config.json: ${reason cause}"
-    | ok source -> match with (attempt refusal) (request_of (string.view source)) with
+    | ok source -> match with (attempt refusal) (request_of bundle (string.view source)) with
       | err (refused what) -> no "lyrun: config.json: ${what}"
       | ok wanted -> match with (attempt trouble) (create id wanted) with
         | ok status -> status

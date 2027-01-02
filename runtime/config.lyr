@@ -19,6 +19,8 @@ let env.std.(
 )
 
 let {pub} request := (
+  // Where the files of the container are, or / for those of the host.
+  root     : string,
   hostname : option string,
   flags    : u64,
   uid_map  : string,
@@ -37,19 +39,20 @@ let {pub} refusal := (
   | refused string
 )
 
-let {pub} request_of : str -> request / alloc, fail oom, fail refusal :=
-  | source -> match with (attempt json.problem) (json.parse source) with
+let {pub} request_of : str -> str -> request / alloc, fail oom, fail refusal :=
+  | bundle source -> match with (attempt json.problem) (json.parse source) with
     | err why -> fail (refused (json.message why))
-    | ok c    -> from_json (ref c)
+    | ok c    -> from_json bundle (ref c)
 
 let may_refuse : effect := (alloc, fail oom, fail refusal)
 
 let no : str -> str -> a / may_refuse :=
   | what why -> fail (refused "${what} ${why}")
 
-// shortcut: no root file system and no mounts, until stage 3 of docs/runtime-plan.md.
+// shortcut: no mounts but the fixed ones of child/root.lyr, until stage 5 of
+// docs/runtime-plan.md.
 let unsupported := """
-  /domainname /hooks /mounts
+  /domainname /hooks /mounts /root/readonly
   /linux/cgroupsPath /linux/devices /linux/intelRdt /linux/maskedPaths
   /linux/memoryPolicy /linux/mountLabel /linux/netDevices /linux/personality
   /linux/readonlyPaths /linux/resources /linux/rootfsPropagation /linux/seccomp
@@ -71,15 +74,12 @@ let none_of : ref json -> () -> str -> () / may_refuse :=
     | some (members nil)   -> ()
     | _                    -> no name "is not supported"
 
-let from_json : ref json -> request / may_refuse :=
-  | c -> (
+let from_json : str -> ref json -> request / may_refuse :=
+  | bundle c -> (
     words (none_of c) () unsupported;
     match the_text "/ociVersion" c with
       | "1.${_}" -> ()
       | _        -> no "/ociVersion" "is not 1.x";
-    match the_text "/root/path" c with
-      | "/" -> ()
-      | _   -> no "/root/path" "is not /, and another root is not supported yet";
     match json.find "/process/noNewPrivileges" c with
       | some (flag true) -> ()
       | _                -> no "/process/noNewPrivileges" "is not true";
@@ -90,6 +90,7 @@ let from_json : ref json -> request / may_refuse :=
       | _ -> no "/linux/namespaces" "has not one user";
     let uts := count "uts" kinds;
     request (
+      root     := the_root bundle (count "mount" kinds) (count "pid" kinds) c,
       hostname := name_of uts c,
       // The user namespace is always there.
       flags := 0x10000000
@@ -160,6 +161,18 @@ let is_kind : str -> ref json -> u32 :=
   | kind n -> match json.member "type" n with
     | some (text t) when string.view t = kind -> 1
     | _                                       -> 0
+
+// Linux lets a container mount its /proc only with PIDs of its own.
+let the_root : str -> u32 -> u32 -> ref json -> string / may_refuse :=
+  | bundle mounts pids c -> match (the_text "/root/path" c, mounts, pids) with
+    | ("/", _, _)  -> "/"
+    | ("", _, _)   -> no "/root/path" "is empty"
+    | (path, 1, 1) -> from_bundle bundle path
+    | _            -> no "/root/path" "needs a mount and a pid namespace"
+
+let from_bundle : str -> str -> string / alloc, fail oom :=
+  | _ "/${path}" -> "/${path}"
+  | bundle path  -> "${bundle}/${path}"
 
 let name_of : u32 -> ref json -> option string / may_refuse :=
   | uts c -> match (json.member "hostname" c, uts) with

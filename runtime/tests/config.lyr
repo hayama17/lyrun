@@ -11,18 +11,29 @@ let env.std.(list, testing.(expect, it, suite))
 let env.package.config.(refusal, refused, request_of)
 
 let told : str -> string / state, alloc, diverge, fail oom :=
-  | source -> match with (attempt refusal) (request_of source) with
+  | source -> match with (attempt refusal) (request_of "/b" source) with
     | err (refused why) -> why
     | ok r -> (
       let name := match ref r.hostname with
         | some n -> string.view n
         | none   -> "-";
-      "${name}, flags ${r.flags}, maps ${r.uid_map} and ${r.gid_map}, runs as ${r.uid} ${r.gid} with ${r.capabilities}, ${list.size r.args} args, ${list.size r.env} env, in ${r.cwd}"
+      "${name}, flags ${r.flags}, maps ${r.uid_map} and ${r.gid_map}, runs as ${r.uid} ${r.gid} with ${r.capabilities}, ${list.size r.args} args, ${list.size r.env} env, in ${r.cwd} of ${r.root}"
     )
 
 let config : str -> str -> str -> string / state, alloc, diverge, fail oom :=
   | top process linux ->
     "{\"ociVersion\":\"1.2.1\",\"root\":{\"path\":\"/\"},${top}\"process\":{\"cwd\":\"/\",\"noNewPrivileges\":true,${process}\"user\":{\"uid\":0,\"gid\":0}},\"linux\":{${linux}\"uidMappings\":[{\"containerID\":0,\"hostID\":5,\"size\":9}],\"gidMappings\":[{\"containerID\":0,\"hostID\":6,\"size\":9}]}}"
+
+let rooted : str -> str -> string / state, alloc, diverge, fail oom :=
+  | path kinds -> with_path path (string.view (config "" args kinds))
+
+let with_path : str -> str -> string / alloc, fail oom :=
+  | path whole -> match whole with
+    | "${before}\"path\":\"/\"${after}" -> "${before}\"path\":\"${path}\"${after}"
+    | _                                 -> "no root"
+
+let all :=
+  "\"namespaces\":[{\"type\":\"user\"},{\"type\":\"mount\"},{\"type\":\"pid\"}],"
 
 let args := "\"args\":[\"/bin/sh\",\"-c\"],"
 
@@ -33,7 +44,7 @@ let main :=
     with it "a name and two arguments"
       expect (
         told (string.view (config "\"hostname\":\"inside\"," args both))
-      ) "inside, flags 335544320, maps 0 5 9 and 0 6 9, runs as 0 0 with 0, 2 args, 0 env, in /"
+      ) "inside, flags 335544320, maps 0 5 9 and 0 6 9, runs as 0 0 with 0, 2 args, 0 env, in / of /"
     with it "a network and no name"
       expect (
         told (
@@ -43,7 +54,7 @@ let main :=
               "\"namespaces\":[{\"type\":\"network\"},{\"type\":\"user\"}],"
           )
         )
-      ) "-, flags 1342177280, maps 0 5 9 and 0 6 9, runs as 0 0 with 0, 1 args, 1 env, in /"
+      ) "-, flags 1342177280, maps 0 5 9 and 0 6 9, runs as 0 0 with 0, 1 args, 1 env, in / of /"
     with it "every type of namespace that there is"
       expect (
         told (
@@ -53,7 +64,7 @@ let main :=
               "\"namespaces\":[{\"type\":\"pid\"},{\"type\":\"ipc\"},{\"type\":\"mount\"},{\"type\":\"network\"},{\"type\":\"uts\"},{\"type\":\"user\"}],"
           )
         )
-      ) "-, flags 2080505856, maps 0 5 9 and 0 6 9, runs as 0 0 with 0, 2 args, 0 env, in /"
+      ) "-, flags 2080505856, maps 0 5 9 and 0 6 9, runs as 0 0 with 0, 2 args, 0 env, in / of /"
     with it "a type twice"
       expect (
         told (
@@ -67,7 +78,7 @@ let main :=
     with it "names of a later version"
       expect (
         told (string.view (config "\"new_in_1.9\":1,\"mounts\":[]," args both))
-      ) "-, flags 335544320, maps 0 5 9 and 0 6 9, runs as 0 0 with 0, 2 args, 0 env, in /"
+      ) "-, flags 335544320, maps 0 5 9 and 0 6 9, runs as 0 0 with 0, 2 args, 0 env, in / of /"
     with it "a name without uts"
       expect (
         told (
@@ -118,6 +129,18 @@ let main :=
           )
         )
       ) "/linux/seccomp is not supported"
+    with it "a root of its own"
+      expect (
+        told (string.view (rooted "rootfs" all))
+      ) "-, flags 805437440, maps 0 5 9 and 0 6 9, runs as 0 0 with 0, 2 args, 0 env, in / of /b/rootfs"
+      expect (
+        told (string.view (rooted "/r" all))
+      ) "-, flags 805437440, maps 0 5 9 and 0 6 9, runs as 0 0 with 0, 2 args, 0 env, in / of /r"
+    with it "a root without the namespaces for it"
+      expect (
+        told (string.view (rooted "/r" both))
+      ) "/root/path needs a mount and a pid namespace"
+      expect (told (string.view (rooted "" all))) "/root/path is empty"
     with it "no program"
       expect (
         told (string.view (config "" "\"args\":[]," both))
@@ -148,7 +171,7 @@ let main :=
               both
           )
         )
-      ) "-, flags 335544320, maps 0 5 9 and 0 6 9, runs as 0 0 with 1099511627777, 1 args, 0 env, in /"
+      ) "-, flags 335544320, maps 0 5 9 and 0 6 9, runs as 0 0 with 1099511627777, 1 args, 0 env, in / of /"
     with it "a capability that Linux has not"
       expect (
         told (

@@ -11,8 +11,8 @@
 
 ## 今の状態
 
-- OCI の `config.json` から `create` と `start` ができる。入口は `runtime/lyrun.lyr` である。rootfs はまだ扱わない
-- 古い `lyrun ROOTFS COMMAND` は消した。rootfs への切り替えと権限を落とす処理の C は、commit `d5ae6c7` の `runtime/sys.c` で読める
+- OCI の `config.json` から `create` と `start` ができる。入口は `runtime/lyrun.lyr` である。rootfs には `runtime/child/root.lyr` で切り替える
+- 古い `lyrun ROOTFS COMMAND` は消した。その C は、commit `d5ae6c7` の `runtime/sys.c` で読める
 - `./test.sh` は 32 項目すべて合格した。Mac 上の `container`（Rosetta）と、GitHub Actions の x86-64 の Linux の両方で動かしている
 - GitHub の repo は https://github.com/hayama17/lyrun で、公開している
 - 説明用のスライド: https://claude.ai/artifact/SBDkVWQHNSAQZHKqNJUhhc
@@ -74,7 +74,7 @@ Runtime と Properties まで書いた。起動が成功すれば、コンテナ
 - コンテナの Task が届く範囲は、User Namespace の木の中の場所で定義した（`model/container.lyr` の `confined`）
 - ソケットで fd を送る操作は、先に足さなくてよいと判断した。`confined` は、持っている fd について何も言わないためだ
 
-Runtime の設計は [docs/runtime-design.md](docs/runtime-design.md) で確定した。[docs/runtime-plan.md](docs/runtime-plan.md) の段階 0 は終わり、証明は `proof/linux/runtime/` にある。段階 1 は、`create` と `start` が動き、`clone` と `sethostname` をモデルと照合し、実機の x86-64 の CI で動かすところまで終わった。段階 2 では、Linux Model に `open_other`、uid の対応表、`setresuid`、`prctl`、`execve` を足した。命令の意味も syscall の列に差し替えた。`lock_down` は、root でない uid の capability を空にする。uid の対応表は、子が `hear_mapped` で判定する。`run` の直前の判定も共有した。`execve` を呼ぶときに隔離、権限、ユーザーがそろっていることは、`ready_at_execve` で証明した。段階 2 は終わった。段階 3 では、capability、余分な fd、Mount・PID・IPC の Namespace まで進み、次は rootfs への切り替えである。
+Runtime の設計は [docs/runtime-design.md](docs/runtime-design.md) で確定した。[docs/runtime-plan.md](docs/runtime-plan.md) の段階 0 は終わり、証明は `proof/linux/runtime/` にある。段階 1 は、`create` と `start` が動き、`clone` と `sethostname` をモデルと照合し、実機の x86-64 の CI で動かすところまで終わった。段階 2 では、Linux Model に `open_other`、uid の対応表、`setresuid`、`prctl`、`execve` を足した。命令の意味も syscall の列に差し替えた。`lock_down` は、root でない uid の capability を空にする。uid の対応表は、子が `hear_mapped` で判定する。`run` の直前の判定も共有した。`execve` を呼ぶときに隔離、権限、ユーザーがそろっていることは、`ready_at_execve` で証明した。段階 2 は終わった。段階 3 では、capability、余分な fd、Mount・PID・IPC の Namespace、rootfs への切り替えまで動く。切り替えを独立した命令にして証明に入れることは、まだである。
 
 照合の方法は [docs/linux-model.md](docs/linux-model.md) の「実装の記録と、モデルとの照合」にある。
 

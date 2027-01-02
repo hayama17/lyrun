@@ -8,7 +8,7 @@ lyrun create ID BUNDLE
 lyrun start ID
 ```
 
-`BUNDLE` は、OCI の `config.json` があるフォルダである。rootfs への切り替えはまだ無い。
+`BUNDLE` は、OCI の `config.json` があるフォルダである。`root.path` が `/` 以外なら、コンテナはその rootfs に切り替わる。
 
 | 場所 | 役割 |
 | --- | --- |
@@ -44,5 +44,5 @@ cd ../lyrun
 ## まだ無いもの
 
 cgroup、seccomp、イメージの取得、外部との通信、OCI の state / kill / delete。
-rootfs への切り替えもまだ無い。コンテナの root が持つ capability は、`config.json` の `capabilities` にあるものだけである。
+rootfs に切り替わることは、証明ではなくテストで確かめている。コンテナの root が持つ capability は、`config.json` の `capabilities` にあるものだけである。
 信頼できないコードの隔離には使わない。
