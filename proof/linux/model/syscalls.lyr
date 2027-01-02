@@ -12,20 +12,20 @@ let env.package.(
   model.access.(
     required_capabilities_covered, different_user_namespace, is_shallow_enough,
     may_create_namespace, may_enter_namespace, may_enter_user_namespace,
-    may_open_task_namespace, may_set_hostname, may_write_hostname_file
+    may_open_task_namespace, may_set_hostname, may_write_hostname_file,
   ),
   model.capable.(user_namespace_depth_or_zero, user_namespace_for_creator),
   model.environment.(environment),
   model.objects.(
     capability, credential, file_descriptor, descriptor_entry, fd_decided, file_table,
     file_target, hostname, namespace_kind, kind_decided, namespace, namespace_file,
-    namespace_id, network, open_file, task_id, task_entry, task_object,
-    user_namespace_file, user_namespace_id, uts
+    namespace_id, network, open_file, other_file, task_id, task_entry, task_object,
+    user_namespace_file, user_namespace_id, uts,
   ),
   model.operations.(
     apply_operations, sequence, change_task, create_file_table, create_namespace,
     create_open_file, create_user_namespace, finish_task, nothing, one, operation,
-    operation_sequence, start_task, write_file_table, write_namespace
+    operation_sequence, start_task, write_file_table, write_namespace,
   ),
   model.state.(linux_state),
   model.table.(none, option, put, some),
@@ -40,6 +40,8 @@ let {pub} syscall : type 0 := (
   | write_hostname_file hostname
   // Opening a file in /proc/PID/ns.
   | open_namespace      (target : task_id, which : namespace_selector)
+  // Opening anything else, as a file or a FIFO. The bool is O_CLOEXEC.
+  | open_other          bool
   | close               file_descriptor
   | capset              (permitted : capability -> bool, effective : capability -> bool)
   | exit
@@ -49,7 +51,7 @@ let {pub} syscall : type 0 := (
 let {pub} clone_unshare_flags : type 0 := (
   new_namespace      : namespace_kind -> bool,
   new_user_namespace : bool,
-  new_file_table     : bool
+  new_file_table     : bool,
 )
 
 let {pub} namespace_selector : type 0 := (
@@ -77,7 +79,7 @@ let {pub} errno : type 0 := (
 
 let {pub} syscall_result : type 0 := (
   outcome    : syscall_outcome,
-  operations : operation_sequence
+  operations : operation_sequence,
 )
 
 let {pub} reject_without_operations : errno -> syscall_result :=
@@ -127,6 +129,9 @@ let {pub} dispatch_syscall :
     ) (
       | (m : (target : task_id, which : namespace_selector)) ->
         evaluate_open_namespace world now t o m.target m.which
+    ) (
+      | (close_on_exec : bool) ->
+        evaluate_open world now o (world.can_open_other t) other_file close_on_exec
     ) (| (d : file_descriptor) -> evaluate_close now o d) (
       | (m : (permitted : capability -> bool, effective : capability -> bool)) ->
         evaluate_capset t o m.permitted m.effective
@@ -186,13 +191,13 @@ let {pub} clone_unshare_operations :
       sequence (
         sequence (
           namespace_creation_operations world o f uts     names,
-          namespace_creation_operations world o f network net
+          namespace_creation_operations world o f network net,
         ),
         sequence (
           file_table_copy_operations world f table,
-          one (give (task_after_clone_or_unshare world o f))
-        )
-      )
+          one (give (task_after_clone_or_unshare world o f)),
+        ),
+      ),
     )
 
 let {pub} user_namespace_creation_operations :
@@ -204,7 +209,7 @@ let {pub} user_namespace_creation_operations :
         u := world.candidates.user_namespace,
         o := user_namespace_for_creator o.credential (
           user_namespace_depth_or_zero now.user_namespaces o.credential.user_namespace_id + 1
-        )
+        ),
       )
     )
 
@@ -221,8 +226,8 @@ let {pub} namespace_creation_operations :
           owner_user_namespace_id := (
             credentials_after_clone_or_unshare world o f
           ).user_namespace_id,
-          content := old.content
-        )
+          content := old.content,
+        ),
       )
     )
 
@@ -241,7 +246,7 @@ let {pub} task_after_clone_or_unshare :
     namespaces :=
       | (k : namespace_kind) ->
         when_true (f.new_namespace k) (world.candidates.namespaces k) (o.namespaces k),
-    file_table := when_true f.new_file_table world.candidates.file_table o.file_table
+    file_table := when_true f.new_file_table world.candidates.file_table o.file_table,
   )
 
 let {pub} credentials_after_clone_or_unshare :
@@ -260,7 +265,7 @@ let {pub} credentials_in_user_namespace :
     permitted         :=
       | (c : capability) -> true,
     effective :=
-      | (c : capability) -> true
+      | (c : capability) -> true,
   )
 
 let {pub} evaluate_setns :
@@ -291,8 +296,8 @@ let {pub} evaluate_setns_target :
                 o := (
                   credential := o.credential,
                   namespaces := replace_namespace_membership o.namespaces m.k m.n,
-                  file_table := o.file_table
-                )
+                  file_table := o.file_table,
+                ),
               )
             )
           )
@@ -313,7 +318,7 @@ let {pub} evaluate_setns_target :
                   t := t,
                   o := replace_task_credentials o (
                     credentials_in_user_namespace o.credential u
-                  )
+                  ),
                 )
               )
             )
@@ -348,8 +353,8 @@ let {pub} evaluate_hostname_write :
                 n := o.namespaces uts,
                 o := (
                   owner_user_namespace_id := old.owner_user_namespace_id,
-                  content                 := new
-                )
+                  content                 := new,
+                ),
               )
             )
           )
@@ -362,43 +367,49 @@ let {pub} evaluate_open_namespace :
   | world now t o target which ->
     require_entry_or_fail (lookup_active_task now target) enoent (
       | (whom : task_object) ->
-        require_entry_or_fail (now.file_tables o.file_table) ebadf (
-          | (table : file_table) ->
+        evaluate_open world now o (
+          may_open_task_namespace world now t target
+        ) (selected_namespace_target whom which) false
+    )
+
+let {pub} evaluate_open :
+  environment -> linux_state -> task_object -> bool -> file_target -> bool ->
+    syscall_result :=
+  | world now o allowed target close_on_exec ->
+    require_entry_or_fail (now.file_tables o.file_table) ebadf (
+      | (table : file_table) ->
+        require_condition_or_fail allowed eacces (
+          require_condition_or_fail (all_candidate_ids_are_free world now) enomem (
             require_condition_or_fail (
-              may_open_task_namespace world now t target
-            ) eacces (
-              require_condition_or_fail (all_candidate_ids_are_free world now) enomem (
-                require_condition_or_fail (
-                  slot_is_empty (table world.candidates.descriptor)
-                ) emfile (
-                  succeed_with_operations (
-                    open_namespace_operations world o whom which table
-                  )
-                )
+              slot_is_empty (table world.candidates.descriptor)
+            ) emfile (
+              succeed_with_operations (
+                open_operations world o target close_on_exec table
               )
             )
+          )
         )
     )
 
-let {pub} open_namespace_operations :
-  environment -> task_object -> task_object -> namespace_selector -> file_table ->
+let {pub} open_operations :
+  environment -> task_object -> file_target -> bool -> file_table ->
     operation_sequence :=
-  | world o whom which table ->
+  | world o target close_on_exec table ->
     sequence (
       one (
         create_open_file (
           f := world.candidates.open_file,
-          o := (target := selected_namespace_target whom which, position := 0)
+          o := (target := target, position := 0),
         )
       ),
       one (
         write_file_table (
           f := o.file_table,
           o := put fd_decided table world.candidates.descriptor (
-            some (file := world.candidates.open_file, close_on_exec := false)
-          )
+            some (file := world.candidates.open_file, close_on_exec := close_on_exec)
+          ),
         )
-      )
+      ),
     )
 
 let {pub} selected_namespace_target :
@@ -441,8 +452,8 @@ let {pub} evaluate_capset :
               user              := o.credential.user,
               user_namespace_id := o.credential.user_namespace_id,
               permitted         := permitted,
-              effective         := effective
-            )
+              effective         := effective,
+            ),
           )
         )
       )

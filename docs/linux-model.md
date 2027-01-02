@@ -280,6 +280,7 @@ state_after_syscall = operations を順に適用した状態
 | `sethostname` | `sethostname(2)` | 自分の UTS Namespace に名前を書く |
 | `write_hostname_file` | `/proc/sys/kernel/hostname` を開き、書き、閉じる | 同じ書き込みを、別の権限の判定で行う |
 | `open_namespace` | `/proc/PID/ns/*` を開く | 開いたファイルを作り、fd を 1 つ使う |
+| `open_other` | それ以外のファイルや FIFO を開く | 開いたファイルを作り、fd を 1 つ使う。close-on-exec は fd に付く。何を開いたかは区別しない |
 | `close` | `close(2)` | fd を 1 つ空ける |
 | `capset` | `capset(2)` | capability を減らす |
 | `exit` | `exit(2)` | Task を終える |
@@ -365,7 +366,8 @@ Linux は、空いている中で最小の fd を選ぶ。モデルは、空い�
 
 | 判定 | 状態から導く部分 | Environment に置く部分 | 外せるとき |
 | --- | --- | --- | --- |
-| ほかの Task の `/proc/PID/ns` を開けるか | ユーザーと権限の比較 | その Task が `/proc` に見えるか。dumpable か | PID Namespace と Mount を足したとき |
+| ほかの Task の `/proc/PID/ns` を開けるか | ユーザーと権限の比較 | その Task が `/proc` に見えるか。dumpable か。GID が同じか | PID Namespace と Mount を足したとき |
+| 普通のファイルや FIFO を開けるか | 無し | 道の先にあり、開く権限があるか | Mount を足したとき |
 | ホスト名の sysctl に書けるか | ユーザーが root か | `/proc/sys` が書き込める形で見えるか | Mount を足したとき |
 | User Namespace を作れるか | 深さ | chroot の中か。ユーザーに対応する番号があるか。数の上限 | Mount と UID の対応表を足したとき |
 | User Namespace に入れるか | 権限と、今居る所との違い | スレッドが 1 つか。`fs_struct` を共有していないか | スレッドグループを足したとき |
@@ -391,9 +393,28 @@ Linux 6.18.35 のコンテナで、次の動きがモデルと一致した。
 
 - `dup` と、ソケットで fd を送ること
 - `pidfd` を渡す `setns`
-- `setuid` と `execve`
+- `setresuid` と `execve`。段階 2 で足す
 - `read` と `poll`
+- `pipe`。lyrun は、起動のプログラムより前にだけ使う
 - スレッドを作る `clone`
+
+### GID
+
+GID は状態に持たない。**「判定が GID を見ていないから」では、省く理由にならない。** Linux 6.12 では、次の 3 か所で GID が結果を変える。
+
+| 場所 | GID の影響 | モデルでの扱い |
+| --- | --- | --- |
+| [`execve`](https://github.com/torvalds/linux/blob/v6.12/security/commoncap.c) | 新しい実効 GID が元の実 GID と違うと、setuid と同じ扱いになる。ambient が消え、permitted が切り詰められることがある | `execve` を足すときに、そう扱われるかどうかを Environment から与える |
+| [`ptrace_may_access`](https://github.com/torvalds/linux/blob/v6.12/kernel/ptrace.c) | 同じユーザーでも、GID が違うと `/proc/PID/ns` を開けない | Environment の `shows_task` に含める |
+| `gid_map` と `setgroups` | 書き込みが失敗することがある | 成否だけが問題になる。状態は変わらない |
+
+`execve` で GID が働くと、capability は減るだけである。そのため、どちらの場合も許しておけば、「上限を超えない」という定理には足りる。
+SGID の付いたファイルに限らない。実行する前から実 GID と実効 GID が違う Task でも起きる。
+
+次のことを言いたくなったら、GID を状態に足す。
+
+- ambient が `execve` の後も残ること
+- グループの権限で、ファイルに触れること
 
 fd を送れるようになると、Task が新しいオブジェクトに届く道が増える。隔離性を主張する前に、足すかどうかを決める必要がある。
 

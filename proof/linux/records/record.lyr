@@ -94,7 +94,7 @@ let {pub} spares_the_first : linux_state -> event -> bool :=
       | (new : hostname) -> is_elsewhere now e.by
     ) (
       | (m : (target : task_id, which : namespace_selector)) -> true
-    ) (| (d : file_descriptor) -> true) (
+    ) (| (close_on_exec : bool) -> true) (| (d : file_descriptor) -> true) (
       | (m : (permitted : capability -> bool, effective : capability -> bool)) -> true
     ) true e.call
 
@@ -124,6 +124,8 @@ let {pub} world : bool -> nat -> nat -> nat -> nat -> nat -> environment :=
   | may_make t user names net i -> (
     shows_task :=
       | (t u : task_id) -> true,
+    can_open_other :=
+      | (t : task_id) -> true,
     can_write_proc_sys :=
       | (t : task_id) -> true,
     single_thread_and_private_fs :=

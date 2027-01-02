@@ -271,7 +271,7 @@ lyrun の 3 本のプログラムだけでなく、`verify` を通るすべて�
 | 起動前の Linux の状態が `well_formed` である | `safe_on_linux` と `checked_on_linux` の前提 | 残す |
 | 起動前に、作成側の User Namespace がある | `checked_on_linux` の前提 | 残す。create が fd を開いておくことで満たす |
 | 読んだ番号が同じことと、同じ User Namespace であることが一致する | `checked_on_linux` の前提 `tells_apart` | 残す。比べる間は fd を開いておく |
-| 16 個の命令、失敗した命令、途中の死は「何でもよい到達」である | `acting.lyr` の `does`、`together.lyr` の `stops` | 段階 2 で syscall の意味に置き換える |
+| 16 個の命令、失敗した命令、途中の死は「何でもよい到達」である | `acting.lyr` の `does`、`together.lyr` の `stops` | 段階 2 で syscall の列に置き換える |
 | 外のプロセスは、メッセージを作らず、起動の許可も動かさない | `together.lyr` の `drifts` | 残す。管理ディレクトリの保護で満たす |
 | 起動の許可は 1 つだけで、初めは create が持つ | `begins.lyr` の `at_first` | 残す。管理ディレクトリを新しく作ることで満たす |
 | プロセスと Task の対応は、`clone` が成功したときに決まり、その後は変わらない | `tasks.lyr` の `keeps_tasks` | 残す。pid の取り違えを防ぐことで満たす |
@@ -315,13 +315,66 @@ lyrun の 3 本のプログラムだけでなく、`verify` を通るすべて�
 
 **この仮定は、いくつかの命令では実際の Linux と合わない。** そのため、今の定理を lyrun の実装にそのまま当てはめることはできない。
 
-- パイプ、FIFO、普通のファイルを開くと、fd の表が変わる。Linux Model に、その操作が無い。
 - `execve` は capability を計算し直す。Linux Model に、その操作が無い。
 - uid の対応表が Linux Model の状態に無い。書いても、モデルでは何も起きなかったことになる。
 - `setresuid` は、uid と capability を変える。Linux Model に、その操作が無い。
 
-この 4 つを Linux Model に足して、仮定を証明に置き換える。計画の段階 2 で行う。
-構造は変えなくてよい。命令の意味を「何でもよい到達」から「この syscall」に差し替えるだけで済む。
+この 3 つを Linux Model に足して、仮定を証明に置き換える。計画の段階 2 で行う。
+ファイルと FIFO を開く操作は、`open_other` として足した。
+
+### 命令の意味を syscall の列で書く
+
+段階 2 で、命令の意味を「その Task がこの順に呼ぶ syscall の列」にする。syscall の合間には、ほかの Task が何をしてもよい。
+
+1 つの命令が複数の syscall を呼ぶことがある。途中で失敗しても、それまでの効果は消えない。そこで、3 つの終わり方を同じ列から決める。
+
+| 終わり方 | 意味 |
+| --- | --- |
+| 成功 | 列のすべてに成功した |
+| 失敗 | 列の先頭から何個かに成功し、次の 1 つが失敗した。0 個のこともある |
+| 途中の死 | 列の先頭から何個かに成功し、Task が終わった |
+
+効果が残る例を示す。
+
+| 命令 | 呼ぶ順番 | 途中で失敗したときに残るもの |
+| --- | --- | --- |
+| `write_maps` | `uid_map`、`gid_map`、合図 | `gid_map` で失敗しても、uid の対応表は書かれたままである。2 度は書けないので、やり直せない |
+| `lock_down` | グループ、GID、uid、作業フォルダ、`no_new_privs` | uid だけが変わり、`no_new_privs` が付いていない Task |
+| `find_child` | FIFO を 2 つ開く | 1 つ目の fd |
+| `run` | 合図、`execve` | 合図だけが届いた状態。`execve` が失敗した理由を、続けて送る |
+
+失敗した命令の後に `run` へ進まないことは、プログラムの形から今も証明している。列で書くと、後始末がどの状態から始まるかも正しくなる。
+
+### `run` の直前と、`execve` の後
+
+2 つの権限は違うものである。`execve` は Credential を計算し直すためだ。
+
+| | `run` の直前 | `execve` の後 |
+| --- | --- | --- |
+| どうやって知るか | 子が読む | 読めない。もうコンテナのプログラムが動いている |
+| 何に使うか | 判定の入力 | 定理の結論 |
+| 増えることがあるか | | root が実行したとき、setuid のファイル、capability の付いたファイルで増える |
+
+減ることもある。root でない Task は、普通のプログラムを `execve` すると capability を失う。そのため、片方の値をもう片方の代わりに使わない。
+
+判定は、上限 `limit` と、`run` の直前の Credential から決める。
+
+> `may_run limit` が真である ⇔ `no_new_privs` が付いていて、permitted が `limit` に収まっている
+
+証明したいことは次のとおりである。
+
+> 判定が真だった Task が `execve` に成功したら、その直後の permitted と effective は `limit` に収まっている
+
+根拠は [`cap_bprm_creds_from_file`](https://github.com/torvalds/linux/blob/v6.12/security/commoncap.c) にある。`no_new_privs` が付いていて permitted が増えるときは、元の permitted との共通部分に切り詰める。
+その後で ambient を足すが、ambient は元の permitted に含まれる。含まれないときは、`execve` が `EPERM` で失敗する。
+
+- **判定と `execve` の間**: Credential は、その Task 自身しか変えない。判定の後に、自分で変える命令を挟まないことは、プログラムの形で示す。
+- **省略できないこと**: `run` が起動に使う値は、判定からしか作れないようにする。`set_name` と同じ方法である。
+- **言わないこと**: プログラムが後で新しい User Namespace を作ると、その中ではすべての capability を持つ。上限は、`execve` した User Namespace の中だけの話である。
+
+`limit` は、段階 2 では uid から決める。root なら全部、そうでなければ空とする。段階 3 で `config.json` の capability を使う。
+
+root でない uid では、`lock_down` が先に capability を落とす必要がある。`setresuid` で uid が変わらない設定だと、capability が消えないためである。そのままでは、正しい設定まで判定が拒む。
 
 ### 言わないこと
 
@@ -340,7 +393,8 @@ lyrun の 3 本のプログラムだけでなく、`verify` を通るすべて�
 | ファイル、`uid_map`、`execve` の効果 | 段階 2 で足す | | 記録と照合 | |
 | 対応表が求めたとおりか | | ○ 子が `/proc/self/uid_map` を読む | | |
 | UTS を所有する User Namespace | ○ 判定が真なら安全である | ○ `may_rename` で判定する | ○ 誤った子の作り方を試す | 読み方を信頼する |
-| `no_new_privs`、capability、残った fd | | ○ `run` の直前に読む | | |
+| `execve` の後の capability | 段階 2 で足す。判定が真なら上限を超えない | ○ `run` の直前に `may_run` で判定する | | 読み方を信頼する |
+| 残った fd | | ○ `run` の直前に読む | | |
 | 管理ディレクトリを他人が書けないこと | | ○ 所有者と権限を調べる | | root は信頼する |
 | `request` がプログラムに正しく反映されること | 段階 3 で足す | | ○ | |
 | `perform`、Handler | | | ○ 全命令の失敗を試す | ○ |
@@ -459,7 +513,7 @@ OCI の仕様にある項目で対応しないものは、エラーにする。
 
 | 課題 | 構造を変えない理由 | 段階 |
 | --- | --- | --- |
-| ファイル、`uid_map`、`execve`、`setresuid` が Linux Model に無い | 命令の意味を差し替えるだけで済む | 2 |
+| `uid_map`、`execve`、`setresuid` が Linux Model に無い | 命令の意味を、syscall の列に差し替える形になる | 2 |
 | `request` とプログラムの対応を証明していない | 選択は「名前の有無」の 1 つだけである | 3 |
 | rootfs、capability の処理を新しい構造に移していない | 命令を足す形になる | 3 |
 | `kill` と `delete` のときの pid の取り違え | 起動のプログラムの外にある。pidfd と開始時刻で防ぐ | 5 |

@@ -38,8 +38,9 @@ refuse() {
   turn; refuse "a less powerful task may look" model/access '/^let {pub} may_inspect_as_peer :/,/^$/s/whom.permitted who.effective/who.effective who.effective/' examples/root_cases only_equals_are_open &
   turn; refuse "the environment can grant" model/access '/^let {pub} may_open_task_namespace :/,/^$/s/-> and (/-> or (/' theorems/access may_open_requires_inspection_permission &
   turn; refuse "root needs a capability for the file" model/access '/^let {pub} may_write_hostname_file :/,/^$/s/is_initial_user_root who.user/who.effective sys_admin/' examples/root_cases root_needs_no_capability_for_the_file &
-  turn; refuse "a rename leaves the name as it is" model/syscalls '/^let {pub} evaluate_hostname_write :/,/^$/s/:= new$/:= old.content/' theorems/renaming rename_writes &
+  turn; refuse "a rename leaves the name as it is" model/syscalls '/^let {pub} evaluate_hostname_write :/,/^$/s/:= new,$/:= old.content,/' theorems/renaming rename_writes &
   turn; refuse "clone does not ask if the identities are unused" model/syscalls '/^let {pub} evaluate_clone_or_unshare :/,/^$/s/all_candidate_ids_are_free world now/required_if_requested false (all_candidate_ids_are_free world now)/' proofs/calls/relocate refused_or_done &
+  turn; refuse "opening does not ask if the file is unused" model/syscalls '/^let {pub} evaluate_open :/,/^$/s/all_candidate_ids_are_free world now/true/;s/bool.(bool)/bool.(bool, true)/' proofs/calls/open_namespace open_is_sound &
   turn; refuse "the child shares the descriptors" model/syscalls '/^let {pub} task_after_clone_or_unshare :/,/^$/s/f.new_file_table/false/' proofs/calls/relocation with_home &
   turn; refuse "a new user namespace is as deep as its parent" model/syscalls '/^let {pub} user_namespace_creation_operations :/,/^$/s/ + 1//' proofs/calls/relocation relocation_is_unused &
   turn; refuse "the launch keeps the namespaces of the host" model/runtime '/^let {pub} separate :/,/^)/s/-> true/-> false/' proofs/launch/unsharing rest_is_confined &

@@ -10,21 +10,23 @@ let env.std.(proof.path.(symm), proof.truth.(carry))
 let env.package.(
   model.access.(may_set_hostname, may_write_hostname_file),
   model.environment.(environment),
-  model.objects.(active, capability, file_descriptor, hostname, task_id, task_object),
+  model.objects.(
+    active, capability, file_descriptor, hostname, other_file, task_id, task_object,
+  ),
   model.operations.(finish_task, one),
   model.state.(task_entry_is_active, linux_state, object_id, the_task),
   model.syscalls.(
     succeed_with_operations, eacces, eperm, evaluate_close, evaluate_capset,
-    evaluate_open_namespace, evaluate_hostname_write, namespace_selector
+    evaluate_open, evaluate_open_namespace, evaluate_hostname_write, namespace_selector,
   ),
   model.table.(some),
   proofs.calls.bounded.(bounded_if_same, bounded_if_sound),
   proofs.calls.bounds.(syscall_postconditions, sealed),
   proofs.calls.caller.(
-    closing_is_sound, exit_is_sound, limit_is_sound, rename_is_sound
+    closing_is_sound, exit_is_sound, limit_is_sound, rename_is_sound,
   ),
-  proofs.calls.open_namespace.(look_is_sound),
-  proofs.holding.(reference_closed_with_all_active_tasks),
+  proofs.calls.open_namespace.(look_is_sound, open_is_sound),
+  proofs.holding.(closed_under_references, reference_closed_with_all_active_tasks),
 )
 
 let {pub} sethostname_case :
@@ -80,6 +82,26 @@ let {pub} open_case :
       ) (carry task_entry_is_active (symm found) refl) (
         | (h : reference_closed_with_all_active_tasks set now) -> h.tasks m.target
       ) (look_is_sound set world now t o m.target m.which found)
+
+let {pub} open_other_case :
+  ∀ (set : object_id -> type 0) (world : environment) (now : linux_state) (t : task_id)
+      (o : task_object) ->
+    now.tasks t = some (active o) ->
+    ∀ (close_on_exec : bool) ->
+    sealed (syscall_postconditions set now) (
+      evaluate_open world now o (world.can_open_other t) other_file close_on_exec
+    ) :=
+  opaque
+    | set world now t o found close_on_exec ->
+      bounded_if_same set now t o (
+        evaluate_open world now o (world.can_open_other t) other_file close_on_exec
+      ) found (
+        open_is_sound set world now t o (0 = 0) (
+          world.can_open_other t
+        ) other_file close_on_exec found (
+          | (shut : closed_under_references set now) (s : 0 = 0) -> refl
+        )
+      )
 
 let {pub} close_case :
   ∀ (set : object_id -> type 0) (world : environment) (now : linux_state) (t : task_id)

@@ -1,6 +1,6 @@
 // The calls that act on the caller alone obey.
 let env.core.(
-  bool.(bool, true),
+  bool.(bool, false, true),
   proof.(refl),
   universe.(type),
 )
@@ -13,16 +13,17 @@ let env.package.(
   model.environment.(environment),
   model.objects.(
     capability, credential, file_descriptor, descriptor_entry, fd_decided, file_table,
-    hostname, namespace_kind, namespace, task_id, task_object, user_namespace_id, uts
+    file_target, hostname, namespace_kind, namespace, task_id, task_object,
+    user_namespace_id, uts,
   ),
   model.operations.(change_task, one, write_file_table, write_namespace),
   model.state.(linux_state),
   model.syscalls.(
     require_condition_or_fail, succeed_with_operations, eacces, ebadf, emfile, enoent,
     enomem, eperm, errno, esrch, require_entry_or_fail, slot_is_empty, evaluate_close,
-    evaluate_capset, evaluate_open_namespace, all_candidate_ids_are_free,
-    open_namespace_operations, evaluate_hostname_write, lookup_active_task,
-    namespace_selector, replace_task_credentials
+    evaluate_capset, evaluate_open, evaluate_open_namespace, selected_namespace_target,
+    all_candidate_ids_are_free, open_operations, evaluate_hostname_write,
+    lookup_active_task, namespace_selector, replace_task_credentials,
   ),
   model.table.(none, put, some, there_and),
   proofs.calls.offer.(offer_is_unused),
@@ -49,8 +50,8 @@ let {pub} rename_obeys :
                     n := o.namespaces uts,
                     o := (
                       owner_user_namespace_id := old.owner_user_namespace_id,
-                      content                 := new
-                    )
+                      content                 := new,
+                    ),
                   )
                 )
               )
@@ -66,8 +67,8 @@ let {pub} rename_obeys :
                       n := o.namespaces uts,
                       o := (
                         owner_user_namespace_id := old.owner_user_namespace_id,
-                        content                 := new
-                      )
+                        content                 := new,
+                      ),
                     )
                   )
                 )
@@ -80,8 +81,8 @@ let {pub} rename_obeys :
                         n := o.namespaces uts,
                         o := (
                           owner_user_namespace_id := old.owner_user_namespace_id,
-                          content                 := new
-                        )
+                          content                 := new,
+                        ),
                       )
                     )
                   ) later
@@ -96,7 +97,7 @@ let {pub} rename_obeys :
                           | (o : namespace uts) ->
                             under now root o.owner_user_namespace_id
                         )
-                      ) there (h.namespaces uts asked)
+                      ) there (h.namespaces uts asked),
                 )
               )
         )
@@ -119,8 +120,8 @@ let {pub} limit_obeys :
                   user              := o.credential.user,
                   user_namespace_id := o.credential.user_namespace_id,
                   permitted         := permitted,
-                  effective         := effective
-                )
+                  effective         := effective,
+                ),
               )
             )
           )
@@ -138,8 +139,8 @@ let {pub} limit_obeys :
                     user              := o.credential.user,
                     user_namespace_id := o.credential.user_namespace_id,
                     permitted         := permitted,
-                    effective         := effective
-                  )
+                    effective         := effective,
+                  ),
                 )
               )
             ) later
@@ -148,8 +149,8 @@ let {pub} limit_obeys :
             fits   :=
               | (same : kept now later) (h : object_confined now root kinds o) -> (
                 user       := (confined_later now later root kinds o same h).user,
-                namespaces := (confined_later now later root kinds o same h).namespaces
-              )
+                namespaces := (confined_later now later root kinds o same h).namespaces,
+              ),
           )
         )
 
@@ -166,7 +167,7 @@ let {pub} closing_obeys :
                   one (
                     write_file_table (
                       f := o.file_table,
-                      o := put fd_decided table d none
+                      o := put fd_decided table d none,
                     )
                   )
                 )
@@ -179,7 +180,7 @@ let {pub} closing_obeys :
                   one (
                     write_file_table (
                       f := o.file_table,
-                      o := put fd_decided table d none
+                      o := put fd_decided table d none,
                     )
                   )
                 )
@@ -190,7 +191,7 @@ let {pub} closing_obeys :
                     one (
                       write_file_table (
                         f := o.file_table,
-                        o := put fd_decided table d none
+                        o := put fd_decided table d none,
                       )
                     )
                   ) later
@@ -208,87 +209,75 @@ let {pub} look_obeys :
     | root kinds world now t o target which ->
       by_find (obeys now root kinds t o) (lookup_active_task now target) enoent (
         | (whom : task_object) ->
-          require_entry_or_fail (now.file_tables o.file_table) ebadf (
-            | (table : file_table) ->
-              require_condition_or_fail (
-                may_open_task_namespace world now t target
-              ) eacces (
-                require_condition_or_fail (
-                  all_candidate_ids_are_free world now
-                ) enomem (
-                  require_condition_or_fail (
-                    slot_is_empty (table world.candidates.descriptor)
-                  ) emfile (
-                    succeed_with_operations (
-                      open_namespace_operations world o whom which table
-                    )
-                  )
-                )
-              )
-          )
+          evaluate_open world now o (
+            may_open_task_namespace world now t target
+          ) (selected_namespace_target whom which) false
       ) (refusal_obeys now root kinds t o enoent) (
         | (whom : task_object) (a : lookup_active_task now target = some whom) ->
-          by_find (obeys now root kinds t o) (now.file_tables o.file_table) ebadf (
-            | (table : file_table) ->
+          open_obeys root kinds world now t o (
+            may_open_task_namespace world now t target
+          ) (selected_namespace_target whom which) false
+      )
+
+let {pub} open_obeys :
+  ∀ (root : user_namespace_id) (kinds : namespace_kind -> type 0) (world : environment)
+      (now : linux_state) (t : task_id) (o : task_object) (allowed : bool)
+      (target : file_target) (close_on_exec : bool) ->
+    obeys now root kinds t o (evaluate_open world now o allowed target close_on_exec) :=
+  opaque
+    | root kinds world now t o allowed target close_on_exec ->
+      by_find (obeys now root kinds t o) (now.file_tables o.file_table) ebadf (
+        | (table : file_table) ->
+          require_condition_or_fail allowed eacces (
+            require_condition_or_fail (all_candidate_ids_are_free world now) enomem (
               require_condition_or_fail (
-                may_open_task_namespace world now t target
-              ) eacces (
-                require_condition_or_fail (
-                  all_candidate_ids_are_free world now
-                ) enomem (
-                  require_condition_or_fail (
-                    slot_is_empty (table world.candidates.descriptor)
-                  ) emfile (
-                    succeed_with_operations (
-                      open_namespace_operations world o whom which table
-                    )
-                  )
+                slot_is_empty (table world.candidates.descriptor)
+              ) emfile (
+                succeed_with_operations (
+                  open_operations world o target close_on_exec table
                 )
               )
-          ) (refusal_obeys now root kinds t o ebadf) (
-            | (table : file_table) (b : now.file_tables o.file_table = some table) ->
+            )
+          )
+      ) (refusal_obeys now root kinds t o ebadf) (
+        | (table : file_table) (b : now.file_tables o.file_table = some table) ->
+          by_ask (obeys now root kinds t o) allowed eacces (
+            require_condition_or_fail (all_candidate_ids_are_free world now) enomem (
+              require_condition_or_fail (
+                slot_is_empty (table world.candidates.descriptor)
+              ) emfile (
+                succeed_with_operations (
+                  open_operations world o target close_on_exec table
+                )
+              )
+            )
+          ) (refusal_obeys now root kinds t o eacces) (
+            | (c : allowed = true) ->
               by_ask (obeys now root kinds t o) (
-                may_open_task_namespace world now t target
-              ) eacces (
+                all_candidate_ids_are_free world now
+              ) enomem (
                 require_condition_or_fail (
-                  all_candidate_ids_are_free world now
-                ) enomem (
-                  require_condition_or_fail (
+                  slot_is_empty (table world.candidates.descriptor)
+                ) emfile (
+                  succeed_with_operations (
+                    open_operations world o target close_on_exec table
+                  )
+                )
+              ) (refusal_obeys now root kinds t o enomem) (
+                | (d : all_candidate_ids_are_free world now = true) ->
+                  by_ask (obeys now root kinds t o) (
                     slot_is_empty (table world.candidates.descriptor)
                   ) emfile (
                     succeed_with_operations (
-                      open_namespace_operations world o whom which table
+                      open_operations world o target close_on_exec table
                     )
-                  )
-                )
-              ) (refusal_obeys now root kinds t o eacces) (
-                | (c : may_open_task_namespace world now t target = true) ->
-                  by_ask (obeys now root kinds t o) (
-                    all_candidate_ids_are_free world now
-                  ) enomem (
-                    require_condition_or_fail (
-                      slot_is_empty (table world.candidates.descriptor)
-                    ) emfile (
-                      succeed_with_operations (
-                        open_namespace_operations world o whom which table
-                      )
-                    )
-                  ) (refusal_obeys now root kinds t o enomem) (
-                    | (d : all_candidate_ids_are_free world now = true) ->
-                      by_ask (obeys now root kinds t o) (
-                        slot_is_empty (table world.candidates.descriptor)
-                      ) emfile (
-                        succeed_with_operations (
-                          open_namespace_operations world o whom which table
-                        )
-                      ) (refusal_obeys now root kinds t o emfile) (
-                        | (e : slot_is_empty (table world.candidates.descriptor) = true)
-                          (later : linux_state) (
-                            same : leads now (
-                              open_namespace_operations world o whom which table
-                            ) later
-                          ) -> ((offer_is_unused world now d).open_file, refl)
-                      )
+                  ) (refusal_obeys now root kinds t o emfile) (
+                    | (e : slot_is_empty (table world.candidates.descriptor) = true)
+                      (later : linux_state) (
+                        same : leads now (
+                          open_operations world o target close_on_exec table
+                        ) later
+                      ) -> ((offer_is_unused world now d).open_file, refl)
                   )
               )
           )

@@ -8,15 +8,17 @@ let env.core.(
 let env.package.(
   model.access.(may_set_hostname, may_write_hostname_file),
   model.environment.(environment),
-  model.objects.(active, capability, file_descriptor, hostname, task_id, task_object),
+  model.objects.(
+    active, capability, file_descriptor, hostname, other_file, task_id, task_object,
+  ),
   model.operations.(change_task, finish_task, one, start_task),
   model.state.(linux_state),
   model.syscalls.(
     dispatch_syscall, succeed_with_operations, eacces, evaluate_setns, eperm, esrch,
     clone_unshare_flags, with_active_caller, evaluate_close, evaluate_capset,
-    evaluate_open_namespace, reject_without_operations, evaluate_clone_or_unshare,
-    evaluate_hostname_write, syscall_result, lookup_active_task, syscall,
-    namespace_selector
+    evaluate_open, evaluate_open_namespace, reject_without_operations,
+    evaluate_clone_or_unshare, evaluate_hostname_write, syscall_result,
+    lookup_active_task, syscall, namespace_selector,
   ),
   model.table.(some),
   proofs.calls.rules.(by_find, runs_as),
@@ -59,6 +61,12 @@ let {pub} for_each_call :
       ∀ (m : (target : task_id, which : namespace_selector)) ->
         claim (evaluate_open_namespace world now t o m.target m.which)
     ) ->
+    (
+      ∀ (close_on_exec : bool) ->
+        claim (
+          evaluate_open world now o (world.can_open_other t) other_file close_on_exec
+        )
+    ) ->
     (∀ (d : file_descriptor) -> claim (evaluate_close now o d)) ->
     (
       ∀ (m : (permitted : capability -> bool, effective : capability -> bool)) ->
@@ -66,11 +74,11 @@ let {pub} for_each_call :
     ) ->
     claim (succeed_with_operations (one (finish_task t))) ->
     ∀ (call : syscall) -> claim (dispatch_syscall world now t o call) := opaque
-      | claim world now t o clones unshares enters names writes opens closes limits
-        exits call ->
+      | claim world now t o clones unshares enters names writes looks opens closes
+        limits exits call ->
           elim (
             | (call : syscall) -> claim (dispatch_syscall world now t o call)
-          ) clones unshares enters names writes opens closes limits exits call
+          ) clones unshares enters names writes looks opens closes limits exits call
 
 let {pub} by_running :
   ∀ (claim : syscall_result -> type 0) (now : linux_state) (t : task_id)

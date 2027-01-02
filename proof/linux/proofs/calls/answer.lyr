@@ -9,7 +9,8 @@ let env.package.(
   model.table.(some),
   proofs.calls.bounds.(syscall_postconditions, sealed),
   proofs.calls.caller_cases.(
-    capset_case, close_case, exit_case, open_case, sethostname_case, write_case
+    capset_case, close_case, exit_case, open_case, open_other_case, sethostname_case,
+    write_case,
   ),
   proofs.calls.each_call.(for_each_call),
   proofs.calls.task_cases.(clone_case, setns_case, unshare_case),
@@ -30,5 +31,7 @@ let {pub} answer_is_bounded :
       ) (setns_case set world now t o found) (
         sethostname_case set world now t o found
       ) (write_case set world now t o found) (open_case set world now t o found) (
-        close_case set world now t o found
-      ) (capset_case set world now t o found) (exit_case set world now t o found) call
+        open_other_case set world now t o found
+      ) (close_case set world now t o found) (
+        capset_case set world now t o found
+      ) (exit_case set world now t o found) call

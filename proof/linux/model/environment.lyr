@@ -9,15 +9,17 @@ let env.package.model.objects.(
 
 let {pub} environment : type 0 := (
   // The second task has an entry in a /proc that the first one can reach, and neither its
-  // dumpable flag nor a security module hides it.
+  // dumpable flag nor a security module hides it, nor a group that differs.
   shows_task : task_id -> task_id -> bool,
+  // The path that the task opens leads to a file that it may open.
+  can_open_other : task_id -> bool,
   // The task can reach /proc/sys through a mount that is not read only.
   can_write_proc_sys : task_id -> bool,
   // The task has one thread and shares its root and working directory with nobody.
   single_thread_and_private_fs : task_id -> bool,
   // The task is not in a chroot, its user has a number where it is, and no limit is hit.
   can_make_user_namespace : task_id -> bool,
-  candidates              : allocation_candidates
+  candidates              : allocation_candidates,
 )
 
 // What the kernel would pick for new objects. Nothing is assumed of it: a call that gets a
@@ -28,5 +30,5 @@ let {pub} allocation_candidates : type 0 := (
   user_namespace : user_namespace_id,
   file_table     : file_table_id,
   open_file      : open_file_id,
-  descriptor     : file_descriptor
+  descriptor     : file_descriptor,
 )
