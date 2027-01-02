@@ -1,12 +1,12 @@
 // Linux after boot, in small, and the empty state.
-let env.core.bool.(false, true)
+let env.core.bool.(bool, false, true)
 
 let env.package.(
   model.objects.(
     capability, credential, fd, fd_decided, file, file_table, file_table_id, files,
     namespace_kind, name, namespace_id, network, not_modelled, ns, open_file_id,
     other_file, task, task_id, task_object, user, user_namespace, user_namespace_id,
-    userns, uts,
+    userns, uts, user_id,
   ),
   model.state.(linux_state),
   model.table.(none, put, some),
@@ -85,19 +85,32 @@ let {pub} no_descriptors : file_table :=
 let {pub} holding_table :
   file_table_id -> (∀ (k : namespace_kind) -> namespace_id k) -> task_object :=
   | table namespaces -> (
-    credential := root,
-    namespaces := namespaces,
-    file_table := table,
+    credential   := root,
+    namespaces   := namespaces,
+    file_table   := table,
+    no_new_privs := false,
   )
 
-let {pub} root : credential := (
-  user              := user 0,
-  user_namespace_id := userns 0,
-  permitted         :=
-    | (c : capability) -> true,
-  effective :=
-    | (c : capability) -> true,
-)
+let {pub} root : credential := acting (user 0) (userns 0) true
+
+// One user in every way, with every capability or with none.
+let {pub} acting : user_id -> user_namespace_id -> bool -> credential :=
+  | who u able -> (
+    user              := who,
+    real_user         := who,
+    saved_user        := who,
+    user_namespace_id := u,
+    permitted         :=
+      | (c : capability) -> able,
+    effective :=
+      | (c : capability) -> able,
+    inheritable :=
+      | (c : capability) -> false,
+    ambient :=
+      | (c : capability) -> false,
+    bounding :=
+      | (c : capability) -> true,
+  )
 
 let {pub} first_namespaces : ∀ (k : namespace_kind) -> namespace_id k :=
   | k -> ns 0

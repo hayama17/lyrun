@@ -7,31 +7,25 @@ let env.core.(
 
 let env.package.(
   examples.access_state.(holding, open_world),
+  examples.booted.(acting),
   examples.uid_maps.(inside, one_line),
   model.environment.(environment),
   model.objects.(
     capability, credential, setuid, sys_admin, task, task_id, user, user_id, userns,
   ),
+  model.privileges.(credentials_after_setresuid),
   model.state.(linux_state),
   model.syscalls.(
-    credentials_after_setresuid, einval, eperm, evaluate_syscall, failed, setresuid,
-    success, syscall_outcome,
+    einval, eperm, evaluate_syscall, failed, setresuid, success, syscall_outcome,
   ),
   model.updates.(put_task, put_uid_map),
 )
 
 // The user namespace has the users 0 and 1 of the host, under the same numbers.
-let two_users : linux_state := put_uid_map inside (userns 1) (one_line 0 0 2)
+let {pub} two_users : linux_state := put_uid_map inside (userns 1) (one_line 0 0 2)
 
 let being : user_id -> bool -> credential :=
-  | who powerful -> (
-    user              := who,
-    user_namespace_id := userns 1,
-    permitted         :=
-      | (c : capability) -> powerful,
-    effective :=
-      | (c : capability) -> powerful,
-  )
+  | who powerful -> acting who (userns 1) powerful
 
 let answer : credential -> nat -> syscall_outcome :=
   | who number ->
@@ -73,8 +67,13 @@ let keeping : environment := (
   can_make_user_namespace      := open_world.can_make_user_namespace,
   keeps_capabilities           :=
     | (t : task_id) -> true,
-  no_setuid_fixup := open_world.no_setuid_fixup,
-  candidates      := open_world.candidates,
+  no_setuid_fixup   := open_world.no_setuid_fixup,
+  may_raise_ambient := open_world.may_raise_ambient,
+  program           := open_world.program,
+  dies_in_execve    := open_world.dies_in_execve,
+  unsafe_to_gain_in_execve := open_world.unsafe_to_gain_in_execve,
+  root_is_ordinary         := open_world.root_is_ordinary,
+  candidates               := open_world.candidates,
 )
 
 let {pub} the_flag_keeps_only_permitted :

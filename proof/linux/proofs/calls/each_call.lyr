@@ -13,6 +13,7 @@ let env.package.(
     active, capability, file_descriptor, hostname, other_file, task_id, task_object,
   ),
   model.operations.(change_task, finish_task, one, start_task),
+  model.privileges.(capability_sets, privilege_change),
   model.state.(linux_state),
   model.syscalls.(
     dispatch_syscall, succeed_with_operations, eacces, evaluate_setns, eperm, esrch,
@@ -20,7 +21,7 @@ let env.package.(
     evaluate_open, evaluate_open_namespace, reject_without_operations,
     evaluate_clone_or_unshare, evaluate_hostname_write, syscall_result,
     lookup_active_task, syscall, namespace_selector, evaluate_uid_map_write,
-    evaluate_setresuid,
+    evaluate_setresuid, evaluate_prctl, evaluate_execve,
   ),
   model.table.(some),
   model.uid_maps.(uid_map),
@@ -75,18 +76,17 @@ let {pub} for_each_call :
         )
     ) ->
     (∀ (d : file_descriptor) -> claim (evaluate_close now o d)) ->
-    (
-      ∀ (m : (permitted : capability -> bool, effective : capability -> bool)) ->
-        claim (evaluate_capset t o m.permitted m.effective)
-    ) ->
+    (∀ (sets : capability_sets) -> claim (evaluate_capset now t o sets)) ->
+    (∀ (change : privilege_change) -> claim (evaluate_prctl world now t o change)) ->
     (∀ (number : nat) -> claim (evaluate_setresuid world now t o number)) ->
+    claim (evaluate_execve world now t o) ->
     claim (succeed_with_operations (one (finish_task t))) ->
     ∀ (call : syscall) -> claim (dispatch_syscall world now t o call) := opaque
       | claim world now t o clones unshares enters names writes maps looks opens closes
-        limits becomes exits call ->
+        limits changes becomes runs exits call ->
           elim (
             | (call : syscall) -> claim (dispatch_syscall world now t o call)
-          ) clones unshares enters names writes maps looks opens closes limits becomes exits call
+          ) clones unshares enters names writes maps looks opens closes limits changes becomes runs exits call
 
 let {pub} by_running :
   ∀ (claim : syscall_result -> type 0) (now : linux_state) (t : task_id)

@@ -7,28 +7,33 @@ let env.core.(
   universe.(type),
 )
 
-let env.std.(proof.set.(decision), proof.truth.(and, inverse, or, when_true))
+let env.std.(proof.set.(decision), proof.truth.(and, or, when_true))
 
 let env.package.(
   model.access.(
-    required_capabilities_covered, different_user_namespace, is_shallow_enough,
-    may_create_namespace, may_enter_namespace, may_enter_user_namespace,
-    may_open_task_namespace, may_set_hostname, may_write_hostname_file,
-    may_adjust_uid_map, may_map_users, with_parent, is_root_where_it_is, may_take_user,
-    user_with_number,
+    different_user_namespace, is_shallow_enough, may_create_namespace,
+    may_enter_namespace, may_enter_user_namespace, may_open_task_namespace,
+    may_set_hostname, may_write_hostname_file, may_adjust_uid_map, may_map_users,
+    with_parent, may_take_user, user_with_number,
   ),
   model.capable.(user_namespace_depth_or_zero, user_namespace_for_creator),
-  model.environment.(environment),
+  model.environment.(environment, executable),
+  model.execve.(may_execve, task_after_execve, without_close_on_exec),
   model.objects.(
-    capability, credential, file_descriptor, descriptor_entry, fd_decided, file_table,
-    file_target, hostname, namespace_kind, kind_decided, namespace, namespace_file,
-    namespace_id, network, open_file, other_file, task_id, task_entry, task_object,
+    credential, file_descriptor, descriptor_entry, fd_decided, file_table, file_target,
+    hostname, namespace_kind, kind_decided, namespace, namespace_file, namespace_id,
+    network, open_file, other_file, task_id, task_entry, task_object,
     user_namespace_file, user_namespace_id, uts, user_namespace, user_id,
   ),
   model.operations.(
     apply_operations, sequence, change_task, create_file_table, create_namespace,
     create_open_file, create_user_namespace, finish_task, nothing, one, operation,
     operation_sequence, start_task, write_file_table, write_namespace, write_uid_map,
+  ),
+  model.privileges.(
+    capability_sets, credentials_after_capset, credentials_after_setresuid,
+    credentials_in_user_namespace, may_change_privileges, may_set_capabilities,
+    privilege_change, task_after_prctl,
   ),
   model.state.(linux_state),
   model.table.(none, option, put, some),
@@ -49,9 +54,12 @@ let {pub} syscall : type 0 := (
   // Opening anything else, as a file or a FIFO. The bool is O_CLOEXEC.
   | open_other          bool
   | close               file_descriptor
-  | capset              (permitted : capability -> bool, effective : capability -> bool)
+  | capset              capability_sets
+  | prctl               privilege_change
   // All three users at once, with the number that one has where the task is.
   | setresuid           nat
+  // The environment says which file it is.
+  | execve
   | exit
 )
 
@@ -144,11 +152,14 @@ let {pub} dispatch_syscall :
       | (close_on_exec : bool) ->
         evaluate_open world now o (world.can_open_other t) other_file close_on_exec
     ) (| (d : file_descriptor) -> evaluate_close now o d) (
-      | (m : (permitted : capability -> bool, effective : capability -> bool)) ->
-        evaluate_capset t o m.permitted m.effective
+      | (sets : capability_sets) -> evaluate_capset now t o sets
+    ) (
+      | (change : privilege_change) -> evaluate_prctl world now t o change
     ) (
       | (number : nat) -> evaluate_setresuid world now t o number
-    ) (succeed_with_operations (one (finish_task t))) call
+    ) (evaluate_execve world now t o) (
+      succeed_with_operations (one (finish_task t))
+    ) call
 
 // clone and unshare make the same things. They differ in who gets them.
 let {pub} evaluate_clone_or_unshare :
@@ -259,7 +270,8 @@ let {pub} task_after_clone_or_unshare :
     namespaces :=
       | (k : namespace_kind) ->
         when_true (f.new_namespace k) (world.candidates.namespaces k) (o.namespaces k),
-    file_table := when_true f.new_file_table world.candidates.file_table o.file_table,
+    file_table   := when_true f.new_file_table world.candidates.file_table o.file_table,
+    no_new_privs := o.no_new_privs,
   )
 
 let {pub} credentials_after_clone_or_unshare :
@@ -268,18 +280,6 @@ let {pub} credentials_after_clone_or_unshare :
     when_true f.new_user_namespace (
       credentials_in_user_namespace o.credential world.candidates.user_namespace
     ) o.credential
-
-// set_cred_user_ns: every capability, in the new place.
-let {pub} credentials_in_user_namespace :
-  credential -> user_namespace_id -> credential :=
-  | who u -> (
-    user              := who.user,
-    user_namespace_id := u,
-    permitted         :=
-      | (c : capability) -> true,
-    effective :=
-      | (c : capability) -> true,
-  )
 
 let {pub} evaluate_setns :
   environment -> linux_state -> task_id -> task_object -> file_descriptor ->
@@ -307,9 +307,10 @@ let {pub} evaluate_setns_target :
               change_task (
                 t := t,
                 o := (
-                  credential := o.credential,
-                  namespaces := replace_namespace_membership o.namespaces m.k m.n,
-                  file_table := o.file_table,
+                  credential   := o.credential,
+                  namespaces   := replace_namespace_membership o.namespaces m.k m.n,
+                  file_table   := o.file_table,
+                  no_new_privs := o.no_new_privs,
                 ),
               )
             )
@@ -340,7 +341,12 @@ let {pub} evaluate_setns_target :
     ) (reject_without_operations einval) target
 
 let {pub} replace_task_credentials : task_object -> credential -> task_object :=
-  | o who -> (credential := who, namespaces := o.namespaces, file_table := o.file_table)
+  | o who -> (
+    credential   := who,
+    namespaces   := o.namespaces,
+    file_table   := o.file_table,
+    no_new_privs := o.no_new_privs,
+  )
 
 let {pub} replace_namespace_membership :
   (∀ (k : namespace_kind) -> namespace_id k) ->
@@ -486,28 +492,32 @@ let {pub} evaluate_close :
         )
     )
 
-// cap_capset: permitted can only shrink, and effective stays inside it.
+// capset.
 let {pub} evaluate_capset :
-  task_id -> task_object -> (capability -> bool) -> (capability -> bool) ->
-    syscall_result :=
-  | t o permitted effective ->
-    require_condition_or_fail (
-      and (
-        required_capabilities_covered permitted o.credential.permitted
-      ) (required_capabilities_covered effective permitted)
-    ) eperm (
+  linux_state -> task_id -> task_object -> capability_sets -> syscall_result :=
+  | now t o sets ->
+    require_condition_or_fail (may_set_capabilities now o.credential sets) eperm (
       succeed_with_operations (
         one (
           change_task (
             t := t,
             o := replace_task_credentials o (
-              user              := o.credential.user,
-              user_namespace_id := o.credential.user_namespace_id,
-              permitted         := permitted,
-              effective         := effective,
+              credentials_after_capset o.credential sets
             ),
           )
         )
+      )
+    )
+
+let {pub} evaluate_prctl :
+  environment -> linux_state -> task_id -> task_object -> privilege_change ->
+    syscall_result :=
+  | world now t o change ->
+    require_condition_or_fail (
+      may_change_privileges world now t o.credential change
+    ) eperm (
+      succeed_with_operations (
+        one (change_task (t := t, o := task_after_prctl o change))
       )
     )
 
@@ -532,34 +542,44 @@ let {pub} evaluate_setresuid :
         )
     )
 
-// cap_emulate_setxuid, where the real, effective and saved users are always one.
-let {pub} credentials_after_setresuid :
-  environment -> linux_state -> task_id -> credential -> user_id -> credential :=
-  | world now t who new -> (
-    user              := new,
-    user_namespace_id := who.user_namespace_id,
-    permitted         :=
-      | (c : capability) ->
-        permitted_after_setresuid (
-          world.keeps_capabilities t
-        ) (world.no_setuid_fixup t) (
-          is_root_where_it_is now who who.user
-        ) (is_root_where_it_is now who new) (who.permitted c),
-    effective :=
-      | (c : capability) ->
-        effective_after_setresuid (world.no_setuid_fixup t) (
-          is_root_where_it_is now who who.user
-        ) (is_root_where_it_is now who new) (who.permitted c) (who.effective c),
-  )
+let {pub} evaluate_execve :
+  environment -> linux_state -> task_id -> task_object -> syscall_result :=
+  | world now t o ->
+    require_entry_or_fail (world.program t) eacces (
+      | (file : executable) ->
+        require_entry_or_fail (now.file_tables o.file_table) esrch (
+          | (table : file_table) ->
+            require_condition_or_fail (all_candidate_ids_are_free world now) enomem (
+              require_condition_or_fail (may_execve o file) eperm (
+                execve_or_death world now t o file table
+              )
+            )
+        )
+    )
 
-let {pub} permitted_after_setresuid : bool -> bool -> bool -> bool -> bool -> bool :=
-  | keeps no_fixup was_root is_root held ->
-    when_true (or (or keeps no_fixup) (or (inverse was_root) is_root)) held false
+let {pub} execve_or_death :
+  environment -> linux_state -> task_id -> task_object -> executable -> file_table ->
+    syscall_result :=
+  | world now t o file table ->
+    when_true (world.dies_in_execve t) (
+      outcome    := failed enomem,
+      operations := one (finish_task t),
+    ) (succeed_with_operations (execve_operations world now t o file table))
 
-let {pub} effective_after_setresuid : bool -> bool -> bool -> bool -> bool -> bool :=
-  | no_fixup was_root is_root permitted effective ->
-    when_true no_fixup effective (
-      when_true was_root (and is_root effective) (when_true is_root permitted effective)
+// The task gets a table of its own. Linux keeps the old one if nobody shares it, and then
+// nobody can tell.
+let {pub} execve_operations :
+  environment -> linux_state -> task_id -> task_object -> executable -> file_table ->
+    operation_sequence :=
+  | world now t o file table ->
+    sequence (
+      one (
+        create_file_table (
+          f := world.candidates.file_table,
+          o := without_close_on_exec table,
+        )
+      ),
+      one (change_task (t := t, o := task_after_execve world now t o file)),
     )
 
 let {pub} lookup_active_task : linux_state -> task_id -> option task_object :=

@@ -102,58 +102,6 @@ let {pub} rename_obeys :
               )
         )
 
-let {pub} limit_obeys :
-  ∀ (root : user_namespace_id) (kinds : namespace_kind -> type 0) (now : linux_state)
-      (t : task_id) (o : task_object) (permitted effective : capability -> bool) ->
-    obeys now root kinds t o (evaluate_capset t o permitted effective) := opaque
-      | root kinds now t o permitted effective ->
-        by_ask (obeys now root kinds t o) (
-          and (
-            required_capabilities_covered permitted o.credential.permitted
-          ) (required_capabilities_covered effective permitted)
-        ) eperm (
-          succeed_with_operations (
-            one (
-              change_task (
-                t := t,
-                o := replace_task_credentials o (
-                  user              := o.credential.user,
-                  user_namespace_id := o.credential.user_namespace_id,
-                  permitted         := permitted,
-                  effective         := effective,
-                ),
-              )
-            )
-          )
-        ) (refusal_obeys now root kinds t o eperm) (
-          | (
-            ok : and (
-              required_capabilities_covered permitted o.credential.permitted
-            ) (required_capabilities_covered effective permitted) = true
-          ) (later : linux_state) (
-            same : leads now (
-              one (
-                change_task (
-                  t := t,
-                  o := replace_task_credentials o (
-                    user              := o.credential.user,
-                    user_namespace_id := o.credential.user_namespace_id,
-                    permitted         := permitted,
-                    effective         := effective,
-                  ),
-                )
-              )
-            ) later
-          ) -> (
-            itself := refl,
-            fits   :=
-              | (same : kept now later) (h : object_confined now root kinds o) -> (
-                user       := (confined_later now later root kinds o same h).user,
-                namespaces := (confined_later now later root kinds o same h).namespaces,
-              ),
-          )
-        )
-
 let {pub} closing_obeys :
   ∀ (root : user_namespace_id) (kinds : namespace_kind -> type 0) (now : linux_state)
       (t : task_id) (o : task_object) (d : file_descriptor) ->

@@ -14,29 +14,30 @@ let env.package.(
   model.environment.(environment),
   model.objects.(
     active, credential, file_table, file_table_id, namespace_kind, namespace,
-    namespace_id, network, task_id, task_object, user_namespace, user_namespace_id, uts
+    namespace_id, network, task_id, task_object, user_namespace, user_namespace_id, uts,
   ),
   model.operations.(
     sequence, create_file_table, create_namespace, create_user_namespace, one,
-    operation, operation_sequence
+    operation, operation_sequence,
   ),
+  model.privileges.(credentials_in_user_namespace),
   model.state.(
     linux_state, object_id, id_used, directly_references, the_file_table, the_namespace,
-    the_task, the_user_namespace, id_unused
+    the_task, the_user_namespace, id_unused,
   ),
   model.syscalls.(
-    succeed_with_operations, credentials_in_user_namespace, clone_unshare_flags,
-    credentials_after_clone_or_unshare, namespace_creation_operations,
-    user_namespace_creation_operations, file_table_copy_operations,
-    operation_if_requested, task_after_clone_or_unshare, clone_unshare_operations
+    succeed_with_operations, clone_unshare_flags, credentials_after_clone_or_unshare,
+    namespace_creation_operations, user_namespace_creation_operations,
+    file_table_copy_operations, operation_if_requested, task_after_clone_or_unshare,
+    clone_unshare_operations,
   ),
   model.table.(holds_if_present, has_entry, option, some),
   model.well_formed.(
-    file_table_within, depth_is_parent_plus_one, life_within, task_within, well_formed
+    file_table_within, depth_is_parent_plus_one, life_within, task_within, well_formed,
   ),
   proofs.calls.offer.(all_unused),
   proofs.calls.rules.(
-    from_file_table, from_task, only_if_every, syscall_proof_obligations
+    from_file_table, from_task, only_if_every, syscall_proof_obligations,
   ),
   proofs.holding.(closed_under_references),
   proofs.operations.(creates_within, every, refers_only_to),
@@ -52,7 +53,7 @@ let {pub} task_installation_conditions :
     refers :
       set (the_task t) -> creates_within set (give new) -> task_within set new ->
         refers_only_to set (give new),
-    spaces : new_space_fits now (give new)
+    spaces : new_space_fits now (give new),
   )
 
 let {pub} relocation_is_sound :
@@ -88,7 +89,7 @@ let {pub} relocation_is_sound :
             carry (
               holds_if_present (life_within (id_used now))
             ) found (h.references (the_task t))
-          ).user_namespace fair.spaces
+          ).user_namespace fair.spaces,
     )
 
 let relocation_is_unused :
@@ -112,7 +113,7 @@ let relocation_is_unused :
         only_if_every (creates_within (id_unused now)) f.new_user_namespace (
           create_user_namespace (
             u := world.candidates.user_namespace,
-            o := made_of now o.credential
+            o := made_of now o.credential,
           )
         ) new.user_namespace
       ) (
@@ -124,8 +125,8 @@ let relocation_is_unused :
               owner_user_namespace_id := (
                 credentials_after_clone_or_unshare world o f
               ).user_namespace_id,
-              content := names.content
-            )
+              content := names.content,
+            ),
           )
         ) new.uts
       ) (
@@ -137,8 +138,8 @@ let relocation_is_unused :
               owner_user_namespace_id := (
                 credentials_after_clone_or_unshare world o f
               ).user_namespace_id,
-              content := net.content
-            )
+              content := net.content,
+            ),
           )
         ) new.network
       ) (
@@ -169,7 +170,7 @@ let relocation_fits :
         only_if_every (new_space_fits now) f.new_user_namespace (
           create_user_namespace (
             u := world.candidates.user_namespace,
-            o := made_of now o.credential
+            o := made_of now o.credential,
           )
         ) (
           new_space_is_below now o.credential world.candidates.user_namespace new there
@@ -183,8 +184,8 @@ let relocation_fits :
               owner_user_namespace_id := (
                 credentials_after_clone_or_unshare world o f
               ).user_namespace_id,
-              content := names.content
-            )
+              content := names.content,
+            ),
           )
         ) refl
       ) (
@@ -196,8 +197,8 @@ let relocation_fits :
               owner_user_namespace_id := (
                 credentials_after_clone_or_unshare world o f
               ).user_namespace_id,
-              content := net.content
-            )
+              content := net.content,
+            ),
           )
         ) refl
       ) (
@@ -214,7 +215,7 @@ let relocation_refers :
     (
       creates_within set (give (task_after_clone_or_unshare world o f)) ->
         task_within set (task_after_clone_or_unshare world o f) ->
-        refers_only_to set (give (task_after_clone_or_unshare world o f))
+          refers_only_to set (give (task_after_clone_or_unshare world o f))
     ) ->
     every (creates_within set) (
       clone_unshare_operations world now o f give names net table
@@ -236,7 +237,7 @@ let parts_refer :
     (
       creates_within set (give (task_after_clone_or_unshare world o f)) ->
         task_within set (task_after_clone_or_unshare world o f) ->
-        refers_only_to set (give (task_after_clone_or_unshare world o f))
+          refers_only_to set (give (task_after_clone_or_unshare world o f))
     ) ->
     every (creates_within set) (user_namespace_creation_operations world now o f) ->
     every (creates_within set) (namespace_creation_operations world o f uts names) ->
@@ -262,7 +263,7 @@ let with_home :
     (
       creates_within set (give (task_after_clone_or_unshare world o f)) ->
         task_within set (task_after_clone_or_unshare world o f) ->
-        refers_only_to set (give (task_after_clone_or_unshare world o f))
+          refers_only_to set (give (task_after_clone_or_unshare world o f))
     ) ->
     every (creates_within set) (namespace_creation_operations world o f uts names) ->
     every (creates_within set) (namespace_creation_operations world o f network net) ->
@@ -288,7 +289,7 @@ let with_home :
         only_if_every (refers_only_to set) f.new_user_namespace (
           create_user_namespace (
             u := world.candidates.user_namespace,
-            o := made_of now o.credential
+            o := made_of now o.credential,
           )
         ) mine.user_namespace
       ) (
@@ -300,8 +301,8 @@ let with_home :
               owner_user_namespace_id := (
                 credentials_after_clone_or_unshare world o f
               ).user_namespace_id,
-              content := names.content
-            )
+              content := names.content,
+            ),
           )
         ) home
       ) (
@@ -313,8 +314,8 @@ let with_home :
               owner_user_namespace_id := (
                 credentials_after_clone_or_unshare world o f
               ).user_namespace_id,
-              content := net.content
-            )
+              content := net.content,
+            ),
           )
         ) home
       ) (
@@ -330,7 +331,7 @@ let with_home :
                   set (
                     the_namespace (
                       k := k,
-                      n := (task_after_clone_or_unshare world o f).namespaces k
+                      n := (task_after_clone_or_unshare world o f).namespaces k,
                     )
                   )
               ) (
@@ -340,7 +341,7 @@ let with_home :
                   owner_user_namespace_id := (
                     credentials_after_clone_or_unshare world o f
                   ).user_namespace_id,
-                  content := names.content
+                  content := names.content,
                 ) a (mine.namespaces uts)
               ) (
                 chosen_namespace set (f.new_namespace network) network (
@@ -349,14 +350,14 @@ let with_home :
                   owner_user_namespace_id := (
                     credentials_after_clone_or_unshare world o f
                   ).user_namespace_id,
-                  content := net.content
+                  content := net.content,
                 ) b (mine.namespaces network)
               ) k,
           user_namespace := home,
           file_table     :=
             chosen_table
               set f.new_file_table world.candidates.file_table o.file_table table c
-              mine.file_table
+              mine.file_table,
         )
       )
 
@@ -448,7 +449,7 @@ let new_space_is_below :
         u := u,
         o := user_namespace_for_creator who (
           user_namespace_depth_or_zero now.user_namespaces who.user_namespace_id + 1
-        )
+        ),
       )
     ) :=
   opaque
@@ -456,7 +457,7 @@ let new_space_is_below :
       unused := new,
       fits   := one_below (now.user_namespaces who.user_namespace_id) there,
       below  :=
-        | (h : 1 ≤ 0) -> h
+        | (h : 1 ≤ 0) -> h,
     )
 
 let one_below :

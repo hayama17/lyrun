@@ -1,0 +1,126 @@
+// What a program starts with, for the user 1 and for root of a user namespace.
+let env.core.(bool.(bool, false, true), proof.(refl))
+
+let env.package.(
+  examples.access_state.(holding, open_world),
+  examples.booted.(acting, one_descriptor),
+  examples.setresuid.(two_users),
+  model.environment.(executable),
+  model.execve.(credentials_after_execve, without_close_on_exec),
+  model.objects.(
+    capability, credential, fd, fd_decided, file, file_table, sys_admin, task,
+    task_object, user, user_id, userns,
+  ),
+  model.privileges.(forbid_new_privileges, task_after_prctl),
+  model.table.(none, put, some),
+)
+
+let plain : executable := (
+  owner_if_set_user_id := none,
+  changes_group        := false,
+  capabilities         := none,
+)
+
+let owned_by_root : executable := (
+  owner_if_set_user_id := some (user 0),
+  changes_group        := false,
+  capabilities         := none,
+)
+
+let with_group : executable := (
+  owner_if_set_user_id := none,
+  changes_group        := true,
+  capabilities         := none,
+)
+
+let with_capabilities : executable := (
+  owner_if_set_user_id := none,
+  changes_group        := false,
+  capabilities         := some (
+    permitted :=
+      | (c : capability) -> true,
+    inheritable :=
+      | (c : capability) -> false,
+    effective := true,
+  ),
+)
+
+let as : user_id -> bool -> task_object :=
+  | who powerful -> holding (acting who (userns 1) powerful)
+
+let bound : task_object -> task_object :=
+  | o -> task_after_prctl o forbid_new_privileges
+
+let after : task_object -> executable -> credential :=
+  | o file -> credentials_after_execve open_world two_users (task 1) o file
+
+// So a root without capabilities is not harmless before no_new_privs.
+let {pub} root_gets_them_back :
+  (after (as (user 0) false) plain).effective sys_admin = true := refl
+
+let {pub} not_under_no_new_privs :
+  (after (bound (as (user 0) false)) plain).permitted sys_admin = false := refl
+
+let {pub} root_keeps_what_it_has :
+  (after (bound (as (user 0) true)) plain).effective sys_admin = true := refl
+
+let {pub} another_user_loses_them :
+  (after (as (user 1) true) plain).permitted sys_admin = false := refl
+
+let {pub} a_file_makes_its_owner :
+  (after (as (user 1) false) owned_by_root).user = user 0 := refl
+
+let {pub} and_that_one_is_root :
+  (after (as (user 1) false) owned_by_root).effective sys_admin = true := refl
+
+let {pub} who_it_was_stays_known :
+  (after (as (user 1) false) owned_by_root).real_user = user 1 := refl
+
+let {pub} no_owner_under_no_new_privs :
+  (after (bound (as (user 1) false)) owned_by_root).user = user 1 := refl
+
+let {pub} a_file_gives_capabilities :
+  (after (as (user 1) false) with_capabilities).effective sys_admin = true := refl
+
+let {pub} none_under_no_new_privs :
+  (after (bound (as (user 1) false)) with_capabilities).effective sys_admin = false :=
+  refl
+
+let with_ambient : task_object := (
+  credential := (
+    user              := user 1,
+    real_user         := user 1,
+    saved_user        := user 1,
+    user_namespace_id := userns 1,
+    permitted         :=
+      | (c : capability) -> true,
+    effective :=
+      | (c : capability) -> true,
+    inheritable :=
+      | (c : capability) -> true,
+    ambient :=
+      | (c : capability) -> true,
+    bounding :=
+      | (c : capability) -> true,
+  ),
+  namespaces   := (as (user 1) true).namespaces,
+  file_table   := (as (user 1) true).file_table,
+  no_new_privs := true,
+)
+
+let {pub} ambient_ones_stay :
+  (after with_ambient plain).effective sys_admin = true := refl
+
+let {pub} unless_the_group_changes :
+  (after with_ambient with_group).effective sys_admin = false := refl
+
+let two_open : file_table := put fd_decided one_descriptor (fd 1) (
+  some (file := file 1, close_on_exec := true)
+)
+
+let {pub} the_flag_closes : without_close_on_exec two_open (fd 1) = none := refl
+
+let {pub} the_rest_stays_open :
+  without_close_on_exec two_open (fd 0)
+    = some (file := file 0, close_on_exec := false) :=
+  refl

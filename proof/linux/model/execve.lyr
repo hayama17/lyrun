@@ -1,0 +1,185 @@
+// What execve makes of the privileges of a task. The names of the steps follow
+// cap_bprm_creds_from_file.
+let env.core.(bool.(bool, false, true), proof.(elim))
+
+let env.std.proof.truth.(and, inverse, or, when_true)
+
+let env.package.(
+  model.access.(is_root_where_it_is, is_same_user, required_capabilities_covered),
+  model.capable.(check_capability),
+  model.environment.(environment, executable, file_capabilities),
+  model.objects.(
+    capability, credential, descriptor_entry, file_descriptor, file_table, setuid,
+    task_id, task_object, user_id,
+  ),
+  model.state.(linux_state),
+  model.table.(none, option, some),
+)
+
+// The ambient set is never larger than the others, and a file that counts on capabilities
+// does not start without them.
+let {pub} may_execve : task_object -> executable -> bool :=
+  | o file ->
+    and (
+      required_capabilities_covered o.credential.ambient (
+        | (c : capability) ->
+          and (o.credential.permitted c) (o.credential.inheritable c)
+      )
+    ) (
+      elim (| (f : option file_capabilities) -> bool) true (
+        | (f : file_capabilities) ->
+          or (inverse f.effective) (
+            required_capabilities_covered f.permitted (from_the_file o.credential file)
+          )
+      ) file.capabilities
+    )
+
+let {pub} task_after_execve :
+  environment -> linux_state -> task_id -> task_object -> executable -> task_object :=
+  | world now t o file -> (
+    credential   := credentials_after_execve world now t o file,
+    namespaces   := o.namespaces,
+    file_table   := world.candidates.file_table,
+    no_new_privs := o.no_new_privs,
+  )
+
+let {pub} credentials_after_execve :
+  environment -> linux_state -> task_id -> task_object -> executable -> credential :=
+  | world now t o file -> (
+    user              := user_after_execve world now t o file,
+    real_user         := o.credential.real_user,
+    saved_user        := user_after_execve world now t o file,
+    user_namespace_id := o.credential.user_namespace_id,
+    permitted         := permitted_after_execve world now t o file,
+    effective         :=
+      | (c : capability) ->
+        when_true (sets_effective world now t o file) (
+          permitted_after_execve world now t o file c
+        ) (ambient_after_execve o file c),
+    inheritable := o.credential.inheritable,
+    ambient     := ambient_after_execve o file,
+    bounding    := o.credential.bounding,
+  )
+
+let {pub} permitted_after_execve :
+  environment -> linux_state -> task_id -> task_object -> executable -> capability ->
+    bool :=
+  | world now t o file c ->
+    or (
+      when_true (is_downgraded world now t o file) (
+        and (granted world now t o file c) (o.credential.permitted c)
+      ) (granted world now t o file c)
+    ) (ambient_after_execve o file c)
+
+// A file with privileges of its own cancels the ambient ones.
+let {pub} ambient_after_execve : task_object -> executable -> capability -> bool :=
+  | o file c ->
+    when_true (
+      or (has_capabilities file) (changes_who_it_is o file)
+    ) false (o.credential.ambient c)
+
+let user_after_execve :
+  environment -> linux_state -> task_id -> task_object -> executable -> user_id :=
+  | world now t o file ->
+    when_true (
+      and (is_downgraded world now t o file) (
+        or o.no_new_privs (
+          inverse (
+            check_capability now o.credential setuid o.credential.user_namespace_id
+          )
+        )
+      )
+    ) o.credential.real_user (owner_or_same o file)
+
+// bprm_fill_uid. Nobody becomes the owner of a file under no_new_privs.
+let owner_or_same : task_object -> executable -> user_id :=
+  | o file ->
+    when_true o.no_new_privs o.credential.user (
+      elim (
+        | (owner : option user_id) -> user_id
+      ) o.credential.user (| (owner : user_id) -> owner) file.owner_if_set_user_id
+    )
+
+let {pub} changes_who_it_is : task_object -> executable -> bool :=
+  | o file ->
+    or (
+      inverse (is_same_user (owner_or_same o file) o.credential.real_user)
+    ) (file.changes_group)
+
+// They get no more than they had.
+let {pub} is_downgraded :
+  environment -> linux_state -> task_id -> task_object -> executable -> bool :=
+  | world now t o file ->
+    and (
+      or (changes_who_it_is o file) (gains world now t o file)
+    ) (or o.no_new_privs (world.unsafe_to_gain_in_execve t))
+
+let {pub} gains :
+  environment -> linux_state -> task_id -> task_object -> executable -> bool :=
+  | world now t o file ->
+    inverse (
+      required_capabilities_covered (granted world now t o file) o.credential.permitted
+    )
+
+// handle_privileged_root: for root every file has all capabilities, unless the file has some
+// of its own and made the task root.
+let {pub} granted :
+  environment -> linux_state -> task_id -> task_object -> executable -> capability ->
+    bool :=
+  | world now t o file c ->
+    when_true (
+      and (root_counts world now t o file) (
+        or (acts_as_root now o file) (is_really_root now o)
+      )
+    ) (
+      or (o.credential.bounding c) (o.credential.inheritable c)
+    ) (from_the_file o.credential file c)
+
+let {pub} sets_effective :
+  environment -> linux_state -> task_id -> task_object -> executable -> bool :=
+  | world now t o file ->
+    or (and (root_counts world now t o file) (acts_as_root now o file)) (
+      elim (| (f : option file_capabilities) -> bool) false (
+        | (f : file_capabilities) -> f.effective
+      ) file.capabilities
+    )
+
+let root_counts :
+  environment -> linux_state -> task_id -> task_object -> executable -> bool :=
+  | world now t o file ->
+    and (inverse (world.root_is_ordinary t)) (
+      inverse (
+        and (has_capabilities file) (
+          and (acts_as_root now o file) (inverse (is_really_root now o))
+        )
+      )
+    )
+
+let acts_as_root : linux_state -> task_object -> executable -> bool :=
+  | now o file -> is_root_where_it_is now o.credential (owner_or_same o file)
+
+let is_really_root : linux_state -> task_object -> bool :=
+  | now o -> is_root_where_it_is now o.credential o.credential.real_user
+
+let {pub} has_capabilities : executable -> bool :=
+  | file ->
+    elim (
+      | (f : option file_capabilities) -> bool
+    ) false (| (f : file_capabilities) -> true) file.capabilities
+
+let {pub} from_the_file : credential -> executable -> capability -> bool :=
+  | who file c ->
+    elim (| (f : option file_capabilities) -> bool) false (
+      | (f : file_capabilities) ->
+        or (and (who.bounding c) (f.permitted c)) (
+          and (who.inheritable c) (f.inheritable c)
+        )
+    ) file.capabilities
+
+// do_close_on_exec.
+let {pub} without_close_on_exec : file_table -> file_table :=
+  | table d ->
+    elim (| (e : option descriptor_entry) -> option descriptor_entry) none (
+      | (e : descriptor_entry) ->
+        when_true {a := option descriptor_entry} e.close_on_exec none (some e)
+    ) (table d)

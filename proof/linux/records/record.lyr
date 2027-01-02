@@ -16,6 +16,7 @@ let env.package.(
     namespace_kind, network, ns, ns_decided, task, task_id, task_object,
     user_namespace_id, userns, uts,
   ),
+  model.privileges.(capability_sets, privilege_change),
   model.state.(linux_state),
   model.syscalls.(
     clone_unshare_flags, evaluate_syscall, lookup_active_task, state_after_syscall,
@@ -96,8 +97,10 @@ let {pub} spares_the_first : linux_state -> event -> bool :=
     ) (| (m : (target : task_id, lines : uid_map)) -> true) (
       | (m : (target : task_id, which : namespace_selector)) -> true
     ) (| (close_on_exec : bool) -> true) (| (d : file_descriptor) -> true) (
-      | (m : (permitted : capability -> bool, effective : capability -> bool)) -> true
-    ) (| (number : nat) -> true) true e.call
+      | (sets : capability_sets) -> true
+    ) (
+      | (change : privilege_change) -> true
+    ) (| (number : nat) -> true) true true e.call
 
 let is_elsewhere : linux_state -> task_id -> bool :=
   | now t ->
@@ -136,6 +139,16 @@ let {pub} world : bool -> nat -> nat -> nat -> nat -> nat -> environment :=
     keeps_capabilities :=
       | (t : task_id) -> false,
     no_setuid_fixup :=
+      | (t : task_id) -> false,
+    may_raise_ambient :=
+      | (t : task_id) -> true,
+    program :=
+      | (t : task_id) -> none,
+    dies_in_execve :=
+      | (t : task_id) -> false,
+    unsafe_to_gain_in_execve :=
+      | (t : task_id) -> false,
+    root_is_ordinary :=
       | (t : task_id) -> false,
     candidates := (
       task       := task t,

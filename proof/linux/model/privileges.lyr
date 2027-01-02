@@ -1,0 +1,200 @@
+// How the calls of a task change its own privileges. Each set of capabilities is a function,
+// so each rule of Linux about sets is one about a single capability here.
+let env.core.(
+  bool.(bool, false, true),
+  num.(nat),
+  proof.(elim),
+  universe.(type),
+)
+
+let env.std.(proof.set.(nat_decided), proof.truth.(and, inverse, or, when_true))
+
+let env.package.(
+  model.access.(decision_to_bool, is_root_where_it_is, required_capabilities_covered),
+  model.capable.(check_capability),
+  model.environment.(environment),
+  model.objects.(
+    capability, credential, setfcap, setpcap, setuid, sys_admin, sys_ptrace, task_id,
+    task_object, user_id, user_namespace_id,
+  ),
+  model.state.(linux_state),
+)
+
+// set_cred_user_ns: every capability, in the new place.
+let {pub} credentials_in_user_namespace :
+  credential -> user_namespace_id -> credential :=
+  | who u -> (
+    user              := who.user,
+    real_user         := who.real_user,
+    saved_user        := who.saved_user,
+    user_namespace_id := u,
+    permitted         :=
+      | (c : capability) -> true,
+    effective :=
+      | (c : capability) -> true,
+    inheritable :=
+      | (c : capability) -> false,
+    ambient :=
+      | (c : capability) -> false,
+    bounding :=
+      | (c : capability) -> true,
+  )
+
+let {pub} capability_sets : type 0 := (
+  permitted   : capability -> bool,
+  effective   : capability -> bool,
+  inheritable : capability -> bool,
+)
+
+// cap_capset: permitted can only shrink, and effective stays inside it.
+let {pub} may_set_capabilities : linux_state -> credential -> capability_sets -> bool :=
+  | now who sets ->
+    and (
+      and (required_capabilities_covered sets.permitted who.permitted) (
+        required_capabilities_covered sets.effective sets.permitted
+      )
+    ) (
+      and (
+        or (check_capability now who setpcap who.user_namespace_id) (
+          required_capabilities_covered sets.inheritable (
+            | (c : capability) -> or (who.inheritable c) (who.permitted c)
+          )
+        )
+      ) (
+        required_capabilities_covered sets.inheritable (
+          | (c : capability) -> or (who.inheritable c) (who.bounding c)
+        )
+      )
+    )
+
+let {pub} credentials_after_capset : credential -> capability_sets -> credential :=
+  | who sets -> (
+    user              := who.user,
+    real_user         := who.real_user,
+    saved_user        := who.saved_user,
+    user_namespace_id := who.user_namespace_id,
+    permitted         := sets.permitted,
+    effective         := sets.effective,
+    inheritable       := sets.inheritable,
+    ambient           :=
+      | (c : capability) ->
+        and (who.ambient c) (and (sets.permitted c) (sets.inheritable c)),
+    bounding := who.bounding,
+  )
+
+// The calls of prctl that matter to execve.
+let {pub} privilege_change : type 0 := (
+  | forbid_new_privileges
+  | drop_from_bounding capability
+  | raise_ambient      capability
+  | lower_ambient      capability
+  | clear_ambient
+)
+
+let {pub} may_change_privileges :
+  environment -> linux_state -> task_id -> credential -> privilege_change -> bool :=
+  | world now t who change ->
+    elim (| (change : privilege_change) -> bool) true (
+      | (c : capability) -> check_capability now who setpcap who.user_namespace_id
+    ) (
+      | (c : capability) ->
+        and (and (who.permitted c) (who.inheritable c)) (world.may_raise_ambient t)
+    ) (| (c : capability) -> true) true change
+
+let {pub} task_after_prctl : task_object -> privilege_change -> task_object :=
+  | o change -> (
+    credential := (
+      user              := o.credential.user,
+      real_user         := o.credential.real_user,
+      saved_user        := o.credential.saved_user,
+      user_namespace_id := o.credential.user_namespace_id,
+      permitted         := o.credential.permitted,
+      effective         := o.credential.effective,
+      inheritable       := o.credential.inheritable,
+      ambient           :=
+        | (c : capability) ->
+          elim (| (change : privilege_change) -> bool) (o.credential.ambient c) (
+            | (d : capability) -> o.credential.ambient c
+          ) (
+            | (d : capability) -> or (is_same_capability c d) (o.credential.ambient c)
+          ) (
+            | (d : capability) ->
+              and (inverse (is_same_capability c d)) (o.credential.ambient c)
+          ) false change,
+      bounding :=
+        | (c : capability) ->
+          elim (| (change : privilege_change) -> bool) (o.credential.bounding c) (
+            | (d : capability) ->
+              and (inverse (is_same_capability c d)) (o.credential.bounding c)
+          ) (| (d : capability) -> o.credential.bounding c) (
+            | (d : capability) -> o.credential.bounding c
+          ) (o.credential.bounding c) change,
+    ),
+    namespaces   := o.namespaces,
+    file_table   := o.file_table,
+    no_new_privs := elim (
+      | (change : privilege_change) -> bool
+    ) true (| (d : capability) -> o.no_new_privs) (
+      | (d : capability) -> o.no_new_privs
+    ) (| (d : capability) -> o.no_new_privs) o.no_new_privs change,
+  )
+
+let is_same_capability : capability -> capability -> bool :=
+  | a b -> decision_to_bool (nat_decided (number_of a) (number_of b))
+
+let number_of : capability -> nat := elim (| (c : capability) -> nat) 0 1 2 3 4
+
+// cap_emulate_setxuid, when setresuid makes all three users the same.
+let {pub} credentials_after_setresuid :
+  environment -> linux_state -> task_id -> credential -> user_id -> credential :=
+  | world now t who new -> (
+    user              := new,
+    real_user         := new,
+    saved_user        := new,
+    user_namespace_id := who.user_namespace_id,
+    permitted         :=
+      | (c : capability) ->
+        permitted_after_setresuid (
+          world.keeps_capabilities t
+        ) (world.no_setuid_fixup t) (is_root_in_some_way now who) (
+          is_root_where_it_is now who new
+        ) (who.permitted c),
+    effective :=
+      | (c : capability) ->
+        effective_after_setresuid (
+          world.keeps_capabilities t
+        ) (world.no_setuid_fixup t) (is_root_in_some_way now who) (
+          is_root_where_it_is now who who.user
+        ) (is_root_where_it_is now who new) (who.permitted c) (who.effective c),
+    inheritable := who.inheritable,
+    ambient     :=
+      | (c : capability) ->
+        permitted_after_setresuid false (world.no_setuid_fixup t) (
+          is_root_in_some_way now who
+        ) (is_root_where_it_is now who new) (who.ambient c),
+    bounding := who.bounding,
+  )
+
+let {pub} is_root_in_some_way : linux_state -> credential -> bool :=
+  | now who ->
+    or (is_root_where_it_is now who who.user) (
+      or (is_root_where_it_is now who who.real_user) (
+        is_root_where_it_is now who who.saved_user
+      )
+    )
+
+// The flag for keeping them does not reach the ambient ones.
+let {pub} permitted_after_setresuid : bool -> bool -> bool -> bool -> bool -> bool :=
+  | keeps no_fixup was_root is_root held ->
+    when_true (or (or keeps no_fixup) (or (inverse was_root) is_root)) held false
+
+let {pub} effective_after_setresuid :
+  bool -> bool -> bool -> bool -> bool -> bool -> bool -> bool :=
+  | keeps no_fixup was_root acted_as_root is_root permitted effective ->
+    when_true no_fixup effective (
+      when_true is_root (when_true acted_as_root effective permitted) (
+        when_true acted_as_root false (
+          when_true was_root (and keeps effective) effective
+        )
+      )
+    )

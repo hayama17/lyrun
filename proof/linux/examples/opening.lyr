@@ -30,6 +30,16 @@ let world : bool -> environment :=
       | (t : task_id) -> false,
     no_setuid_fixup :=
       | (t : task_id) -> false,
+    may_raise_ambient :=
+      | (t : task_id) -> true,
+    program :=
+      | (t : task_id) -> none,
+    dies_in_execve :=
+      | (t : task_id) -> false,
+    unsafe_to_gain_in_execve :=
+      | (t : task_id) -> false,
+    root_is_ordinary :=
+      | (t : task_id) -> false,
     candidates := (
       task       := task 1,
       namespaces :=

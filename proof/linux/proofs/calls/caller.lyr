@@ -12,20 +12,20 @@ let env.package.(
   model.access.(required_capabilities_covered),
   model.objects.(
     active, capability, file_descriptor, descriptor_entry, fd_decided, file_table,
-    hostname, namespace, task_id, task_object, uts
+    hostname, namespace, task_id, task_object, uts,
   ),
   model.operations.(change_task, finish_task, one, write_file_table, write_namespace),
   model.state.(linux_state, object_id, the_open_file, the_task),
   model.syscalls.(
     require_condition_or_fail, succeed_with_operations, ebadf, eperm, errno, esrch,
     require_entry_or_fail, evaluate_close, evaluate_capset, evaluate_hostname_write,
-    replace_task_credentials
+    replace_task_credentials,
   ),
   model.table.(holds_if_present, none, put, some),
   model.well_formed.(task_within, well_formed),
   proofs.calls.rules.(
     by_ask, by_find, from_file_table, from_namespace, from_task, refusal_is_sound,
-    syscall_proof_obligations
+    syscall_proof_obligations,
   ),
   proofs.holding.(closed_under_references),
   proofs.table.(at_put),
@@ -52,8 +52,8 @@ let {pub} rename_is_sound :
                   n := o.namespaces uts,
                   o := (
                     owner_user_namespace_id := old.owner_user_namespace_id,
-                    content                 := new
-                  )
+                    content                 := new,
+                  ),
                 )
               )
             )
@@ -69,8 +69,8 @@ let {pub} rename_is_sound :
                     n := o.namespaces uts,
                     o := (
                       owner_user_namespace_id := old.owner_user_namespace_id,
-                      content                 := new
-                    )
+                      content                 := new,
+                    ),
                   )
                 )
               )
@@ -84,7 +84,7 @@ let {pub} rename_is_sound :
                         (from_task set now t o found shut caller).namespaces uts
                       ),
                 spaces :=
-                  | (h : well_formed now) -> refl
+                  | (h : well_formed now) -> refl,
               )
             )
       )
@@ -101,59 +101,8 @@ let {pub} exit_is_sound :
         | (shut : closed_under_references set now) (caller : set (the_task t))
           (s : 0 = 0) (made : 0 = 0) -> refl,
       spaces :=
-        | (h : well_formed now) -> refl
+        | (h : well_formed now) -> refl,
     )
-
-let {pub} limit_is_sound :
-  ∀ (set : object_id -> type 0) (now : linux_state) (t : task_id) (o : task_object)
-      (permitted effective : capability -> bool) ->
-    now.tasks t = some (active o) ->
-    syscall_proof_obligations set now t (0 = 0) (
-      evaluate_capset t o permitted effective
-    ) :=
-  opaque
-    | set now t o permitted effective found ->
-      by_ask (syscall_proof_obligations set now t (0 = 0)) (
-        and (
-          required_capabilities_covered permitted o.credential.permitted
-        ) (required_capabilities_covered effective permitted)
-      ) eperm (
-        succeed_with_operations (
-          one (
-            change_task (
-              t := t,
-              o := replace_task_credentials o (
-                user              := o.credential.user,
-                user_namespace_id := o.credential.user_namespace_id,
-                permitted         := permitted,
-                effective         := effective
-              )
-            )
-          )
-        )
-      ) (refusal_is_sound set now t (0 = 0) eperm) (
-        | (
-          ok : and (
-            required_capabilities_covered permitted o.credential.permitted
-          ) (required_capabilities_covered effective permitted) = true
-        ) ->
-          change_is_sound set now t (
-            replace_task_credentials o (
-              user              := o.credential.user,
-              user_namespace_id := o.credential.user_namespace_id,
-              permitted         := permitted,
-              effective         := effective
-            )
-          ) (
-            | (shut : closed_under_references set now) (caller : set (the_task t)) -> (
-              namespaces     := (from_task set now t o found shut caller).namespaces,
-              user_namespace := (
-                from_task set now t o found shut caller
-              ).user_namespace,
-              file_table := (from_task set now t o found shut caller).file_table
-            )
-          )
-      )
 
 let {pub} closing_is_sound :
   ∀ (set : object_id -> type 0) (now : linux_state) (t : task_id) (o : task_object)
@@ -171,7 +120,7 @@ let {pub} closing_is_sound :
                   one (
                     write_file_table (
                       f := o.file_table,
-                      o := put fd_decided table d none
+                      o := put fd_decided table d none,
                     )
                   )
                 )
@@ -184,7 +133,7 @@ let {pub} closing_is_sound :
                   one (
                     write_file_table (
                       f := o.file_table,
-                      o := put fd_decided table d none
+                      o := put fd_decided table d none,
                     )
                   )
                 )
@@ -204,7 +153,7 @@ let {pub} closing_is_sound :
                         ).file_table x
                       ),
                 spaces :=
-                  | (h : well_formed now) -> refl
+                  | (h : well_formed now) -> refl,
               )
             )
         )
@@ -223,5 +172,5 @@ let {pub} change_is_sound :
         | (shut : closed_under_references set now) (caller : set (the_task t))
           (s made : 0 = 0) -> (caller, fits shut caller),
       spaces :=
-        | (h : well_formed now) -> refl
+        | (h : well_formed now) -> refl,
     )

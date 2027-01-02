@@ -9,28 +9,29 @@ let env.std.(proof.set.(decision), proof.truth.(and, carry))
 
 let env.package.(
   model.access.(
-    different_user_namespace, may_enter_namespace, may_enter_user_namespace
+    different_user_namespace, may_enter_namespace, may_enter_user_namespace,
   ),
   model.environment.(environment),
   model.objects.(
     active, file_descriptor, descriptor_entry, file_table, file_target, namespace_kind,
-    kind_decided, namespace_id, open_file, task_id, task_object, user_namespace_id
+    kind_decided, namespace_id, open_file, task_id, task_object, user_namespace_id,
   ),
   model.operations.(change_task, one),
+  model.privileges.(credentials_in_user_namespace),
   model.state.(
-    linux_state, object_id, the_namespace, the_open_file, the_task, the_user_namespace
+    linux_state, object_id, the_namespace, the_open_file, the_task, the_user_namespace,
   ),
   model.syscalls.(
     require_condition_or_fail, succeed_with_operations, ebadf, einval, evaluate_setns,
-    evaluate_setns_target, credentials_in_user_namespace, eperm, require_entry_or_fail,
-    replace_task_credentials, replace_namespace_membership
+    evaluate_setns_target, eperm, require_entry_or_fail, replace_task_credentials,
+    replace_namespace_membership,
   ),
   model.table.(holds_if_present, some),
   model.well_formed.(target_within),
   proofs.calls.caller.(change_is_sound),
   proofs.calls.rules.(
     by_ask, by_find, from_file_table, from_open_file, from_task, refusal_is_sound,
-    syscall_proof_obligations
+    syscall_proof_obligations,
   ),
   proofs.holding.(closed_under_references),
 )
@@ -124,10 +125,11 @@ let moving_is_sound :
             change_task (
               t := t,
               o := (
-                credential := o.credential,
-                namespaces := replace_namespace_membership o.namespaces m.k m.n,
-                file_table := o.file_table
-              )
+                credential   := o.credential,
+                namespaces   := replace_namespace_membership o.namespaces m.k m.n,
+                file_table   := o.file_table,
+                no_new_privs := o.no_new_privs,
+              ),
             )
           )
         )
@@ -143,19 +145,21 @@ let moving_is_sound :
             change_task (
               t := t,
               o := (
-                credential := o.credential,
-                namespaces := replace_namespace_membership o.namespaces m.k m.n,
-                file_table := o.file_table
-              )
+                credential   := o.credential,
+                namespaces   := replace_namespace_membership o.namespaces m.k m.n,
+                file_table   := o.file_table,
+                no_new_privs := o.no_new_privs,
+              ),
             )
           )
         )
       ) (refusal_is_sound set now t (0 = 0) eperm) (
         | (ok : may_enter_namespace now o.credential m.k m.n = true) ->
           change_is_sound set now t (
-            credential := o.credential,
-            namespaces := replace_namespace_membership o.namespaces m.k m.n,
-            file_table := o.file_table
+            credential   := o.credential,
+            namespaces   := replace_namespace_membership o.namespaces m.k m.n,
+            file_table   := o.file_table,
+            no_new_privs := o.no_new_privs,
           ) (
             | (shut : closed_under_references set now) (caller : set (the_task t)) -> (
               namespaces := one_more set o.namespaces m.k m.n (
@@ -164,7 +168,7 @@ let moving_is_sound :
               user_namespace := (
                 from_task set now t o found shut caller
               ).user_namespace,
-              file_table := (from_task set now t o found shut caller).file_table
+              file_table := (from_task set now t o found shut caller).file_table,
             )
           )
       )
@@ -192,7 +196,7 @@ let moving_user_is_sound :
                 t := t,
                 o := replace_task_credentials o (
                   credentials_in_user_namespace o.credential u
-                )
+                ),
               )
             )
           )
@@ -215,7 +219,7 @@ let moving_user_is_sound :
                 t := t,
                 o := replace_task_credentials o (
                   credentials_in_user_namespace o.credential u
-                )
+                ),
               )
             )
           )
@@ -235,7 +239,7 @@ let moving_user_is_sound :
                   t := t,
                   o := replace_task_credentials o (
                     credentials_in_user_namespace o.credential u
-                  )
+                  ),
                 )
               )
             )
@@ -250,7 +254,7 @@ let moving_user_is_sound :
                   (caller : set (the_task t)) -> (
                     namespaces := (from_task set now t o found shut caller).namespaces,
                     user_namespace := reached shut caller,
-                    file_table := (from_task set now t o found shut caller).file_table
+                    file_table := (from_task set now t o found shut caller).file_table,
                   )
               )
           )
@@ -272,7 +276,7 @@ let {pub} one_more :
                 n := elim (| (d : decision (j = k)) -> namespace_id k) (
                   | (same : j = k) ->
                     elim (| (z : namespace_kind) (q : j = z) -> namespace_id z) n same
-                ) (| (other : j = k -> 1 ≤ 0) -> all k) d
+                ) (| (other : j = k -> 1 ≤ 0) -> all k) d,
               )
             )
         ) (
@@ -282,7 +286,9 @@ let {pub} one_more :
                 set (
                   the_namespace (
                     k := z,
-                    n := elim (| (z : namespace_kind) (q : j = z) -> namespace_id z) n q
+                    n := elim (
+                      | (z : namespace_kind) (q : j = z) -> namespace_id z
+                    ) n q,
                   )
                 )
             ) new same

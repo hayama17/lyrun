@@ -51,20 +51,29 @@ let {pub} capability : type 0 := (
   | sys_ptrace
   | setuid
   | setfcap
+  | setpcap
 )
 
 // A value: the kernel never changes credentials that a task has, it installs new ones.
 let {pub} credential : type 0 := (
+  // The effective user, which is also the one for files.
   user              : user_id,
+  real_user         : user_id,
+  saved_user        : user_id,
   user_namespace_id : user_namespace_id,
   permitted         : capability -> bool,
   effective         : capability -> bool,
+  inheritable       : capability -> bool,
+  ambient           : capability -> bool,
+  bounding          : capability -> bool,
 )
 
 let {pub} task_object : type 0 := (
   credential : credential,
   namespaces : ∀ (k : namespace_kind) -> namespace_id k,
   file_table : file_table_id,
+  // It belongs to the task and not to the credentials, and nothing takes it back.
+  no_new_privs : bool,
 )
 
 // Linux keeps no record of a finished task. It is here only to tell a used identity from

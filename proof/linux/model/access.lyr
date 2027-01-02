@@ -16,6 +16,7 @@ let env.package.(
     capability, credential, namespace_kind, namespace, namespace_id, sys_admin,
     sys_ptrace, task_decided, task_id, task_entry, task_object, user, user_decided,
     user_id, user_namespace_id, userns_decided, uts, setfcap, setuid, user_namespace,
+    setpcap,
   ),
   model.state.(linux_state),
   model.table.(option, none),
@@ -90,7 +91,13 @@ let {pub} may_inspect_task : linux_state -> task_id -> task_id -> bool :=
 // Without sys_ptrace: the same user, in the same user namespace, and no less powerful.
 let {pub} may_inspect_as_peer : credential -> credential -> bool :=
   | who whom ->
-    and (is_same_user who.user whom.user) (
+    and (
+      and (is_same_user who.user whom.user) (
+        and (is_same_user who.user whom.real_user) (
+          is_same_user who.user whom.saved_user
+        )
+      )
+    ) (
       and (
         same_user_namespace who.user_namespace_id whom.user_namespace_id
       ) (required_capabilities_covered whom.permitted who.effective)
@@ -142,12 +149,14 @@ let {pub} may_map_users :
         )
     )
 
-// setresuid. To be the user that it is already, a task needs nothing.
+// setresuid. To be a user that it is already in some way, a task needs nothing.
 let {pub} may_take_user : linux_state -> credential -> user_id -> bool :=
   | now who new ->
-    or (is_same_user who.user new) (
-      check_capability now who setuid who.user_namespace_id
-    )
+    or (
+      or (is_same_user who.user new) (
+        or (is_same_user who.real_user new) (is_same_user who.saved_user new)
+      )
+    ) (check_capability now who setuid who.user_namespace_id)
 
 // The user 0 as the user namespace of the task counts. Without a number 0 it is nobody.
 let {pub} is_root_where_it_is : linux_state -> credential -> user_id -> bool :=
@@ -210,14 +219,16 @@ let {pub} required_capabilities_covered :
       )
     ) (
       and (when_true (needed setuid) (held setuid) true) (
-        when_true (needed setfcap) (held setfcap) true
+        and (when_true (needed setfcap) (held setfcap) true) (
+          when_true (needed setpcap) (held setpcap) true
+        )
       )
     )
 
 let is_same_task : task_id -> task_id -> bool :=
   | a b -> decision_to_bool (task_decided a b)
 
-let is_same_user : user_id -> user_id -> bool :=
+let {pub} is_same_user : user_id -> user_id -> bool :=
   | a b -> decision_to_bool (user_decided a b)
 
 let same_user_namespace : user_namespace_id -> user_namespace_id -> bool :=
@@ -226,7 +237,7 @@ let same_user_namespace : user_namespace_id -> user_namespace_id -> bool :=
 let {pub} different_user_namespace : user_namespace_id -> user_namespace_id -> bool :=
   | a b -> when_true (same_user_namespace a b) false true
 
-let decision_to_bool : ∀ {a : type 0} -> decision a -> bool :=
+let {pub} decision_to_bool : ∀ {a : type 0} -> decision a -> bool :=
   | {a : type 0} (d : decision a) ->
     elim (| (d : decision a) -> bool) (| (h : a) -> true) (
       | (h : a -> 1 ≤ 0) -> false

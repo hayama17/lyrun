@@ -1,0 +1,216 @@
+// execve is sound and obeys: the task gets a table with fewer descriptors, and stays where it
+// is, whatever its new privileges are.
+let env.core.(
+  bool.(bool, false, true),
+  proof.(elim, refl),
+  universe.(type),
+)
+
+let env.std.proof.truth.(when_true)
+
+let env.package.(
+  model.environment.(environment, executable),
+  model.execve.(may_execve, task_after_execve, without_close_on_exec),
+  model.objects.(
+    active, descriptor_entry, file_descriptor, file_table, namespace_kind, task_id,
+    task_object, user_namespace_id,
+  ),
+  model.operations.(finish_task, one),
+  model.state.(
+    linux_state, object_id, the_file_table, the_open_file, the_task, id_unused,
+  ),
+  model.syscalls.(
+    all_candidate_ids_are_free, eacces, enomem, eperm, errno, esrch, evaluate_execve,
+    execve_operations, execve_or_death, failed, reject_without_operations,
+    require_condition_or_fail, require_entry_or_fail, succeed_with_operations,
+    syscall_result,
+  ),
+  model.table.(holds_if_present, none, option, some),
+  model.well_formed.(file_table_within, well_formed),
+  proofs.calls.offer.(offer_is_unused),
+  proofs.calls.privileges.(confined_in_place),
+  proofs.calls.rules.(
+    by_ask, by_find, from_file_table, from_task, refusal_is_sound,
+    syscall_proof_obligations,
+  ),
+  proofs.confinement.rules.(obeys, refusal_obeys),
+  proofs.confinement.stages.(leads),
+  proofs.holding.(closed_under_references),
+)
+
+let {pub} by_execve :
+  ∀ (claim : syscall_result -> type 0) (world : environment) (now : linux_state)
+      (t : task_id) (o : task_object) ->
+    (∀ (why : errno) -> claim (reject_without_operations why)) ->
+    claim (outcome := failed enomem, operations := one (finish_task t)) ->
+    (
+      ∀ (file : executable) (table : file_table) ->
+        now.file_tables o.file_table = some table ->
+        all_candidate_ids_are_free world now = true -> may_execve o file = true ->
+        claim (succeed_with_operations (execve_operations world now t o file table))
+    ) ->
+    claim (evaluate_execve world now t o) := opaque
+      | claim world now t o refused died done ->
+        by_find claim (world.program t) eacces (
+          | (file : executable) ->
+            require_entry_or_fail (now.file_tables o.file_table) esrch (
+              | (table : file_table) ->
+                require_condition_or_fail (
+                  all_candidate_ids_are_free world now
+                ) enomem (
+                  require_condition_or_fail (may_execve o file) eperm (
+                    execve_or_death world now t o file table
+                  )
+                )
+            )
+        ) (refused eacces) (
+          | (file : executable) (there : world.program t = some file) ->
+            by_find claim (now.file_tables o.file_table) esrch (
+              | (table : file_table) ->
+                require_condition_or_fail (
+                  all_candidate_ids_are_free world now
+                ) enomem (
+                  require_condition_or_fail (may_execve o file) eperm (
+                    execve_or_death world now t o file table
+                  )
+                )
+            ) (refused esrch) (
+              | (table : file_table)
+                (held : now.file_tables o.file_table = some table) ->
+                  by_ask claim (all_candidate_ids_are_free world now) enomem (
+                    require_condition_or_fail (may_execve o file) eperm (
+                      execve_or_death world now t o file table
+                    )
+                  ) (refused enomem) (
+                    | (new : all_candidate_ids_are_free world now = true) ->
+                      by_ask claim (may_execve o file) eperm (
+                        execve_or_death world now t o file table
+                      ) (refused eperm) (
+                        | (may : may_execve o file = true) ->
+                          either_way claim world now t o file table died (
+                            done file table held new may
+                          )
+                      )
+                  )
+            )
+        )
+
+let either_way :
+  ∀ (claim : syscall_result -> type 0) (world : environment) (now : linux_state)
+      (t : task_id) (o : task_object) (file : executable) (table : file_table) ->
+    claim (outcome := failed enomem, operations := one (finish_task t)) ->
+    claim (succeed_with_operations (execve_operations world now t o file table)) ->
+    claim (execve_or_death world now t o file table) := opaque
+      | claim world now t o file table died done ->
+        elim (
+          | (dies : bool) ->
+            claim (
+              elim (| (dies : bool) -> syscall_result) (
+                succeed_with_operations (execve_operations world now t o file table)
+              ) (outcome := failed enomem, operations := one (finish_task t)) dies
+            )
+        ) done died (world.dies_in_execve t)
+
+let {pub} execve_is_sound :
+  ∀ (set : object_id -> type 0) (world : environment) (now : linux_state) (t : task_id)
+      (o : task_object) ->
+    now.tasks t = some (active o) ->
+    syscall_proof_obligations set now t (0 = 0) (evaluate_execve world now t o) :=
+  opaque
+    | set world now t o found ->
+      by_execve (
+        syscall_proof_obligations set now t (0 = 0)
+      ) world now t o (refusal_is_sound set now t (0 = 0)) (
+        unused := refl,
+        refers :=
+          | (shut : closed_under_references set now) (caller : set (the_task t))
+            (s : 0 = 0) (made : 0 = 0) -> refl,
+        spaces :=
+          | (h : well_formed now) -> refl,
+      ) (
+        | (file : executable) (table : file_table)
+          (held : now.file_tables o.file_table = some table)
+          (new : all_candidate_ids_are_free world now = true)
+          (may : may_execve o file = true) -> (
+            unused := ((offer_is_unused world now new).file_table, refl),
+            refers :=
+              | (shut : closed_under_references set now) (caller : set (the_task t))
+                (s : 0 = 0)
+                (made : (set (the_file_table world.candidates.file_table), 0 = 0)) -> (
+                  fewer_within set table (
+                    from_file_table set now o.file_table table held shut (
+                      from_task set now t o found shut caller
+                    ).file_table
+                  ),
+                  (
+                    caller,
+                    (
+                      namespaces := (
+                        from_task set now t o found shut caller
+                      ).namespaces,
+                      user_namespace := (
+                        from_task set now t o found shut caller
+                      ).user_namespace,
+                      file_table := made.0,
+                    ),
+                  ),
+                ),
+            spaces :=
+              | (h : well_formed now) -> (refl, refl),
+          )
+      )
+
+let fewer_within :
+  ∀ (set : object_id -> type 0) (table : file_table) ->
+    file_table_within set table ->
+    file_table_within set (without_close_on_exec table) := opaque
+      | set table fits d ->
+        elim (
+          | (e : option descriptor_entry) ->
+            holds_if_present (
+              | (e : descriptor_entry) -> set (the_open_file e.file)
+            ) e ->
+              holds_if_present (
+                | (e : descriptor_entry) -> set (the_open_file e.file)
+              ) (kept_entry e)
+        ) (| (h : 0 = 0) -> h) (
+          | (e : descriptor_entry) (h : set (the_open_file e.file)) ->
+            elim (
+              | (shuts : bool) ->
+                holds_if_present (
+                  | (e : descriptor_entry) -> set (the_open_file e.file)
+                ) (when_true {a := option descriptor_entry} shuts none (some e))
+            ) h refl e.close_on_exec
+        ) (table d) (fits d)
+
+let kept_entry : option descriptor_entry -> option descriptor_entry :=
+  | x ->
+    elim (| (e : option descriptor_entry) -> option descriptor_entry) none (
+      | (e : descriptor_entry) ->
+        when_true {a := option descriptor_entry} e.close_on_exec none (some e)
+    ) x
+
+let {pub} execve_obeys :
+  ∀ (root : user_namespace_id) (kinds : namespace_kind -> type 0) (world : environment)
+      (now : linux_state) (t : task_id) (o : task_object) ->
+    obeys now root kinds t o (evaluate_execve world now t o) := opaque
+      | root kinds world now t o ->
+        by_execve (obeys now root kinds t o) world now t o (
+          refusal_obeys now root kinds t o
+        ) (
+          | (later : linux_state) (same : leads now (one (finish_task t)) later) -> refl
+        ) (
+          | (file : executable) (table : file_table)
+            (held : now.file_tables o.file_table = some table)
+            (new : all_candidate_ids_are_free world now = true)
+            (may : may_execve o file = true) (later : linux_state)
+            (same : leads now (execve_operations world now t o file table) later) -> (
+              (offer_is_unused world now new).file_table,
+              (
+                itself := refl,
+                fits   := confined_in_place now later root kinds o (
+                  task_after_execve world now t o file
+                ) refl refl,
+              ),
+            )
+        )

@@ -4,7 +4,7 @@
 let env.core.(bool.(false, true), proof.(elim, refl))
 
 let env.package.(
-  examples.booted.(booted, first_namespaces),
+  examples.booted.(acting, booted, first_namespaces),
   examples.booted_proof.(booted_is_well_formed),
   model.capable.(user_namespace_for_creator),
   model.environment.(environment),
@@ -13,7 +13,7 @@ let env.package.(
     ns, task, task_id, task_object, user, user_id, user_namespace_id, userns, uts,
   ),
   model.state.(linux_state, id_used),
-  model.table.(has_entry),
+  model.table.(has_entry,   none),
   model.updates.(put_user_namespace, put_namespace, put_task),
   model.well_formed.(is_initial_user_namespace_entry, task_within, well_formed),
   proofs.updates.(add_user_namespace_fits, put_namespace_fits, put_task_fits),
@@ -39,27 +39,18 @@ let with_its_space : linux_state := put_user_namespace booted (userns 1) (
 )
 
 let {pub} nobody_special : user_id -> credential :=
-  | who -> (
-    user              := who,
-    user_namespace_id := userns 0,
-    permitted         :=
-      | (c : capability) -> false,
-    effective :=
-      | (c : capability) -> false,
-  )
+  | who -> acting who (userns 0) false
 
 // The user 7 after entering the user namespace.
-let {pub} moved_in : credential := (
-  user              := user 7,
-  user_namespace_id := userns 1,
-  permitted         :=
-    | (c : capability) -> true,
-  effective :=
-    | (c : capability) -> true,
-)
+let {pub} moved_in : credential := acting (user 7) (userns 1) true
 
 let {pub} holding : credential -> task_object :=
-  | who -> (credential := who, namespaces := first_namespaces, file_table := files 0)
+  | who -> (
+    credential   := who,
+    namespaces   := first_namespaces,
+    file_table   := files 0,
+    no_new_privs := false,
+  )
 
 // The environment refuses nothing, so every no below comes from the state.
 let {pub} open_world : environment := (
@@ -76,6 +67,16 @@ let {pub} open_world : environment := (
   keeps_capabilities :=
     | (t : task_id) -> false,
   no_setuid_fixup :=
+    | (t : task_id) -> false,
+  may_raise_ambient :=
+    | (t : task_id) -> true,
+  program :=
+    | (t : task_id) -> none,
+  dies_in_execve :=
+    | (t : task_id) -> false,
+  unsafe_to_gain_in_execve :=
+    | (t : task_id) -> false,
+  root_is_ordinary :=
     | (t : task_id) -> false,
   candidates := (
     task       := task 1,

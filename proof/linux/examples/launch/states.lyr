@@ -3,7 +3,7 @@
 let env.core.(bool.(false, true), num.(nat))
 
 let env.package.(
-  examples.booted.(booted, first_namespaces, one_descriptor),
+  examples.booted.(acting, booted, first_namespaces, one_descriptor),
   model.environment.(environment),
   model.objects.(
     capability, credential, fd, file, file_table_id, files, namespace_kind, name,
@@ -11,7 +11,7 @@ let env.package.(
     uts,
   ),
   model.state.(linux_state),
-  model.table.(some),
+  model.table.(some, none),
   model.updates.(put_user_namespace, put_file_table, put_namespace, put_task),
 )
 
@@ -50,16 +50,10 @@ let new_namespaces : ∀ (k : namespace_kind) -> namespace_id k :=
 let in_the_container :
   file_table_id -> (∀ (k : namespace_kind) -> namespace_id k) -> task_object :=
   | table namespaces -> (
-    credential := (
-      user              := user 0,
-      user_namespace_id := userns 1,
-      permitted         :=
-        | (c : capability) -> true,
-      effective :=
-        | (c : capability) -> true,
-    ),
-    namespaces := namespaces,
-    file_table := table,
+    credential   := acting (user 0) (userns 1) true,
+    namespaces   := namespaces,
+    file_table   := table,
+    no_new_privs := false,
   )
 
 // Every task can do what it asks for, and the new objects get this number.
@@ -78,6 +72,16 @@ let {pub} offering : nat -> environment :=
     keeps_capabilities :=
       | (t : task_id) -> false,
     no_setuid_fixup :=
+      | (t : task_id) -> false,
+    may_raise_ambient :=
+      | (t : task_id) -> true,
+    program :=
+      | (t : task_id) -> none,
+    dies_in_execve :=
+      | (t : task_id) -> false,
+    unsafe_to_gain_in_execve :=
+      | (t : task_id) -> false,
+    root_is_ordinary :=
       | (t : task_id) -> false,
     candidates := (
       task       := task i,

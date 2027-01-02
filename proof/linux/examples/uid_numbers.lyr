@@ -4,21 +4,26 @@ let env.core.proof.(refl)
 let env.package.(
   examples.uid_maps.(after, inside, one_line),
   model.access.(user_with_number),
-  model.objects.(task, user, userns),
+  model.objects.(user, userns),
+  model.state.(linux_state),
   model.table.(none, some),
+  model.updates.(put_uid_map),
 )
 
 let {pub} nobody_has_a_number_at_first :
   user_with_number inside (userns 1) 0 = none := refl
 
+let {pub} the_call_writes_the_map :
+  (after inside (one_line 0 7 1)).uid_maps (userns 1) = some (one_line 0 7 1) := refl
+
+let mapped : linux_state := put_uid_map inside (userns 1) (one_line 0 7 1)
+
 let {pub} root_inside_is_the_maker :
-  user_with_number (after inside (one_line 0 7 1)) (userns 1) 0 = some (user 7) := refl
+  user_with_number mapped (userns 1) 0 = some (user 7) := refl
 
 let {pub} the_others_have_no_number :
-  user_with_number (after inside (one_line 0 7 1)) (userns 1) 1 = none := refl
+  user_with_number mapped (userns 1) 1 = none := refl
 
-// A refused write does not count as the one.
-let {pub} after_a_refusal_it_still_works :
-  user_with_number (after (after inside (one_line 0 8 1)) (one_line 0 7 1)) (userns 1) 0
-    = some (user 7) :=
-  refl
+// So a refused write does not count as the one.
+let {pub} a_refusal_writes_nothing :
+  (after inside (one_line 0 8 1)).uid_maps (userns 1) = none := refl

@@ -313,12 +313,17 @@ lyrun の 3 本のプログラムだけでなく、`verify` を通るすべて�
 
 > 実行後の Linux の状態は、Linux Model の syscall を 0 回以上行って届く状態である。プロセスと Task の対応は変わらない。
 
-**この仮定は、いくつかの命令では実際の Linux と合わない。** そのため、今の定理を lyrun の実装にそのまま当てはめることはできない。
+足りなかった操作は、段階 2 で Linux Model に足した。
 
-- `execve` は capability を計算し直す。Linux Model に、その操作が無い。
+| 命令がすること | Linux Model の syscall |
+| --- | --- |
+| ファイルと FIFO を開く | `open_other` |
+| uid の対応表を書く | `write_uid_map_file` |
+| uid を変える | `setresuid` |
+| `no_new_privs` を付ける、bounding を落とす | `prctl` |
+| プログラムに替わる | `execve` |
 
-これを Linux Model に足して、仮定を証明に置き換える。計画の段階 2 で行う。
-ファイルと FIFO を開く操作は `open_other` として、uid の対応表の書き込みは `write_uid_map_file` として足した。`setresuid` も足した。
+次に、命令ごとに呼ぶ syscall の列を決めて、この仮定を証明に置き換える。
 
 ### 命令の意味を syscall の列で書く
 
@@ -359,7 +364,7 @@ lyrun の 3 本のプログラムだけでなく、`verify` を通るすべて�
 
 > `may_run limit` が真である ⇔ `no_new_privs` が付いていて、permitted が `limit` に収まっている
 
-証明したいことは次のとおりである。
+次のことを、`theorems/execve.lyr` の `a_program_stays_in_the_limit` で証明した。
 
 > 判定が真だった Task が `execve` に成功したら、その直後の permitted と effective は `limit` に収まっている
 
@@ -388,10 +393,10 @@ root でない uid では、`lock_down` が先に capability を落とす必要�
 | 命令の順番、許可、後始末 | ○ | | | |
 | `execve` に成功したかの報告 | | ○ `hear_run` で結果を待つ | ○ 失敗と、直前の強制終了を試す | |
 | `clone`、`sethostname` の効果 | ○ | | 記録と照合（段階 1 から） | |
-| ファイル、`uid_map`、`execve` の効果 | 段階 2 で足す | | 記録と照合 | |
+| ファイル、`uid_map`、`execve` の効果 | ○ Linux Model に足した。命令とはまだ結び付けていない | | 記録と照合 | |
 | 対応表が求めたとおりか | | ○ 子が `/proc/self/uid_map` を読む | | |
 | UTS を所有する User Namespace | ○ 判定が真なら安全である | ○ `may_rename` で判定する | ○ 誤った子の作り方を試す | 読み方を信頼する |
-| `execve` の後の capability | 段階 2 で足す。判定が真なら上限を超えない | ○ `run` の直前に `may_run` で判定する | | 読み方を信頼する |
+| `execve` の後の capability | ○ 判定が真なら上限を超えない | ○ `run` の直前に `may_run` で判定する | | 読み方を信頼する |
 | 残った fd | | ○ `run` の直前に読む | | |
 | 管理ディレクトリを他人が書けないこと | | ○ 所有者と権限を調べる | | root は信頼する |
 | `request` がプログラムに正しく反映されること | 段階 3 で足す | | ○ | |
@@ -511,7 +516,7 @@ OCI の仕様にある項目で対応しないものは、エラーにする。
 
 | 課題 | 構造を変えない理由 | 段階 |
 | --- | --- | --- |
-| `execve` が Linux Model に無い | 命令の意味を、syscall の列に差し替える形になる | 2 |
+| 命令の意味が「何でもよい到達」のままである | 命令の意味を、syscall の列に差し替える形になる | 2 |
 | `request` とプログラムの対応を証明していない | 選択は「名前の有無」の 1 つだけである | 3 |
 | rootfs、capability の処理を新しい構造に移していない | 命令を足す形になる | 3 |
 | `kill` と `delete` のときの pid の取り違え | 起動のプログラムの外にある。pidfd と開始時刻で防ぐ | 5 |

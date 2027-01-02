@@ -14,22 +14,22 @@ let env.package.(
   model.objects.(
     active, capability, file_descriptor, hostname, other_file, task_id, task_object,
   ),
-  model.operations.(finish_task, one),
+  model.operations.(finish_task,     one),
+  model.privileges.(capability_sets, privilege_change),
   model.state.(task_entry_is_active, linux_state, object_id, the_task),
   model.syscalls.(
     succeed_with_operations, eacces, eperm, evaluate_close, evaluate_capset,
     evaluate_open, evaluate_open_namespace, evaluate_hostname_write, namespace_selector,
-    evaluate_uid_map_write, evaluate_setresuid,
+    evaluate_uid_map_write, evaluate_setresuid, evaluate_prctl, evaluate_execve,
   ),
   model.table.(some),
   model.uid_maps.(uid_map),
   proofs.calls.bounded.(bounded_if_same, bounded_if_sound),
   proofs.calls.bounds.(syscall_postconditions, sealed),
-  proofs.calls.caller.(
-    closing_is_sound, exit_is_sound, limit_is_sound, rename_is_sound,
-  ),
+  proofs.calls.caller.(closing_is_sound, exit_is_sound, rename_is_sound),
   proofs.calls.open_namespace.(look_is_sound, open_is_sound),
-  proofs.calls.setresuid.(setresuid_is_sound),
+  proofs.calls.execve.(execve_is_sound),
+  proofs.calls.privileges.(limit_is_sound, prctl_is_sound, setresuid_is_sound),
   proofs.calls.uid_map.(map_is_sound),
   proofs.holding.(closed_under_references, reference_closed_with_all_active_tasks),
 )
@@ -137,14 +137,23 @@ let {pub} capset_case :
   ∀ (set : object_id -> type 0) (world : environment) (now : linux_state) (t : task_id)
       (o : task_object) ->
     now.tasks t = some (active o) ->
-    ∀ (m : (permitted : capability -> bool, effective : capability -> bool)) ->
-    sealed (syscall_postconditions set now) (
-      evaluate_capset t o m.permitted m.effective
-    ) :=
+    ∀ (sets : capability_sets) ->
+    sealed (syscall_postconditions set now) (evaluate_capset now t o sets) := opaque
+      | set world now t o found sets ->
+        bounded_if_same set now t o (evaluate_capset now t o sets) found (
+          limit_is_sound set now t o sets found
+        )
+
+let {pub} prctl_case :
+  ∀ (set : object_id -> type 0) (world : environment) (now : linux_state) (t : task_id)
+      (o : task_object) ->
+    now.tasks t = some (active o) ->
+    ∀ (change : privilege_change) ->
+    sealed (syscall_postconditions set now) (evaluate_prctl world now t o change) :=
   opaque
-    | set world now t o found m ->
-      bounded_if_same set now t o (evaluate_capset t o m.permitted m.effective) found (
-        limit_is_sound set now t o m.permitted m.effective found
+    | set world now t o found change ->
+      bounded_if_same set now t o (evaluate_prctl world now t o change) found (
+        prctl_is_sound set world now t o change found
       )
 
 let {pub} setresuid_case :
@@ -158,6 +167,16 @@ let {pub} setresuid_case :
       bounded_if_same set now t o (evaluate_setresuid world now t o number) found (
         setresuid_is_sound set world now t o number found
       )
+
+let {pub} execve_case :
+  ∀ (set : object_id -> type 0) (world : environment) (now : linux_state) (t : task_id)
+      (o : task_object) ->
+    now.tasks t = some (active o) ->
+    sealed (syscall_postconditions set now) (evaluate_execve world now t o) := opaque
+      | set world now t o found ->
+        bounded_if_same set now t o (evaluate_execve world now t o) found (
+          execve_is_sound set world now t o found
+        )
 
 let {pub} exit_case :
   ∀ (set : object_id -> type 0) (world : environment) (now : linux_state) (t : task_id)

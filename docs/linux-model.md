@@ -11,7 +11,7 @@ Linux のカーネルオブジェクトと、その参照関係、操作の意�
 | 1. Kernel Objects | **できた** | `objects.lyr`、`uid_maps.lyr` |
 | 2. LinuxState | **できた** | `state.lyr`、`well_formed.lyr`、`updates.lyr` |
 | 3. Access Control | **できた** | `capable.lyr`、`access.lyr`、`environment.lyr` |
-| 4. Operational Semantics | **できた** | `operations.lyr`、`syscalls.lyr`、`history.lyr` |
+| 4. Operational Semantics | **できた** | `operations.lyr`、`syscalls.lyr`、`privileges.lyr`、`execve.lyr`、`history.lyr` |
 | 5. Runtime | **できた**。ただし、モデルにある syscall の分だけ | `runtime.lyr` |
 | 6. Properties | **できた**。UTS と Network の Namespace について | `container.lyr` |
 | 7. Proofs | 1〜6 の範囲で**できた** | |
@@ -68,7 +68,7 @@ Task を指す矢印は無い。Task は、参照されて生きるのではな�
 
 | モデル | Linux | 残した情報 | ID を持つ理由 |
 | --- | --- | --- | --- |
-| `task_object` | [`task_struct`](https://github.com/torvalds/linux/blob/v6.12/include/linux/sched.h) | Credential、Namespace、fd table | 状態が書き換わる。操作の主体になる |
+| `task_object` | [`task_struct`](https://github.com/torvalds/linux/blob/v6.12/include/linux/sched.h) | Credential、Namespace、fd table、`no_new_privs` | 状態が書き換わる。操作の主体になる |
 | `namespace uts` | [`uts_namespace`](https://github.com/torvalds/linux/blob/v6.12/include/linux/utsname.h) | 所有者、ホスト名 | 共有したまま名前が書き換わる |
 | `namespace network` | [`net`](https://github.com/torvalds/linux/blob/v6.12/include/net/net_namespace.h) | 所有者 | 共有したまま中身が書き換わる |
 | `user_namespace` | [`user_namespace`](https://github.com/torvalds/linux/blob/v6.12/include/linux/user_namespace.h) | 親、作ったユーザー、深さ、作った人が `CAP_SETFCAP` を持っていたか | 権限の判定が、同じ実体かどうかを比べる |
@@ -92,9 +92,9 @@ Task を指す矢印は無い。Task は、参照されて生きるのではな�
 | 参照カウント | 参照からたどれるかどうか（`alive`）で導ける | 循環参照や解放漏れを扱うとき |
 | ロック | syscall を 1 ステップで扱うと仮定した | 競合を扱うとき |
 | Namespace の inode 番号 | カーネルの判定は、番号ではなく実体を比べる | `/proc/PID/ns` の番号で照合する検査を扱うとき。番号は再利用されうる |
-| euid、suid、fsuid の区別 | まだ使わない。全部が同じと仮定する | setuid のプログラムを扱うとき |
-| `CAP_SYS_ADMIN`、`CAP_SYS_PTRACE`、`CAP_SETUID`、`CAP_SETFCAP` 以外の capability | 今ある判定では、この 4 つだけを使う | Mount を足すとき。`CAP_SYS_CHROOT` も要る |
-| bounding、ambient、inheritable | `execve` で権限が変わるときだけ効く | `execve` を足すとき。権限を「二度と取り戻せない」と言うには必ず要る |
+| fsuid と euid の区別 | 2 つは同じと仮定する。違いは `setfsuid` でしか作れない | `setfsuid` を足すとき |
+| `CAP_SYS_ADMIN`、`CAP_SYS_PTRACE`、`CAP_SETUID`、`CAP_SETFCAP`、`CAP_SETPCAP` 以外の capability | 今ある判定では、この 5 つだけを使う | Mount を足すとき。`CAP_SYS_CHROOT` も要る |
+| secure bits | 効くかどうかを Environment から与える | 「ずっと付いていない」と言いたくなったとき |
 | 開いたファイルの `f_cred` と flags | `setns` と sysctl への書き込みの判定は、開いた時ではなく使う時の Credential を見る | 開いた時の Credential を見るファイルを扱うとき。`/proc/PID/uid_map` は見るが、開く、書く、閉じるを 1 つの操作にしたので要らない |
 | 対応表の上限。340 行までと、32 bit の番号 | 超えると、Linux は書き込みを断る。モデルは許す | 上限に近い対応表を扱うとき |
 | 親子関係（PPID） | 親が終わると付け替わるので、子孫の集まりは状態から分からない | 「コンテナの Task の集まり」は、操作の履歴から決める |
@@ -241,7 +241,7 @@ syscall ごとの保存は、`theorems/lasting.lyr` の `reachable_preserves_wel
 | `may_write_hostname_file` | [`test_perm`](https://github.com/torvalds/linux/blob/v6.12/fs/proc/proc_sysctl.c) | ユーザーが、最初の User Namespace の 0 番である | `can_write_proc_sys` |
 | `may_open_task_namespace` | [`__ptrace_may_access`](https://github.com/torvalds/linux/blob/v6.12/kernel/ptrace.c)、[`cap_ptrace_access_check`](https://github.com/torvalds/linux/blob/v6.12/security/commoncap.c) | 自分自身か、`CAP_SYS_PTRACE` を持つか、対等な相手である | `shows_task` |
 | `may_adjust_uid_map` | [`proc_uid_map_write`、`map_write`](https://github.com/torvalds/linux/blob/v6.12/kernel/user_namespace.c) | 対象の User Namespace か、その親に居る。対象に `CAP_SYS_ADMIN` を持つ | `can_open_other` |
-| `may_take_user` | [`__sys_setresuid`](https://github.com/torvalds/linux/blob/v6.12/kernel/sys.c) | 今と同じユーザーになるか、今居る User Namespace に `CAP_SETUID` を持つ | 無し |
+| `may_take_user` | [`__sys_setresuid`](https://github.com/torvalds/linux/blob/v6.12/kernel/sys.c) | 今の effective、real、saved のどれかと同じユーザーになるか、今居る User Namespace に `CAP_SETUID` を持つ | 無し |
 | `may_map_users` | [`new_idmap_permitted`、`verify_root_map`](https://github.com/torvalds/linux/blob/v6.12/kernel/user_namespace.c) | 下に書いた | 無し |
 
 `may_map_users` は、次の 2 つをどちらも求める。
@@ -249,7 +249,7 @@ syscall ごとの保存は、`theorems/lasting.lyr` の `reachable_preserves_wel
 - 親の 0 番を渡すなら、`CAP_SETFCAP` が要る。外から書くときは、書く人が親に対して持つ必要がある。中から書くときは、User Namespace を作った人が、作った時に持っていた必要がある
 - 作った人が自分の番号を 1 つだけ渡すか、親に対して `CAP_SETUID` を持つ
 
-「対等な相手」とは、ユーザーと User Namespace が同じで、相手の permitted をすべて自分の effective に持つことである。
+「対等な相手」とは、相手の effective、real、saved のユーザーがどれも自分と同じで、User Namespace も同じで、相手の permitted をすべて自分の effective に持つことである。
 
 判定では、Environment は断ることしかできない。状態が断ったものを、Environment が許すことはない。`/proc/PID/ns` については `may_open_requires_inspection_permission` で証明した。ほかの判定も同じ形で書いてある。
 
@@ -302,12 +302,26 @@ state_after_syscall = operations を順に適用した状態
 | `open_namespace` | `/proc/PID/ns/*` を開く | 開いたファイルを作り、fd を 1 つ使う |
 | `open_other` | それ以外のファイルや FIFO を開く | 開いたファイルを作り、fd を 1 つ使う。close-on-exec は fd に付く。何を開いたかは区別しない |
 | `close` | `close(2)` | fd を 1 つ空ける |
-| `capset` | `capset(2)` | capability を減らす |
+| `capset` | `capset(2)` | permitted と effective を減らす。inheritable は増やせることもある |
+| `prctl` | `prctl(2)` の `PR_SET_NO_NEW_PRIVS`、`PR_CAPBSET_DROP`、`PR_CAP_AMBIENT` | `no_new_privs` を付ける。bounding から 1 つ落とす。ambient を変える |
 | `setresuid` | `setresuid(2)` に同じ番号を 3 つ渡す | ユーザーを変える。対応表に無い番号は `EINVAL` になる |
+| `execve` | `execve(2)` | Credential を計算し直す。close-on-exec の付いた fd を閉じる |
 | `exit` | `exit(2)` | Task を終える |
 
 `clone` と `unshare` で User Namespace も作るときは、先に User Namespace を作る。ほかの Namespace は、その中の権限で作る。
 新しい UTS Namespace は、元の名前を写して始まる。
+
+### `execve`
+
+計算は `model/execve.lyr` にあり、[`cap_bprm_creds_from_file`](https://github.com/torvalds/linux/blob/v6.12/security/commoncap.c) の順番に合わせた。分かったことを `examples/execve.lyr` に書いた。
+
+- root は、capability をすべて捨てても、`execve` で bounding の分を取り戻す。`no_new_privs` が付いていれば取り戻せない
+- root でない Task は、普通のプログラムを `execve` すると capability を失う。ambient の分だけは残る
+- set-user-ID のファイルは、effective と saved のユーザーを変える。real は元のままである
+
+失敗には 2 種類ある。引き返せなくなる前の失敗は、何も変えない。その後の失敗は、Task を終わらせる。どちらになるかは Environment が決める。
+
+モデルは、fd table を必ず新しく作る。Linux は、共有していなければ元のものを使い続ける。その場合は元の表をほかの誰も見ていないので、違いは観測できない。
 
 ### 証明したこと
 
@@ -323,6 +337,7 @@ state_after_syscall = operations を順に適用した状態
 | `only_numbers_of_the_parent` | 書けた対応表の外の番号は、すべて親の対応表にある |
 | `nothing_is_gained` | `setresuid` で permitted は増えない。secure bits がどうなっていても成り立つ |
 | `leaving_root_drops_everything` | 中の 0 番からほかの番号に変わると、permitted と effective は空になる。secure bits が 2 つとも無いときに限る |
+| `a_program_stays_in_the_limit` | `no_new_privs` が付き、permitted が上限に収まる Task が `execve` に成功すると、その直後の permitted と effective も上限に収まる |
 | `permitted_sethostname_emits_write` | 許された `sethostname` は、元の名前が同じでも必ず書く |
 | `syscall_preserves_task_reference_closure` と `a_call_is_bounded` | 下に書く「閉じた集合」の外には出ない |
 
@@ -397,6 +412,7 @@ Linux は、空いている中で最小の fd を選ぶ。モデルは、空い�
 | ホスト名の sysctl に書けるか | ユーザーが root か | `/proc/sys` が書き込める形で見えるか | Mount を足したとき |
 | User Namespace を作れるか | 深さ | chroot の中か。ユーザーに対応する番号があるか。数の上限 | Mount を足したとき。番号があるかは対応表から導けるが、まだ移していない |
 | `setresuid` で capability が残るか | 0 番から離れるか、0 番になるか | `SECBIT_KEEP_CAPS` と `SECBIT_NO_SETUID_FIXUP` が付いているか | secure bits を状態に足したとき |
+| `execve` で何が起きるか | Credential の計算、fd | どのファイルに着くか。その set-user-ID と capability。実効 GID が変わるか。途中で死ぬか。作業ディレクトリの共有と tracer。`SECBIT_NOROOT` | Mount、GID、スレッドグループを足したとき |
 | User Namespace に入れるか | 権限と、今居る所との違い | スレッドが 1 つか。`fs_struct` を共有していないか | スレッドグループを足したとき |
 | 新しい ID | 使われていないこと | どれが候補になるか | 外さない。カーネルが選ぶ |
 | 資源不足、LSM による拒否 | 無し | 起きるかどうか | 外さない |
@@ -420,7 +436,6 @@ Linux 6.18.35 のコンテナで、次の動きがモデルと一致した。
 
 - `dup` と、ソケットで fd を送ること
 - `pidfd` を渡す `setns`
-- `execve`。段階 2 で足す
 - `setresuid` に、違う番号や「変えない」を表す -1 を渡すこと
 - `read` と `poll`
 - `pipe`。lyrun は、起動のプログラムより前にだけ使う
@@ -432,7 +447,7 @@ GID は状態に持たない。**「判定が GID を見ていないから」で
 
 | 場所 | GID の影響 | モデルでの扱い |
 | --- | --- | --- |
-| [`execve`](https://github.com/torvalds/linux/blob/v6.12/security/commoncap.c) | 新しい実効 GID が元の実 GID と違うと、setuid と同じ扱いになる。ambient が消え、permitted が切り詰められることがある | `execve` を足すときに、そう扱われるかどうかを Environment から与える |
+| [`execve`](https://github.com/torvalds/linux/blob/v6.12/security/commoncap.c) | 新しい実効 GID が元の実 GID と違うと、setuid と同じ扱いになる。ambient が消え、permitted が切り詰められることがある | そう扱われるかどうかを Environment から与える |
 | [`ptrace_may_access`](https://github.com/torvalds/linux/blob/v6.12/kernel/ptrace.c) | 同じユーザーでも、GID が違うと `/proc/PID/ns` を開けない | Environment の `shows_task` に含める |
 | `gid_map` と `setgroups` | 書き込みが失敗することがある | 成否だけが問題になる。状態は変わらない |
 
@@ -505,8 +520,7 @@ Linux に「コンテナ」というオブジェクトは無い。モデルで�
 - ホストの Namespace の中身を読めないこと。示したのは、変えられないことだけである
 - ホスト名の変更の通知が漏れないこと。Linux では、通知が UTS Namespace ごとに分かれていない
 - PID、Mount、IPC、cgroup の隔離。どれもまだモデルに無い
-- `execve`。起動手順からも抜けている
-- UID の対応表を書く起動手順。操作はモデルにあるが、`launch` は使っていない
+- UID の対応表の書き込みと `execve` を含む起動手順。操作はモデルにあるが、`launch` は使っていない
 - 実際の lyrun が、いつもこの手順のとおりに動くこと。次の節で照合したのは、いくつかの実行だけである
 
 ## 実装の記録と、モデルとの照合

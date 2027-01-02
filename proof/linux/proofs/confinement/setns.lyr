@@ -10,7 +10,7 @@ let env.std.proof.truth.(absurd, and, first, second)
 let env.package.(
   model.access.(
     has_sys_admin_on_owner, different_user_namespace, may_enter_namespace,
-    may_enter_user_namespace
+    may_enter_user_namespace,
   ),
   model.capable.(check_capability),
   model.container.(belongs_under, object_confined, under),
@@ -18,20 +18,21 @@ let env.package.(
   model.objects.(
     credential, file_descriptor, descriptor_entry, file_table, file_table_id,
     file_target, namespace_kind, namespace, namespace_id, open_file, open_file_id,
-    sys_admin, task_id, task_object, user_namespace_id
+    sys_admin, task_id, task_object, user_namespace_id,
   ),
   model.operations.(change_task, one),
+  model.privileges.(credentials_in_user_namespace),
   model.state.(linux_state, object_id),
   model.syscalls.(
     require_condition_or_fail, succeed_with_operations, ebadf, einval, evaluate_setns,
-    evaluate_setns_target, credentials_in_user_namespace, eperm, require_entry_or_fail,
-    replace_task_credentials, replace_namespace_membership
+    evaluate_setns_target, eperm, require_entry_or_fail, replace_task_credentials,
+    replace_namespace_membership,
   ),
   model.table.(option, some, there_and),
   proofs.calls.rules.(by_ask, by_find),
   proofs.calls.setns.(one_more),
   proofs.confinement.later.(
-    belongs_later, confined_later, kept, power_is_under, under_both, under_later
+    belongs_later, confined_later, kept, power_is_under, under_both, under_later,
   ),
   proofs.confinement.rules.(obeys, refusal_obeys),
   proofs.confinement.stages.(leads),
@@ -91,10 +92,11 @@ let target_obeys :
                   change_task (
                     t := t,
                     o := (
-                      credential := o.credential,
-                      namespaces := replace_namespace_membership o.namespaces m.k m.n,
-                      file_table := o.file_table
-                    )
+                      credential   := o.credential,
+                      namespaces   := replace_namespace_membership o.namespaces m.k m.n,
+                      file_table   := o.file_table,
+                      no_new_privs := o.no_new_privs,
+                    ),
                   )
                 )
               )
@@ -109,8 +111,9 @@ let target_obeys :
                           credential := o.credential,
                           namespaces :=
                             replace_namespace_membership o.namespaces m.k m.n,
-                          file_table := o.file_table
-                        )
+                          file_table   := o.file_table,
+                          no_new_privs := o.no_new_privs,
+                        ),
                       )
                     )
                   ) later
@@ -137,8 +140,8 @@ let target_obeys :
                                 ) ok
                               )
                             )
-                        ) (confined_later now later root kinds o same h).namespaces
-                      )
+                        ) (confined_later now later root kinds o same h).namespaces,
+                      ),
                 )
             )
         ) (
@@ -157,7 +160,7 @@ let target_obeys :
                       t := t,
                       o := replace_task_credentials o (
                         credentials_in_user_namespace o.credential u
-                      )
+                      ),
                     )
                   )
                 )
@@ -177,7 +180,7 @@ let target_obeys :
                         t := t,
                         o := replace_task_credentials o (
                           credentials_in_user_namespace o.credential u
-                        )
+                        ),
                       )
                     )
                   )
@@ -190,7 +193,7 @@ let target_obeys :
                             t := t,
                             o := replace_task_credentials o (
                               credentials_in_user_namespace o.credential u
-                            )
+                            ),
                           )
                         )
                       ) later
@@ -222,8 +225,8 @@ let target_obeys :
                             ),
                             namespaces := (
                               confined_later now later root kinds o same h
-                            ).namespaces
-                          )
+                            ).namespaces,
+                          ),
                     )
                 )
             )

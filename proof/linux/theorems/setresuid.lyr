@@ -8,8 +8,9 @@ let env.package.(
   model.environment.(environment),
   model.objects.(capability, credential, task_id, user_id),
   model.state.(linux_state),
-  model.syscalls.(
-    credentials_after_setresuid, effective_after_setresuid, permitted_after_setresuid,
+  model.privileges.(
+    is_root_in_some_way, credentials_after_setresuid, effective_after_setresuid,
+    permitted_after_setresuid,
   ),
 )
 
@@ -22,9 +23,7 @@ let {pub} nothing_is_gained :
       | world now t who new c ->
         only_if_held (
           or (or (world.keeps_capabilities t) (world.no_setuid_fixup t)) (
-            or (
-              inverse (is_root_where_it_is now who who.user)
-            ) (is_root_where_it_is now who new)
+            or (inverse (is_root_in_some_way now who)) (is_root_where_it_is now who new)
           )
         ) (who.permitted c)
 
@@ -42,8 +41,7 @@ let {pub} leaving_root_drops_everything :
   ∀ (world : environment) (now : linux_state) (t : task_id) (who : credential)
       (new : user_id) ->
     world.keeps_capabilities t = false -> world.no_setuid_fixup t = false ->
-    is_root_where_it_is now who who.user = true ->
-    is_root_where_it_is now who new = false ->
+    is_root_in_some_way now who = true -> is_root_where_it_is now who new = false ->
     ∀ (c : capability) ->
     (
       permitted : (credentials_after_setresuid world now t who new).permitted c = false,
@@ -54,21 +52,21 @@ let {pub} leaving_root_drops_everything :
       permitted := onto (
         | (x : bool) ->
           permitted_after_setresuid x (world.no_setuid_fixup t) (
-            is_root_where_it_is now who who.user
+            is_root_in_some_way now who
           ) (is_root_where_it_is now who new) (who.permitted c) = false
       ) (world.keeps_capabilities t) false keeps (
         onto (
           | (x : bool) ->
-            permitted_after_setresuid false x (
-              is_root_where_it_is now who who.user
-            ) (is_root_where_it_is now who new) (who.permitted c) = false
+            permitted_after_setresuid false x (is_root_in_some_way now who) (
+              is_root_where_it_is now who new
+            ) (who.permitted c) = false
         ) (world.no_setuid_fixup t) false fixup (
           onto (
             | (x : bool) ->
               permitted_after_setresuid false false x (
                 is_root_where_it_is now who new
               ) (who.permitted c) = false
-          ) (is_root_where_it_is now who who.user) true was (
+          ) (is_root_in_some_way now who) true was (
             onto (
               | (x : bool) ->
                 permitted_after_setresuid false false true x (who.permitted c) = false
@@ -78,23 +76,44 @@ let {pub} leaving_root_drops_everything :
       ),
       effective := onto (
         | (x : bool) ->
-          effective_after_setresuid x (
+          effective_after_setresuid x (world.no_setuid_fixup t) (
+            is_root_in_some_way now who
+          ) (
             is_root_where_it_is now who who.user
           ) (
             is_root_where_it_is now who new
           ) (who.permitted c) (who.effective c) = false
-      ) (world.no_setuid_fixup t) false fixup (
+      ) (world.keeps_capabilities t) false keeps (
         onto (
           | (x : bool) ->
-            effective_after_setresuid false x (
+            effective_after_setresuid false x (is_root_in_some_way now who) (
+              is_root_where_it_is now who who.user
+            ) (
               is_root_where_it_is now who new
             ) (who.permitted c) (who.effective c) = false
-        ) (is_root_where_it_is now who who.user) true was (
+        ) (world.no_setuid_fixup t) false fixup (
           onto (
             | (x : bool) ->
-              effective_after_setresuid false true x (who.permitted c) (who.effective c)
-                = false
-          ) (is_root_where_it_is now who new) false becomes refl
+              effective_after_setresuid false false x (
+                is_root_where_it_is now who who.user
+              ) (
+                is_root_where_it_is now who new
+              ) (who.permitted c) (who.effective c) = false
+          ) (is_root_in_some_way now who) true was (
+            onto (
+              | (x : bool) ->
+                effective_after_setresuid false false true (
+                  is_root_where_it_is now who who.user
+                ) x (who.permitted c) (who.effective c) = false
+            ) (is_root_where_it_is now who new) false becomes (
+              elim (
+                | (acted : bool) ->
+                  effective_after_setresuid false false true acted false (
+                    who.permitted c
+                  ) (who.effective c) = false
+              ) refl refl (is_root_where_it_is now who who.user)
+            )
+          )
         )
       ),
     )

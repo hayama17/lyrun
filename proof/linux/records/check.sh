@@ -9,12 +9,21 @@ work=$(mktemp -d); trap 'rm -rf "$work"' EXIT
 cp -R .config.lyr model examples records "$work"
 cd "$work" || exit 1
 
+# The claims about all calls are too much for one file, so each call gets the file for its own.
+each_call() {
+  local i
+  for i in $(sed -nE 's/^let call_([0-9]+) .*/\1/p' "$1.all"); do
+    sed -E "/^let call_[0-9]+_/{/^let call_${i}_/!d;}" "$1.all" >"$1"
+    "$LYR" check --dependent "$1" || return 1
+  done
+}
+
 # title, record, what must fail or nothing, sed script that makes the record wrong
 record() {
   local made; made="records/made_$(tr -c 'a-z\n' _ <<<"$1").lyr"
   sed "${4:-}" "records/$2.txt" >"$made.txt"
   if [ -n "${4:-}" ] && cmp -s "records/$2.txt" "$made.txt"; then echo "FAIL  record: $1: nothing changed"; return; fi
-  local said; said=$(awk -f records/read.awk "$made.txt" "$made.txt" 2>&1 >"$made" && "$LYR" check --dependent "$made" 2>&1)
+  local said; said=$(awk -f records/read.awk "$made.txt" "$made.txt" 2>&1 >"$made.all" && each_call "$made" 2>&1)
   local code=$? line what; line=$(sed -nE '1s/^[^:]*:([0-9]+):[0-9]+ +error\[E3[78]\].*/\1/p' <<<"$said")
   # The claim at that line, or else what read.awk says.
   what=$([ -n "$line" ] && sed -nE "${line}s/^let ([a-z_0-9]+) .*/\1/p" "$made" || sed -nE '1s/^[^:]*:[0-9]+: //p' <<<"$said")

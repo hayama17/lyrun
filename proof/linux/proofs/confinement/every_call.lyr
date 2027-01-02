@@ -13,7 +13,8 @@ let env.package.(
     active, capability, file_descriptor, hostname, namespace_kind, other_file, task_id,
     task_object, user_namespace_id,
   ),
-  model.operations.(finish_task, one),
+  model.operations.(finish_task,     one),
+  model.privileges.(capability_sets, privilege_change),
   model.state.(linux_state),
   model.syscalls.(
     dispatch_syscall, succeed_with_operations, eacces, eperm, esrch,
@@ -23,11 +24,10 @@ let env.package.(
   model.uid_maps.(uid_map),
   proofs.calls.bounds.(seal, sealed),
   proofs.calls.each_call.(by_running, for_each_call),
-  proofs.calls.setresuid.(setresuid_obeys),
+  proofs.calls.execve.(execve_obeys),
+  proofs.calls.privileges.(limit_obeys, prctl_obeys, setresuid_obeys),
   proofs.calls.uid_map.(map_obeys),
-  proofs.confinement.caller.(
-    closing_obeys, limit_obeys, look_obeys, open_obeys, rename_obeys,
-  ),
+  proofs.confinement.caller.(closing_obeys, look_obeys, open_obeys, rename_obeys),
   proofs.confinement.lawful.(is_lawful, lawful_if_obeys, refused_is_lawful),
   proofs.confinement.relocate.(clone_obeys, unshare_obeys),
   proofs.confinement.rules.(obeys),
@@ -82,9 +82,13 @@ let hide_answer :
               ) other_file close_on_exec
             )
         ) (| (d : file_descriptor) -> seal (closing_obeys root kinds now t o d)) (
-          | (m : (permitted : capability -> bool, effective : capability -> bool)) ->
-            seal (limit_obeys root kinds now t o m.permitted m.effective)
-        ) (| (number : nat) -> seal (setresuid_obeys root kinds world now t o number)) (
+          | (sets : capability_sets) -> seal (limit_obeys root kinds now t o sets)
+        ) (
+          | (change : privilege_change) ->
+            seal (prctl_obeys root kinds world now t o change)
+        ) (
+          | (number : nat) -> seal (setresuid_obeys root kinds world now t o number)
+        ) (seal (execve_obeys root kinds world now t o)) (
           seal (
             | (later : linux_state) (
               same : leads now (

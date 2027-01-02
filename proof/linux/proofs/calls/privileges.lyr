@@ -1,0 +1,231 @@
+// The calls that change only the privileges of the caller. The task stays where it is, so they
+// are sound and they obey, whatever the new privileges are.
+let env.core.(
+  bool.(bool, true),
+  num.(nat),
+  proof.(refl),
+  universe.(type),
+)
+
+let env.std.proof.truth.(onto)
+
+let env.package.(
+  model.access.(may_take_user, user_with_number),
+  model.container.(belongs_under, object_confined, under),
+  model.environment.(environment),
+  model.objects.(
+    active, file_table_id, namespace_id, namespace_kind, task_id, task_object, user_id,
+    user_namespace_id,
+  ),
+  model.operations.(change_task, one),
+  model.privileges.(
+    capability_sets, credentials_after_capset, credentials_after_setresuid,
+    may_change_privileges, may_set_capabilities, privilege_change, task_after_prctl,
+  ),
+  model.state.(
+    linux_state, object_id, the_file_table, the_namespace, the_task, the_user_namespace,
+  ),
+  model.syscalls.(
+    einval, eperm, errno, evaluate_capset, evaluate_prctl, evaluate_setresuid,
+    replace_task_credentials, require_condition_or_fail, succeed_with_operations,
+  ),
+  model.table.(some),
+  proofs.calls.caller.(change_is_sound),
+  proofs.calls.rules.(
+    by_ask, by_find, from_task, refusal_is_sound, syscall_proof_obligations,
+  ),
+  proofs.confinement.later.(confined_later, kept),
+  proofs.confinement.rules.(obeys, refusal_obeys),
+  proofs.confinement.stages.(leads),
+  proofs.holding.(closed_under_references),
+)
+
+let {pub} limit_is_sound :
+  ∀ (set : object_id -> type 0) (now : linux_state) (t : task_id) (o : task_object)
+      (sets : capability_sets) ->
+    now.tasks t = some (active o) ->
+    syscall_proof_obligations set now t (0 = 0) (evaluate_capset now t o sets) := opaque
+      | set now t o sets found ->
+        in_place_is_sound set now t o (
+          replace_task_credentials o (credentials_after_capset o.credential sets)
+        ) (may_set_capabilities now o.credential sets) eperm found (
+          user       := refl,
+          namespaces := refl,
+          table      := refl,
+        )
+
+let {pub} prctl_is_sound :
+  ∀ (set : object_id -> type 0) (world : environment) (now : linux_state) (t : task_id)
+      (o : task_object) (change : privilege_change) ->
+    now.tasks t = some (active o) ->
+    syscall_proof_obligations set now t (0 = 0) (evaluate_prctl world now t o change) :=
+  opaque
+    | set world now t o change found ->
+      in_place_is_sound set now t o (task_after_prctl o change) (
+        may_change_privileges world now t o.credential change
+      ) eperm found (user := refl, namespaces := refl, table := refl)
+
+let {pub} setresuid_is_sound :
+  ∀ (set : object_id -> type 0) (world : environment) (now : linux_state) (t : task_id)
+      (o : task_object) (number : nat) ->
+    now.tasks t = some (active o) ->
+    syscall_proof_obligations set now t (0 = 0) (
+      evaluate_setresuid world now t o number
+    ) :=
+  opaque
+    | set world now t o number found ->
+      by_find (syscall_proof_obligations set now t (0 = 0)) (
+        user_with_number now o.credential.user_namespace_id number
+      ) einval (
+        | (new : user_id) ->
+          require_condition_or_fail (may_take_user now o.credential new) eperm (
+            succeed_with_operations (
+              one (change_task (t := t, o := as_user world now t o new))
+            )
+          )
+      ) (refusal_is_sound set now t (0 = 0) einval) (
+        | (new : user_id) (
+          there : user_with_number now o.credential.user_namespace_id number = some new
+        ) ->
+          in_place_is_sound set now t o (as_user world now t o new) (
+            may_take_user now o.credential new
+          ) eperm found (user := refl, namespaces := refl, table := refl)
+      )
+
+let {pub} limit_obeys :
+  ∀ (root : user_namespace_id) (kinds : namespace_kind -> type 0) (now : linux_state)
+      (t : task_id) (o : task_object) (sets : capability_sets) ->
+    obeys now root kinds t o (evaluate_capset now t o sets) := opaque
+      | root kinds now t o sets ->
+        in_place_obeys root kinds now t o (
+          replace_task_credentials o (credentials_after_capset o.credential sets)
+        ) (may_set_capabilities now o.credential sets) eperm (
+          user       := refl,
+          namespaces := refl,
+          table      := refl,
+        )
+
+let {pub} prctl_obeys :
+  ∀ (root : user_namespace_id) (kinds : namespace_kind -> type 0) (world : environment)
+      (now : linux_state) (t : task_id) (o : task_object) (change : privilege_change) ->
+    obeys now root kinds t o (evaluate_prctl world now t o change) := opaque
+      | root kinds world now t o change ->
+        in_place_obeys root kinds now t o (task_after_prctl o change) (
+          may_change_privileges world now t o.credential change
+        ) eperm (user := refl, namespaces := refl, table := refl)
+
+let {pub} setresuid_obeys :
+  ∀ (root : user_namespace_id) (kinds : namespace_kind -> type 0) (world : environment)
+      (now : linux_state) (t : task_id) (o : task_object) (number : nat) ->
+    obeys now root kinds t o (evaluate_setresuid world now t o number) := opaque
+      | root kinds world now t o number ->
+        by_find (obeys now root kinds t o) (
+          user_with_number now o.credential.user_namespace_id number
+        ) einval (
+          | (new : user_id) ->
+            require_condition_or_fail (may_take_user now o.credential new) eperm (
+              succeed_with_operations (
+                one (change_task (t := t, o := as_user world now t o new))
+              )
+            )
+        ) (refusal_obeys now root kinds t o einval) (
+          | (new : user_id) (
+            there : user_with_number now o.credential.user_namespace_id number = some new
+          ) ->
+            in_place_obeys root kinds now t o (as_user world now t o new) (
+              may_take_user now o.credential new
+            ) eperm (user := refl, namespaces := refl, table := refl)
+        )
+
+let as_user :
+  environment -> linux_state -> task_id -> task_object -> user_id -> task_object :=
+  | world now t o new ->
+    replace_task_credentials o (
+      credentials_after_setresuid world now t o.credential new
+    )
+
+let {pub} same_place : task_object -> task_object -> type 0 :=
+  | new o -> (
+    user       : new.credential.user_namespace_id = o.credential.user_namespace_id,
+    namespaces : new.namespaces = o.namespaces,
+    table      : new.file_table = o.file_table,
+  )
+
+let in_place_is_sound :
+  ∀ (set : object_id -> type 0) (now : linux_state) (t : task_id) (o new : task_object)
+      (allowed : bool) (why : errno) ->
+    now.tasks t = some (active o) -> same_place new o ->
+    syscall_proof_obligations set now t (0 = 0) (
+      require_condition_or_fail allowed why (
+        succeed_with_operations (one (change_task (t := t, o := new)))
+      )
+    ) :=
+  opaque
+    | set now t o new allowed why found same ->
+      by_ask (syscall_proof_obligations set now t (0 = 0)) allowed why (
+        succeed_with_operations (one (change_task (t := t, o := new)))
+      ) (refusal_is_sound set now t (0 = 0) why) (
+        | (ok : allowed = true) ->
+          change_is_sound set now t new (
+            | (shut : closed_under_references set now) (caller : set (the_task t)) -> (
+              namespaces := onto (
+                | (all : ∀ (k : namespace_kind) -> namespace_id k) ->
+                  ∀ (k : namespace_kind) -> set (the_namespace (k := k, n := all k))
+              ) new.namespaces o.namespaces same.namespaces (
+                from_task set now t o found shut caller
+              ).namespaces,
+              user_namespace := onto (
+                | (u : user_namespace_id) -> set (the_user_namespace u)
+              ) new.credential.user_namespace_id o.credential.user_namespace_id same.user (
+                from_task set now t o found shut caller
+              ).user_namespace,
+              file_table := onto (
+                | (f : file_table_id) -> set (the_file_table f)
+              ) new.file_table o.file_table same.table (
+                from_task set now t o found shut caller
+              ).file_table,
+            )
+          )
+      )
+
+let in_place_obeys :
+  ∀ (root : user_namespace_id) (kinds : namespace_kind -> type 0) (now : linux_state)
+      (t : task_id) (o new : task_object) (allowed : bool) (why : errno) ->
+    same_place new o ->
+    obeys now root kinds t o (
+      require_condition_or_fail allowed why (
+        succeed_with_operations (one (change_task (t := t, o := new)))
+      )
+    ) :=
+  opaque
+    | root kinds now t o new allowed why same ->
+      by_ask (obeys now root kinds t o) allowed why (
+        succeed_with_operations (one (change_task (t := t, o := new)))
+      ) (refusal_obeys now root kinds t o why) (
+        | (ok : allowed = true) (later : linux_state)
+          (did : leads now (one (change_task (t := t, o := new))) later) -> (
+            itself := refl,
+            fits   :=
+              confined_in_place now later root kinds o new same.user same.namespaces,
+          )
+      )
+
+let {pub} confined_in_place :
+  ∀ (now later : linux_state) (root : user_namespace_id)
+      (kinds : namespace_kind -> type 0) (o new : task_object) ->
+    new.credential.user_namespace_id = o.credential.user_namespace_id ->
+    new.namespaces = o.namespaces -> kept now later ->
+    object_confined now root kinds o -> object_confined later root kinds new := opaque
+      | now later root kinds o new user spaces stays h -> (
+        user := onto (
+          | (u : user_namespace_id) -> under later root u
+        ) new.credential.user_namespace_id o.credential.user_namespace_id user (
+          confined_later now later root kinds o stays h
+        ).user,
+        namespaces := onto (
+          | (all : ∀ (k : namespace_kind) -> namespace_id k) ->
+            ∀ (k : namespace_kind) -> kinds k -> belongs_under later root k (all k)
+        ) new.namespaces o.namespaces spaces (
+          confined_later now later root kinds o stays h
+        ).namespaces,
+      )

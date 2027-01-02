@@ -5,7 +5,7 @@ let env.std.proof.truth.(and, inverse)
 
 let env.package.(
   examples.access_state.(moved_in, populated),
-  examples.booted.(booted, first_namespaces, holding_table),
+  examples.booted.(acting, booted, first_namespaces, holding_table),
   model.access.(different_user_namespace, may_set_hostname),
   model.objects.(
     capability, credential, files, namespace_id, namespace_kind, ns, task_object, user,
@@ -47,15 +47,9 @@ let {pub} lyrun_allows_more :
 
 let inside_with : bool -> task_object :=
   | able -> (
-    credential := (
-      user              := user 7,
-      user_namespace_id := userns 1,
-      permitted         :=
-        | (c : capability) -> able,
-      effective :=
-        | (c : capability) -> able,
-    ),
+    credential := acting (user 7) (userns 1) able,
     namespaces :=
       | (k : namespace_kind) -> ns 1,
-    file_table := files 0,
+    file_table   := files 0,
+    no_new_privs := false,
   )

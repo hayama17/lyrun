@@ -2,9 +2,12 @@
 // answers, since a call can change them: mounting /proc changes what a task sees there.
 let env.core.(bool.(bool), universe.(type))
 
-let env.package.model.objects.(
-  file_descriptor, file_table_id, namespace_kind, namespace_id, open_file_id, task_id,
-  user_namespace_id,
+let env.package.(
+  model.objects.(
+    capability, user_id, file_descriptor, file_table_id, namespace_kind, namespace_id,
+    open_file_id, task_id, user_namespace_id,
+  ),
+  model.table.(option),
 )
 
 let {pub} environment : type 0 := (
@@ -22,7 +25,31 @@ let {pub} environment : type 0 := (
   // SECBIT_KEEP_CAPS and SECBIT_NO_SETUID_FIXUP. The state has no secure bits.
   keeps_capabilities : task_id -> bool,
   no_setuid_fixup    : task_id -> bool,
-  candidates         : allocation_candidates,
+  // SECBIT_NO_CAP_AMBIENT_RAISE is not set.
+  may_raise_ambient : task_id -> bool,
+  // What the path that the task runs leads to, if it may run that.
+  program : task_id -> option executable,
+  // After the point of no return an execve that fails kills the task.
+  dies_in_execve : task_id -> bool,
+  // The task shares its working directory, or a tracer without power watches it.
+  unsafe_to_gain_in_execve : task_id -> bool,
+  // SECBIT_NOROOT.
+  root_is_ordinary : task_id -> bool,
+  candidates       : allocation_candidates,
+)
+
+// Whatever a mount option or a missing number makes void is left out.
+let {pub} executable : type 0 := (
+  owner_if_set_user_id : option user_id,
+  // By the file or since before, the effective group is not the real one.
+  changes_group : bool,
+  capabilities  : option file_capabilities,
+)
+
+let {pub} file_capabilities : type 0 := (
+  permitted   : capability -> bool,
+  inheritable : capability -> bool,
+  effective   : bool,
 )
 
 // What the kernel would pick for new objects. Nothing is assumed of it: a call that gets a

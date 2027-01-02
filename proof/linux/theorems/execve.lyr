@@ -1,0 +1,365 @@
+// Under no_new_privs the program gets no capability that the task did not have. So a look
+// right before execve is enough to bound what comes after it.
+let env.core.(
+  bool.(bool, false, true),
+  proof.(elim, refl),
+  universe.(type),
+)
+
+let env.std.(
+  proof.path.(symm),
+  proof.truth.(absurd, and, carry, first, inverse, onto, or, second, when_true),
+)
+
+let env.package.(
+  model.access.(required_capabilities_covered),
+  model.environment.(environment, executable, file_capabilities),
+  model.execve.(
+    ambient_after_execve, changes_who_it_is, credentials_after_execve, from_the_file,
+    granted, has_capabilities, is_downgraded, may_execve, permitted_after_execve,
+    sets_effective, task_after_execve,
+  ),
+  model.objects.(
+    active, capability, file_table, setfcap, setpcap, setuid, sys_admin, sys_ptrace,
+    task_decided, task_entry, task_id, task_object, user_namespace_id,
+  ),
+  model.state.(linux_state),
+  model.syscalls.(
+    enomem, errno, esrch, evaluate_execve, evaluate_syscall, execve, execve_operations,
+    failed, lookup_active_task, reject_without_operations, state_after_syscall, success,
+    syscall_outcome, syscall_result, all_candidate_ids_are_free,
+  ),
+  model.operations.(apply_operations, finish_task, one),
+  model.table.(holds_if_present, impossible, none, option, put, some),
+  proofs.calls.each_call.(by_running),
+  proofs.calls.execve.(by_execve),
+  proofs.table.(put_here),
+)
+
+// The question before execve: no_new_privs is on, and the permitted set is in the limit.
+let {pub} is_ready : (capability -> bool) -> task_object -> type 0 :=
+  | limit o -> (
+    bound : o.no_new_privs = true,
+    fits  : required_capabilities_covered o.credential.permitted limit = true,
+  )
+
+// What is true of the program that runs, in the user namespace where the task was.
+let {pub} is_limited :
+  (capability -> bool) -> user_namespace_id -> task_object -> type 0 :=
+  | limit u new -> (
+    stays     : new.credential.user_namespace_id = u,
+    permitted :
+      ∀ (c : capability) -> new.credential.permitted c = true -> limit c = true,
+    effective :
+      ∀ (c : capability) -> new.credential.effective c = true -> limit c = true,
+  )
+
+let {pub} a_program_stays_in_the_limit :
+  ∀ (limit : capability -> bool) (u : user_namespace_id) (world : environment)
+      (now : linux_state) (t : task_id) ->
+    (
+      ∀ (o : task_object) ->
+        now.tasks t = some (active o) ->
+        (ready : is_ready limit o, place : o.credential.user_namespace_id = u)
+    ) ->
+    (evaluate_syscall world now t execve).outcome = success ->
+    ∀ (new : task_object) ->
+    lookup_active_task (state_after_syscall world now t execve) t = some new ->
+    is_limited limit u new := opaque
+      | limit u world now t asked ->
+        by_running (ends_limited limit u now t) now t (
+          | (o : task_object) -> evaluate_execve world now t o
+        ) (refusal_ends_limited limit u now t esrch) (
+          | (o : task_object) (found : now.tasks t = some (active o)) ->
+            by_execve (ends_limited limit u now t) world now t o (
+              refusal_ends_limited limit u now t
+            ) (
+              | (h : failed enomem = success) (new : task_object) (
+                there : lookup_active_task (
+                  apply_operations now (one (finish_task t))
+                ) t = some new
+              ) -> impossible (is_limited limit u new) (not_a_success enomem h)
+            ) (
+              | (file : executable) (table : file_table)
+                (held : now.file_tables o.file_table = some table)
+                (free : all_candidate_ids_are_free world now = true)
+                (may : may_execve o file = true) (h : success = success)
+                (new : task_object) (
+                  there : lookup_active_task (
+                    apply_operations now (execve_operations world now t o file table)
+                  ) t = some new
+                ) -> carry (holds_if_present (is_limited limit u)) there (
+                  onto (
+                    | (e : option task_entry) ->
+                      holds_if_present (is_limited limit u) (running e)
+                  ) (
+                    put task_decided now.tasks t (
+                      some (active (task_after_execve world now t o file))
+                    ) t
+                  ) (some (active (task_after_execve world now t o file))) (
+                    put_here task_decided now.tasks t (
+                      some (active (task_after_execve world now t o file))
+                    )
+                  ) (
+                    stays     := (asked o found).place,
+                    permitted :=
+                      | (c : capability)
+                        (has : permitted_after_execve world now t o file c = true) ->
+                          covered o.credential.permitted limit (
+                            (asked o found).ready.fits
+                          ) c (
+                            no_new_capability world now t o file (
+                              (asked o found).ready.bound
+                            ) may c has
+                          ),
+                    effective :=
+                      | (c : capability) (
+                        has : (
+                          credentials_after_execve world now t o file
+                        ).effective c = true
+                      ) ->
+                        covered o.credential.permitted limit (
+                          (asked o found).ready.fits
+                        ) c (
+                          no_new_capability world now t o file (
+                            (asked o found).ready.bound
+                          ) may c (effective_is_permitted world now t o file c has)
+                        ),
+                  )
+                )
+            )
+        )
+
+let running : option task_entry -> option task_object :=
+  | e ->
+    elim (| (entry : option task_entry) -> option task_object) none (
+      | (life : task_entry) ->
+        elim (
+          | (life : task_entry) -> option task_object
+        ) (| (o : task_object) -> some o) none life
+    ) e
+
+let ends_limited :
+  (capability -> bool) -> user_namespace_id -> linux_state -> task_id ->
+    syscall_result -> type 0 :=
+  | limit u now t r ->
+    r.outcome = success ->
+      ∀ (new : task_object) ->
+      lookup_active_task (apply_operations now r.operations) t = some new ->
+      is_limited limit u new
+
+let refusal_ends_limited :
+  ∀ (limit : capability -> bool) (u : user_namespace_id) (now : linux_state)
+      (t : task_id) (why : errno) ->
+    ends_limited limit u now t (reject_without_operations why) := opaque
+      | limit u now t why h new there ->
+        impossible (is_limited limit u new) (not_a_success why h)
+
+let not_a_success : ∀ (why : errno) -> failed why = success -> 1 ≤ 0 := opaque
+  | why h ->
+    carry (
+      | (x : syscall_outcome) ->
+        elim (| (x : syscall_outcome) -> type 0) (1 ≤ 0) (| (why : errno) -> 0 = 0) x
+    ) h refl
+
+let {pub} no_new_capability :
+  ∀ (world : environment) (now : linux_state) (t : task_id) (o : task_object)
+      (file : executable) ->
+    o.no_new_privs = true -> may_execve o file = true ->
+    ∀ (c : capability) ->
+    permitted_after_execve world now t o file c = true ->
+    o.credential.permitted c = true := opaque
+      | world now t o file bound may c ->
+        from_either (
+          is_downgraded world now t o file
+        ) (granted world now t o file c) (o.credential.permitted c) (
+          ambient_after_execve o file c
+        ) (
+          | (kept : ambient_after_execve o file c = true) ->
+            first (o.credential.permitted c) (o.credential.inheritable c) (
+              covered o.credential.ambient (
+                | (c : capability) ->
+                  and (o.credential.permitted c) (o.credential.inheritable c)
+              ) (
+                first (
+                  required_capabilities_covered o.credential.ambient (
+                    | (c : capability) ->
+                      and (o.credential.permitted c) (o.credential.inheritable c)
+                  )
+                ) (starts_without o file) may
+              ) c (
+                only_if_held (
+                  or (has_capabilities file) (changes_who_it_is o file)
+                ) (o.credential.ambient c) kept
+              )
+            )
+        ) (
+          | (free : is_downgraded world now t o file = false)
+            (given : granted world now t o file c = true) ->
+              covered (granted world now t o file) o.credential.permitted (
+                nothing_gained (changes_who_it_is o file) (
+                  required_capabilities_covered (
+                    granted world now t o file
+                  ) o.credential.permitted
+                ) o.no_new_privs (world.unsafe_to_gain_in_execve t) bound free
+              ) c given
+        )
+
+let starts_without : task_object -> executable -> bool :=
+  | o file ->
+    elim (| (f : option file_capabilities) -> bool) true (
+      | (f : file_capabilities) ->
+        or (inverse f.effective) (
+          required_capabilities_covered f.permitted (from_the_file o.credential file)
+        )
+    ) file.capabilities
+
+let from_either :
+  ∀ (down given held kept : bool) ->
+    (kept = true -> held = true) -> (down = false -> given = true -> held = true) ->
+    or (when_true down (and given held) given) kept = true -> held = true := opaque
+      | down given held kept by_kept by_given ->
+        elim (
+          | (down : bool) ->
+            (down = false -> given = true -> held = true) ->
+              or (when_true down (and given held) given) kept = true -> held = true
+        ) (
+          | (h : false = false -> given = true -> held = true) ->
+            elim (
+              | (given : bool) ->
+                (given = true -> held = true) -> or given kept = true -> held = true
+            ) (
+              | (h : false = true -> held = true) (k : kept = true) -> by_kept k
+            ) (
+              | (h : true = true -> held = true) (k : true = true) -> h refl
+            ) given (h refl)
+        ) (
+          | (h : true = false -> given = true -> held = true)
+            (k : or (and given held) kept = true) ->
+              elim (
+                | (both : bool) ->
+                  (both = true -> held = true) -> or both kept = true -> held = true
+              ) (
+                | (h : false = true -> held = true) (k : kept = true) -> by_kept k
+              ) (
+                | (h : true = true -> held = true) (k : true = true) -> h refl
+              ) (and given held) (second given held) k
+        ) down by_given
+
+let nothing_gained :
+  ∀ (changes inside bound unsafe : bool) ->
+    bound = true -> and (or changes (inverse inside)) (or bound unsafe) = false ->
+    inside = true := opaque
+      | changes inside bound unsafe is_bound ->
+        onto (
+          | (bound : bool) ->
+            and (or changes (inverse inside)) (or bound unsafe) = false -> inside = true
+        ) bound true is_bound (
+          elim (
+            | (inside : bool) ->
+              and (or changes (inverse inside)) true = false -> inside = true
+          ) (
+            elim (
+              | (changes : bool) -> and (or changes true) true = false -> false = true
+            ) (| (h : true = false) -> symm h) (| (h : true = false) -> symm h) changes
+          ) (| (h : and (or changes false) true = false) -> refl) inside
+        )
+
+let only_if_held :
+  ∀ (drops held : bool) -> when_true drops false held = true -> held = true := opaque
+    | drops held ->
+      elim (
+        | (drops : bool) -> when_true drops false held = true -> held = true
+      ) (| (h : held = true) -> h) (
+        | (h : false = true) -> absurd (held = true) h
+      ) drops
+
+let effective_is_permitted :
+  ∀ (world : environment) (now : linux_state) (t : task_id) (o : task_object)
+      (file : executable) (c : capability) ->
+    (credentials_after_execve world now t o file).effective c = true ->
+    permitted_after_execve world now t o file c = true := opaque
+      | world now t o file c ->
+        part_of_either (sets_effective world now t o file) (
+          when_true (is_downgraded world now t o file) (
+            and (granted world now t o file c) (o.credential.permitted c)
+          ) (granted world now t o file c)
+        ) (ambient_after_execve o file c)
+
+let part_of_either :
+  ∀ (all given kept : bool) ->
+    when_true all (or given kept) kept = true -> or given kept = true := opaque
+      | all given kept ->
+        elim (
+          | (all : bool) ->
+            when_true all (or given kept) kept = true -> or given kept = true
+        ) (
+          | (h : kept = true) ->
+            elim (| (given : bool) -> or given kept = true) h refl given
+        ) (| (h : or given kept = true) -> h) all
+
+let {pub} covered :
+  ∀ (needed held : capability -> bool) ->
+    required_capabilities_covered needed held = true ->
+    ∀ (c : capability) -> needed c = true -> held c = true := opaque
+      | needed held all ->
+        elim (| (c : capability) -> needed c = true -> held c = true) (
+          asked_and_held (needed sys_admin) (held sys_admin) (
+            first (one_covered needed held sys_admin) (
+              one_covered needed held sys_ptrace
+            ) (first (two needed held) (three needed held) all)
+          )
+        ) (
+          asked_and_held (needed sys_ptrace) (held sys_ptrace) (
+            second (one_covered needed held sys_admin) (
+              one_covered needed held sys_ptrace
+            ) (first (two needed held) (three needed held) all)
+          )
+        ) (
+          asked_and_held (needed setuid) (held setuid) (
+            first (one_covered needed held setuid) (last_two needed held) (
+              second (two needed held) (three needed held) all
+            )
+          )
+        ) (
+          asked_and_held (needed setfcap) (held setfcap) (
+            first (one_covered needed held setfcap) (one_covered needed held setpcap) (
+              second (one_covered needed held setuid) (last_two needed held) (
+                second (two needed held) (three needed held) all
+              )
+            )
+          )
+        ) (
+          asked_and_held (needed setpcap) (held setpcap) (
+            second (one_covered needed held setfcap) (one_covered needed held setpcap) (
+              second (one_covered needed held setuid) (last_two needed held) (
+                second (two needed held) (three needed held) all
+              )
+            )
+          )
+        )
+
+let one_covered : (capability -> bool) -> (capability -> bool) -> capability -> bool :=
+  | needed held c -> when_true (needed c) (held c) true
+
+let two : (capability -> bool) -> (capability -> bool) -> bool :=
+  | needed held ->
+    and (one_covered needed held sys_admin) (one_covered needed held sys_ptrace)
+
+let last_two : (capability -> bool) -> (capability -> bool) -> bool :=
+  | needed held ->
+    and (one_covered needed held setfcap) (one_covered needed held setpcap)
+
+let three : (capability -> bool) -> (capability -> bool) -> bool :=
+  | needed held -> and (one_covered needed held setuid) (last_two needed held)
+
+let asked_and_held :
+  ∀ (needed held : bool) ->
+    when_true needed held true = true -> needed = true -> held = true := opaque
+      | needed held ->
+        elim (
+          | (needed : bool) ->
+            when_true needed held true = true -> needed = true -> held = true
+        ) (
+          | (h : true = true) (no : false = true) -> absurd (held = true) no
+        ) (| (h : held = true) (yes : true = true) -> h) needed
