@@ -24,6 +24,7 @@ let env.package.(
   linux.trouble.(ended_early, not_its_own, not_my_part, of_linux, other_users, trouble),
   child.program.(execve),
   child.root.(enter_root),
+  child.search.(program_file),
   child.user.(
     are_they_right, become, bound_by, go_to, keep_only, no_new_privs, right_users,
   ),
@@ -113,7 +114,7 @@ let limit_of : ref request -> u64 :=
     | 0 -> r.capabilities
     | _ -> 0
 
-let run_it : ref launch -> () / fs.read, unsafe, diverge, fail trouble :=
+let run_it : ref launch -> () / fs.read, alloc, unsafe, diverge, fail trouble :=
   | l -> (
     tell l.outcome 0;
     match with (attempt trouble) (execute l.wanted) with
@@ -128,7 +129,10 @@ let run_it : ref launch -> () / fs.read, unsafe, diverge, fail trouble :=
       )
   )
 
-let execute : ref request -> () / fs.read, unsafe, diverge, fail trouble :=
+let execute : ref request -> () / fs.read, alloc, unsafe, diverge, fail trouble :=
   | r -> match ref r.args with
-    | cons (program, _) -> execve (limit_of r) (string.view program) r.args r.env
-    | nil               -> fail not_my_part
+    | cons (program, _) -> (
+      let file := program_file (string.view program) r.env;
+      execve (limit_of r) (string.view file) r.args r.env
+    )
+    | nil -> fail not_my_part

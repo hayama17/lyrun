@@ -52,9 +52,10 @@ echo "{\"architecture\":\"amd64\",\"os\":\"linux\",\"config\":{\"Env\":[\"PATH=/
 echo "{\"schemaVersion\":2,\"mediaType\":\"application/vnd.oci.image.manifest.v1+json\",\"config\":{\"mediaType\":\"application/vnd.oci.image.config.v1+json\",$(blob /c)},\"layers\":[{\"mediaType\":\"application/vnd.oci.image.layer.v1.tar\",$layer}]}" >/m
 echo "{\"schemaVersion\":2,\"manifests\":[{\"mediaType\":\"application/vnd.oci.image.manifest.v1+json\",$(blob /m),\"annotations\":{\"io.containerd.image.name\":\"test/image:1\"}}]}" >/i/index.json
 echo '{"imageLayoutVersion":"1.0.0"}' >/i/oci-layout; tar -C /i -cf /image .
-ctr image import /image >/import.log 2>&1 || cat /import.log
-{ timeout 30 ctr run --rm --runc-binary "$lyrun" --uidmap 0:1000:65536 --gidmap 0:1000:65536 --memory-limit 50000000 test/image:1 four \
-    /bin/sh -c 'b=/bin/busybox; echo "$$ $($b id -u) $($b awk "/^Groups/ { print \$2, \$3 }" /proc/self/status) $(ulimit -n)"; $b awk "\$5 != \"/\" && \$5 !~ \"^/dev/(null|zero|full|random|urandom|tty)$\" { print \$5 }" /proc/self/mountinfo | $b grep -cE "^/(proc|dev|dev/pts|dev/shm|dev/mqueue|sys|run)$"; exit 5' 2>&1; echo "exit $?"
+# No overlay can lie on that of the machine itself, so ctr run unpacks it with native, by copies.
+ctr image import --no-unpack /image >/import.log 2>&1 || cat /import.log
+{ timeout 30 ctr run --rm --snapshotter native --runc-binary "$lyrun" --uidmap 0:1000:65536 --gidmap 0:1000:65536 --memory-limit 50000000 test/image:1 four \
+    sh -c 'b=/bin/busybox; echo "$$ $($b id -u) $($b awk "/^Groups/ { print \$2, \$3 }" /proc/self/status) $(ulimit -n)"; $b awk "\$5 != \"/\" && \$5 !~ \"^/dev/(null|zero|full|random|urandom|tty)$\" { print \$5 }" /proc/self/mountinfo | $b grep -cE "^/(proc|dev|dev/pts|dev/shm|dev/mqueue|sys|run)$"; exit 5' 2>&1; echo "exit $?"
   ls /sys/fs/cgroup/default 2>/dev/null | grep -c four; } |
   check "containerd runs an image with the config of ctr" "1 0 0 10 1024
 7

@@ -368,13 +368,8 @@ let in_their_order := """
   """
 
 let the_args : ref (list json) -> list string / may_refuse :=
-  | xs -> match xs with
-    | cons (text program, _) -> (
-      // shortcut: no search in PATH, until containerd calls lyrun in stage 5.
-      let _ := a_path "/process/args/0" (string.view program);
-      owned "/process/args" xs
-    )
-    | _                      -> no "/process/args" "has no program"
+  | nil -> no "/process/args" "has no program"
+  | xs  -> owned "/process/args" xs
 
 let the_env : ref json -> list string / may_refuse :=
   | c -> match json.find "/process/env" c with

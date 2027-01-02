@@ -1,0 +1,57 @@
+// Which file the program is, as execvp finds it: a name without a / is looked up in PATH.
+let env.core.(
+  bool.(bool, decide_bool, false, true),
+  effect.(attempt, diverge, fail),
+  failure.(oom),
+  mem.(alloc, ref),
+  result.(err, ok),
+  text.(str, string),
+)
+let env.std.(fs, fs.(file), list.(cons, list, nil))
+let env.package.linux.trouble.(no_memory, of_linux, trouble)
+
+let {super} program_file :
+  str -> ref (list string) -> string / fs.read, alloc, diverge, fail trouble :=
+  | name env -> match with (attempt oom) (
+    match name with
+      | "${_}/${_}" -> "${name}"
+      | _           -> first_in (path_of env) name
+  ) with
+    | ok path -> path
+    | err _   -> fail no_memory
+
+// That of the container. The one behind it is what C takes without a PATH.
+let path_of : ref {r} (list string) -> str :=
+  | env -> match env with
+    | nil -> "/bin:/usr/bin"
+    | cons (one, later) -> match string.view one with
+      | "PATH=${path}" -> path
+      | _              -> path_of later
+
+// The error 2 is what execve would say.
+let first_in : str -> str -> string / fs.read, alloc, diverge, fail oom, fail trouble :=
+  | dirs name -> match dirs with
+    | "${dir}:${later}" -> (
+      let path := in_dir dir name;
+      match is_program path with
+        | true  -> path
+        | false -> first_in later name
+    )
+    | dir -> (
+      let path := in_dir dir name;
+      match is_program path with
+        | true  -> path
+        | false -> fail (of_linux 2)
+    )
+
+// An empty entry is the working directory.
+let in_dir : str -> str -> string / alloc, fail oom :=
+  | "" name  -> "./${name}"
+  | dir name -> "${dir}/${name}"
+
+let is_program : ref string -> bool / fs.read :=
+  | path -> match fs.metadata path with
+    | err _ -> false
+    | ok f  -> match f.kind with
+      | file -> decide_bool (0 < (f.permissions & 73))
+      | _    -> false

@@ -607,7 +607,7 @@ bounding からは、`config.json` に無い capability を外す。外すには
 | `hostname` | 省略できる。指定するなら `uts` も要る。OCI の仕様より厳しい、lyrun の制限である |
 | `root.path` | 対応する。`/` 以外には、`mount` と `pid` の Namespace が要る。相対パスは bundle から始まる |
 | `root.readonly` | 拒否する |
-| `process.args`、`env`、`cwd` | 対応する |
+| `process.args`、`env`、`cwd` | 対応する。プログラムの名前に `/` が無ければ、`execvp` と同じように `env` の `PATH` から探す |
 | `process.noNewPrivileges` | `true` を必須にする |
 | `process.user.additionalGids` | 対応する。コンテナの中の番号で、対応表に無ければ `start` が失敗する |
 | `process.rlimits` | 対応する。子の準備が終わった後に `create` がかける。ホストの権限が無いと、上限を上げられないためだ |

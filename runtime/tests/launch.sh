@@ -62,7 +62,7 @@ next; mkdir -p "b$n/rootfs/inner" "b$n/rootfs/tmp" /inner; cp -a /bin /lib "b$n/
 chown -hR 1000:1000 "b$n/rootfs"; touch /outside
 root=rootfs bundle '["/bin/sh","-c","exec >/tmp/out 2>&1; b=/bin/busybox; echo $$; ls /; ls /proc | grep -c ^[0-9]; $b cut -d\" \" -f5 /proc/self/mountinfo | $b sort; echo x >/dev/null && $b head -c 3 /dev/urandom | $b wc -c; mount -t tmpfs x /tmp || echo refused; pwd"]' \
   '' ',{"type":"uts"},{"type":"network"},{"type":"mount"},{"type":"ipc"},{"type":"pid"}'
-{ create; start; sleep 1; cat "b$n/rootfs/tmp/out"; ls /inner | wc -l; mount | grep -c "b$n"; } |
+{ create; start; sleep 1; cat "b$n/rootfs/tmp/out"; ls /inner | wc -l; mount | grep -c "$work/b$n"; } |
   check "a container has only the files of its root" "create 0
 start 0
 1
@@ -183,6 +183,19 @@ Groups: 3 7
 50
 5000
 unlimited"
+
+# The first has no program of this name, only a directory and a file that is none.
+next; mkdir -p p1/look p2; echo no >p2/look; mkdir p3; printf '#!/bin/sh\necho "$0 $*" >%s/looked\n' "$work" >p3/look; chmod 755 p3 p3/look
+bundle '["look","x"]'; sed -i "s|\"A=yes\"|\"A=yes\",\"PATH=$work/none:$work/p1:$work/p2:$work/p3\"|" "b$n/config.json"
+{ create; start; sleep 1; sed "s|$work||" looked; } | check "a program from the PATH of the container" "create 0
+start 0
+/p3/look x"
+next; bundle '["true"]'; { create; start; } | check "a program without any PATH" "create 0
+start 0"
+next; bundle '["none"]'; { create; start; } | check "a program that no PATH has" "create 0
+lyrun: child: run: error 2 of Linux
+lyrun: start: hear_run: error 2 of Linux
+start 1"
 
 # The map has ten numbers.
 next; bundle '["/bin/true"]'; sed -i 's/"gid":0}/"gid":0,"additionalGids":[10]}/' "b$n/config.json"

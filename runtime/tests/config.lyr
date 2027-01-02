@@ -335,10 +335,6 @@ let main :=
       expect (
         told (string.view (config "" "\"args\":[]," both))
       ) "/process/args has no program"
-    with it "a program without its directory"
-      expect (
-        told (string.view (config "" "\"args\":[\"sh\"]," both))
-      ) "/process/args/0 does not start with /"
     with it "a zero byte"
       expect (
         told (string.view (config "" "\"args\":[\"/bin/sh\\u0000x\"]," both))
