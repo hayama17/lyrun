@@ -1,0 +1,234 @@
+// What clone and unshare make is there afterwards.
+let env.core.bool.(true)
+
+let env.package.(
+  model.capable.(depth_of, made),
+  model.environment.(environment),
+  model.objects.(
+    credential, file_table, kind, namespace, namespace_id, network, ns_decided,
+    task_object, user_namespace, user_namespace_id, userns_decided, uts
+  ),
+  model.operations.(
+    apply, create_file_table, create_namespace, create_user_namespace, operation
+  ),
+  model.state.(linux_state),
+  model.syscalls.(flags, moved, new_one, new_space, relocated, relocation),
+  model.table.(some),
+  proofs.confinement.five_stages.(after_first, after_second, after_third),
+  proofs.confinement.stages.(leads, when_asked),
+  proofs.table.(put_here),
+)
+
+let {pub} space_is_there :
+  ∀ (world : environment) (now later : linux_state) (o : task_object) (f : flags)
+      (give : task_object -> operation) (a : namespace uts) (b : namespace network)
+      (table : file_table) ->
+    (
+      ∀ (s : linux_state) (new : task_object) (u : user_namespace_id)
+          (x : user_namespace) ->
+        s.user_namespaces u = some x -> (apply s (give new)).user_namespaces u = some x
+    ) ->
+    leads now (relocation world now o f give a b table) later ->
+    f.new_user_namespace = true ->
+    later.user_namespaces world.offered.user_namespace = some (
+      made o.credential (depth_of now.user_namespaces o.credential.within + 1)
+    ) :=
+  opaque
+    | world now later o f give a b table spaces same asked ->
+      after_first (
+        | (s : linux_state) ->
+          s.user_namespaces world.offered.user_namespace = some (
+            made o.credential (depth_of now.user_namespaces o.credential.within + 1)
+          )
+      ) now later (f.new_namespace uts) (f.new_namespace network) f.new_file_table (
+        new_space world now o f
+      ) (
+        create_namespace (
+          k := uts,
+          n := world.offered.namespaces uts,
+          o := (owner := (moved world o f).within, content := a.content)
+        )
+      ) (
+        create_namespace (
+          k := network,
+          n := world.offered.namespaces network,
+          o := (owner := (moved world o f).within, content := b.content)
+        )
+      ) (
+        create_file_table (f := world.offered.file_table, o := table)
+      ) (give (relocated world o f)) (
+        when_asked now f.new_user_namespace (
+          create_user_namespace (
+            u := world.offered.user_namespace,
+            o := made o.credential (
+              depth_of now.user_namespaces o.credential.within + 1
+            )
+          )
+        ) (
+          | (s : linux_state) ->
+            s.user_namespaces world.offered.user_namespace = some (
+              made o.credential (depth_of now.user_namespaces o.credential.within + 1)
+            )
+        ) (
+          put_here userns_decided now.user_namespaces world.offered.user_namespace (
+            some (
+              made o.credential (depth_of now.user_namespaces o.credential.within + 1)
+            )
+          )
+        ) asked
+      ) (
+        | (s : linux_state) (
+          h : s.user_namespaces world.offered.user_namespace = some (
+            made o.credential (depth_of now.user_namespaces o.credential.within + 1)
+          )
+        ) -> h
+      ) (
+        | (s : linux_state) (
+          h : s.user_namespaces world.offered.user_namespace = some (
+            made o.credential (depth_of now.user_namespaces o.credential.within + 1)
+          )
+        ) -> h
+      ) (
+        | (s : linux_state) (
+          h : s.user_namespaces world.offered.user_namespace = some (
+            made o.credential (depth_of now.user_namespaces o.credential.within + 1)
+          )
+        ) -> h
+      ) (
+        | (s : linux_state) ->
+          spaces s (relocated world o f) world.offered.user_namespace (
+            made o.credential (depth_of now.user_namespaces o.credential.within + 1)
+          )
+      ) same
+
+let {pub} uts_is_there :
+  ∀ (world : environment) (now later : linux_state) (o : task_object) (f : flags)
+      (give : task_object -> operation) (a : namespace uts) (b : namespace network)
+      (table : file_table) ->
+    (
+      ∀ (s : linux_state) (new : task_object) (k : kind) (n : namespace_id k)
+          (x : namespace k) ->
+        s.namespaces k n = some x -> (apply s (give new)).namespaces k n = some x
+    ) ->
+    leads now (relocation world now o f give a b table) later ->
+    f.new_namespace uts = true ->
+    later.namespaces uts (world.offered.namespaces uts)
+      = some (owner := (moved world o f).within, content := a.content) :=
+  opaque
+    | world now later o f give a b table names same asked ->
+      after_second (
+        | (s : linux_state) ->
+          s.namespaces uts (world.offered.namespaces uts)
+            = some (owner := (moved world o f).within, content := a.content)
+      ) now later (new_space world now o f) (f.new_namespace uts) (
+        f.new_namespace network
+      ) f.new_file_table (
+        create_namespace (
+          k := uts,
+          n := world.offered.namespaces uts,
+          o := (owner := (moved world o f).within, content := a.content)
+        )
+      ) (
+        create_namespace (
+          k := network,
+          n := world.offered.namespaces network,
+          o := (owner := (moved world o f).within, content := b.content)
+        )
+      ) (
+        create_file_table (f := world.offered.file_table, o := table)
+      ) (give (relocated world o f)) (
+        | (s : linux_state) ->
+          when_asked s (f.new_namespace uts) (
+            create_namespace (
+              k := uts,
+              n := world.offered.namespaces uts,
+              o := (owner := (moved world o f).within, content := a.content)
+            )
+          ) (
+            | (s : linux_state) ->
+              s.namespaces uts (world.offered.namespaces uts)
+                = some (owner := (moved world o f).within, content := a.content)
+          ) (
+            put_here (ns_decided uts) (s.namespaces uts) (
+              world.offered.namespaces uts
+            ) (some (owner := (moved world o f).within, content := a.content))
+          ) asked
+      ) (
+        | (s : linux_state) (
+          h : s.namespaces uts (
+            world.offered.namespaces uts
+          ) = some (owner := (moved world o f).within, content := a.content)
+        ) -> h
+      ) (
+        | (s : linux_state) (
+          h : s.namespaces uts (
+            world.offered.namespaces uts
+          ) = some (owner := (moved world o f).within, content := a.content)
+        ) -> h
+      ) (
+        | (s : linux_state) ->
+          names s (relocated world o f) uts (world.offered.namespaces uts) (
+            owner   := (moved world o f).within,
+            content := a.content
+          )
+      ) same
+
+let {pub} network_is_there :
+  ∀ (world : environment) (now later : linux_state) (o : task_object) (f : flags)
+      (give : task_object -> operation) (a : namespace uts) (b : namespace network)
+      (table : file_table) ->
+    (
+      ∀ (s : linux_state) (new : task_object) (k : kind) (n : namespace_id k)
+          (x : namespace k) ->
+        s.namespaces k n = some x -> (apply s (give new)).namespaces k n = some x
+    ) ->
+    leads now (relocation world now o f give a b table) later ->
+    f.new_namespace network = true ->
+    later.namespaces network (world.offered.namespaces network)
+      = some (owner := (moved world o f).within, content := b.content) :=
+  opaque
+    | world now later o f give a b table names same asked ->
+      after_third (
+        | (s : linux_state) ->
+          s.namespaces network (world.offered.namespaces network)
+            = some (owner := (moved world o f).within, content := b.content)
+      ) now later (new_space world now o f) (new_one world o f uts a) (
+        f.new_namespace network
+      ) f.new_file_table (
+        create_namespace (
+          k := network,
+          n := world.offered.namespaces network,
+          o := (owner := (moved world o f).within, content := b.content)
+        )
+      ) (
+        create_file_table (f := world.offered.file_table, o := table)
+      ) (give (relocated world o f)) (
+        | (s : linux_state) ->
+          when_asked s (f.new_namespace network) (
+            create_namespace (
+              k := network,
+              n := world.offered.namespaces network,
+              o := (owner := (moved world o f).within, content := b.content)
+            )
+          ) (
+            | (s : linux_state) ->
+              s.namespaces network (world.offered.namespaces network)
+                = some (owner := (moved world o f).within, content := b.content)
+          ) (
+            put_here (ns_decided network) (s.namespaces network) (
+              world.offered.namespaces network
+            ) (some (owner := (moved world o f).within, content := b.content))
+          ) asked
+      ) (
+        | (s : linux_state) (
+          h : s.namespaces network (
+            world.offered.namespaces network
+          ) = some (owner := (moved world o f).within, content := b.content)
+        ) -> h
+      ) (
+        | (s : linux_state) ->
+          names s (relocated world o f) network (world.offered.namespaces network) (
+            owner   := (moved world o f).within,
+            content := b.content
+          )
+      ) same

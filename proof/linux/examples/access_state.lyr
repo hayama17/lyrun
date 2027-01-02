@@ -4,7 +4,8 @@
 let env.core.(bool.(false, true), proof.(elim, refl))
 
 let env.package.(
-  examples.booted.(booted, booted_is_well_formed, first_namespaces),
+  examples.booted.(booted, first_namespaces),
+  examples.booted_proof.(booted_is_well_formed),
   model.capable.(made),
   model.environment.(environment),
   model.objects.(

@@ -1,0 +1,35 @@
+// What the root that the first call makes is for the whole launch.
+let env.std.(proof.path.(symm), proof.truth.(carry))
+
+let env.package.(
+  proofs.launch.unsharing.(new_root, no_kind),
+  model.container.(confined, every_kind),
+  model.history.(reachable),
+  model.objects.(task_id, user_namespace, user_namespace_id),
+  model.state.(linux_state, present, the_user_namespace),
+  theorems.isolation.(confinement_lasts),
+  proofs.confinement.history.(history_keeps),
+  model.table.(is_there, option),
+)
+
+let {pub} from_the_root :
+  ∀ (start a b c d ready : linux_state) (t : task_id) ->
+    reachable start a -> new_root no_kind a b t -> reachable b c ->
+    (
+      ∀ (root : user_namespace_id) ->
+        confined c root no_kind t -> confined d root every_kind t
+    ) ->
+    reachable d ready -> new_root every_kind start ready t := opaque
+      | start a b c d ready t w1 made w2 rest w3 -> (
+        root := made.root,
+        new  :=
+          | (there : present start (the_user_namespace made.root)) ->
+            made.new (
+              carry (| (e : option user_namespace) -> is_there e) (
+                symm ((history_keeps start a w1).spaces made.root there)
+              ) there
+            ),
+        here := confinement_lasts d ready made.root every_kind t w3 (
+          rest made.root (confinement_lasts b c made.root no_kind t w2 made.here)
+        )
+      )

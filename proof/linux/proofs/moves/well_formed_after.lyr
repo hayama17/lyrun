@@ -6,7 +6,7 @@ let env.package.(
   model.syscalls.(result),
   model.well_formed.(well_formed),
   proofs.calls.bounds.(bounds, keeps_the_tree, sealed),
-  proofs.moves.any_move.(by_bounds),
+  proofs.moves.by_bounds.(by_bounds),
   proofs.moves.references_after.(leads_somewhere),
   proofs.spaces.(one_tree_after),
 )

@@ -1,0 +1,70 @@
+// What a container runtime does: a list of system calls, made by one task in this order.
+let env.core.(bool.(bool, false, true), universe.(type))
+
+let env.package.(
+  model.history.(calls, reachable),
+  model.objects.(hostname, kind, task_id),
+  model.state.(linux_state),
+  model.syscalls.(clone, sethostname, success, syscall, unshare),
+)
+
+let {pub} program : type 0 := (
+  | stop
+  | call (syscall, program)
+)
+
+// Every call of the program succeeds. Between two of them, any task can make any calls: the
+// rest of the system does not wait for the runtime.
+let {pub} runs : task_id -> program -> linux_state -> linux_state -> type 0 :=
+  | t p -> runs_by reachable (| (c : syscall) -> calls t c success) p
+
+// What can happen while the runtime waits, and what a call does, are inputs, since Lyren
+// refuses a sum that uses opaque definitions.
+let {pub} runs_by :=
+  | (waits : linux_state -> linux_state -> type 0)
+    (does : syscall -> linux_state -> linux_state -> type 0)
+    : (program -> linux_state -> linux_state -> type 0) -> (
+      | ends    {
+        now later : linux_state
+      } (waits now later) : runs_by waits does stop now later
+      | goes_on {
+        m : syscall
+      } {
+        p : program
+      } {
+        now before next later : linux_state
+      } (
+        waits now before,
+        does m before next,
+        runs_by waits does p next later
+      ) : runs_by waits does (call (m, p)) now later
+    )
+
+// The calls of lr_isolate in runtime/sys.c, as far as the model has them.
+let {pub} launch : hostname -> program :=
+  | name ->
+    call (
+      unshare alone,
+      call (unshare separate, call (sethostname name, call (clone child, stop)))
+    )
+
+let {pub} alone := (
+  new_namespace :=
+    | (k : kind) -> false,
+  new_user_namespace := true,
+  new_file_table     := false
+)
+
+let {pub} separate := (
+  new_namespace :=
+    | (k : kind) -> true,
+  new_user_namespace := false,
+  new_file_table     := false
+)
+
+let {pub} child := (
+  new_namespace :=
+    | (k : kind) -> false,
+  new_user_namespace := false,
+  new_file_table     := true
+)

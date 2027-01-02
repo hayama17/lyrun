@@ -6,10 +6,8 @@ let env.core.(
 )
 
 let env.package.(
-  examples.booted.(
-    booted, booted_is_well_formed, first_namespaces, holding_table, one_descriptor,
-    one_descriptor_within
-  ),
+  examples.booted.(booted, first_namespaces, holding_table, one_descriptor),
+  examples.booted_proof.(booted_is_well_formed, one_descriptor_within),
   model.objects.(
     descriptor, descriptor_entry, fd, fd_decided, file, file_table, files,
     namespace_file, namespace_id, ns, open_file, other_file, task, task_id, task_life,

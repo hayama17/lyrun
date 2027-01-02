@@ -39,6 +39,9 @@ refuse() {
   refuse "clone does not ask if the identities are unused" model/syscalls '/^let {pub} relocate :/,/^$/s/ask (offers_unused world now)/ask (if_asked false (offers_unused world now))/' proofs/calls/relocate refused_or_done &
   refuse "the child shares the descriptors" model/syscalls '/^let {pub} relocated :/,/^$/s/f.new_file_table/false/' proofs/calls/relocation with_home &
   refuse "a new user namespace is as deep as its parent" model/syscalls '/^let {pub} new_space :/,/^$/s/ + 1//' proofs/calls/relocation relocation_is_unused &
+  refuse "the launch keeps the namespaces of the host" model/runtime '/^let {pub} separate :/,/^)/s/-> true/-> false/' proofs/launch/unsharing rest_is_confined &
+  refuse "the launch makes no user namespace" model/runtime '/^let {pub} alone :/,/^)/s/new_user_namespace := true/new_user_namespace := false/' proofs/launch/unsharing first_gives &
+  refuse "setns asks for no power over the target" model/access '/^let {pub} may_enter_namespace :/,/^$/s/has_power_over_namespace now who k n/is_capable now who sys_admin who.within/' proofs/confinement/setns target_obeys &
   wait
 } | tee "$work/all"
 ! grep -q '^FAIL' "$work/all"

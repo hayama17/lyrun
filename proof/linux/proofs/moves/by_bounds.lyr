@@ -1,0 +1,24 @@
+// To show what every move does, show it for any work that keeps to the bounds.
+let env.core.universe.(type)
+
+let env.package.(
+  proofs.moves.any_move.(by_any_call),
+  model.history.(moves),
+  model.operations.(apply_all),
+  model.state.(linux_state, object),
+  model.syscalls.(result,   step),
+  proofs.calls.bounds.(bounds, sealed),
+  proofs.calls.every_call.(a_call_is_bounded),
+)
+
+let {pub} by_bounds :
+  ∀ (claim : type 0) (set : object -> type 0) (now later : linux_state) ->
+    (
+      ∀ (r : result) ->
+        apply_all now r.work = later -> sealed (bounds set now) r -> claim
+    ) ->
+    moves now later -> claim := opaque
+      | claim set now later ->
+        by_any_call step apply_all claim (sealed (bounds set now)) now later (
+          a_call_is_bounded set now
+        )

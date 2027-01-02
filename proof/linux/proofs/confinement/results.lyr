@@ -1,0 +1,70 @@
+// What a confined caller does, for any step function. The real one is too large to be worked
+// out next to the claim.
+let env.core.universe.(type)
+
+let env.package.(
+  model.container.(confined),
+  model.environment.(environment),
+  model.history.(acts_by),
+  model.objects.(kind, namespace_id, task_id, user_namespace_id),
+  model.operations.(apply_all),
+  model.state.(linux_state, present, the_task, unused),
+  model.syscalls.(result, syscall),
+  proofs.calls.bounds.(sealed),
+  proofs.confinement.gather.(each_call, every_call),
+  proofs.confinement.lawful.(is_lawful),
+  proofs.confinement.outside.(nothing_outside_changes, outside),
+  proofs.confinement.stages.(leads_to),
+  proofs.moves.any_move.(by_this_call),
+  proofs.confinement.tasks.(children_are_confined),
+)
+
+let {pub} safe_call :
+  ∀ (go : environment -> linux_state -> task_id -> syscall -> result)
+      (now later : linux_state) (root : user_namespace_id) (kinds : kind -> type 0)
+      (t : task_id) ->
+    every_call go (is_lawful now root kinds) now -> acts_by go apply_all t now later ->
+    confined now root kinds t ->
+    ∀ (k : kind) (n : namespace_id k) ->
+    kinds k -> outside now root k n -> later.namespaces k n = now.namespaces k n :=
+  opaque
+    | go now later root kinds t lawful did mine ->
+      by_this_call go apply_all (
+        ∀ (k : kind) (n : namespace_id k) ->
+          kinds k -> outside now root k n -> later.namespaces k n = now.namespaces k n
+      ) (sealed (is_lawful now root kinds t)) now later t did.call did.answer (
+        | (world : environment) ->
+          each_call go (is_lawful now root kinds) now lawful world t did.call
+      ) (
+        | (r : result) (a : r.answer = did.answer) (same : apply_all now r.work = later)
+          (h : sealed (is_lawful now root kinds t) r) ->
+            nothing_outside_changes now later root kinds t r h (
+              leads_to now r.work later same
+            ) mine
+      ) did.did
+
+let {pub} children_of_call :
+  ∀ (go : environment -> linux_state -> task_id -> syscall -> result)
+      (now later : linux_state) (root : user_namespace_id) (kinds : kind -> type 0)
+      (t : task_id) ->
+    every_call go (is_lawful now root kinds) now -> acts_by go apply_all t now later ->
+    confined now root kinds t ->
+    ∀ (x : task_id) ->
+    unused now (the_task x) -> present later (the_task x) ->
+    confined later root kinds x := opaque
+      | go now later root kinds t lawful did mine ->
+        by_this_call go apply_all (
+          ∀ (x : task_id) ->
+            unused now (the_task x) -> present later (the_task x) ->
+            confined later root kinds x
+        ) (sealed (is_lawful now root kinds t)) now later t did.call did.answer (
+          | (world : environment) ->
+            each_call go (is_lawful now root kinds) now lawful world t did.call
+        ) (
+          | (r : result) (a : r.answer = did.answer)
+            (same : apply_all now r.work = later)
+            (h : sealed (is_lawful now root kinds t) r) ->
+              children_are_confined now later root kinds t r h (
+                leads_to now r.work later same
+              ) mine
+        ) did.did

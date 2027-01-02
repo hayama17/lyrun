@@ -8,10 +8,8 @@ let env.core.(
 let env.std.(proof.path.(symm), proof.truth.(carry))
 
 let env.package.(
-  examples.booted.(
-    booted, booted_is_well_formed, empty, first_namespaces, holding_table,
-    one_descriptor, one_descriptor_within
-  ),
+  examples.booted.(booted, empty, first_namespaces, holding_table, one_descriptor),
+  examples.booted_proof.(booted_is_well_formed, one_descriptor_within),
   examples.sharing.(leading_to, second_entry, two_descriptors),
   model.objects.(
     active, descriptor, descriptor_entry, fd, fd_decided, file, file_decided,

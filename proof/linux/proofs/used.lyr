@@ -24,7 +24,7 @@ let env.package.(
     add_user_namespace, as_kind, put_file_table, put_namespace, put_of_kind,
     put_open_file
   ),
-  proofs.operations.(after_all, after_any, creates_within, every),
+  proofs.operations.(after_all, after_any, creates_within, every, every_implies),
   proofs.references.(by_object),
   proofs.table.(at_put, at_put_of_kind, put_here),
 )
@@ -217,19 +217,10 @@ let {pub} creates_in_more :
     (∀ (o : object) -> set o -> more o) ->
     ∀ (ops : operations) ->
     every (creates_within set) ops -> every (creates_within more) ops := opaque
-      | set more wider ops ->
-        elim (
-          | (ops : operations) ->
-            every (creates_within set) ops -> every (creates_within more) ops
-        ) (| (h : 0 = 0) -> h) (one_creates_in_more set more wider) (
-          | (m : (operations, operations))
-            (before : every (creates_within set) m.0 -> every (creates_within more) m.0)
-            (after : every (creates_within set) m.1 -> every (creates_within more) m.1)
-            (h : (every (creates_within set) m.0, every (creates_within set) m.1)) -> (
-              before h.0,
-              after h.1
-            )
-        ) ops
+      | set more wider ->
+        every_implies (creates_within set) (creates_within more) (
+          one_creates_in_more set more wider
+        )
 
 let one_creates_in_more :
   ∀ (set more : object -> type 0) ->

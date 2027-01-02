@@ -1,0 +1,60 @@
+// The same for the system call, whoever makes it.
+let env.core.universe.(type)
+
+let env.package.(
+  model.environment.(environment),
+  model.objects.(active, task_id, task_object, user_namespace_id),
+  model.operations.(change_task),
+  model.runtime.(alone, separate),
+  model.state.(linux_state),
+  model.syscalls.(answer_to, esrch, flags, refused, relocate, result, step, unshare),
+  model.table.(some),
+  proofs.calls.bounds.(seal, sealed),
+  proofs.calls.each_call.(by_running),
+  proofs.launch.unsharing.(
+    first_gives, gives_a_root, gives_the_rest, refused_gives_nothing,
+    refused_gives_no_rest, second_gives
+  ),
+)
+
+let {pub} first_step :
+  ∀ (now : linux_state) (t : task_id) (world : environment) ->
+    sealed (gives_a_root now t) (step world now t (unshare alone)) := opaque
+      | now t world ->
+        by_unshare (gives_a_root now t) now t world alone (
+          refused_gives_nothing now t esrch
+        ) (
+          | (o : task_object) (found : now.tasks t = some (active o)) ->
+            first_gives world now t o
+        )
+
+let {pub} second_step :
+  ∀ (root : user_namespace_id) (now : linux_state) (t : task_id)
+      (world : environment) ->
+    sealed (gives_the_rest root now t) (step world now t (unshare separate)) := opaque
+      | root now t world ->
+        by_unshare (gives_the_rest root now t) now t world separate (
+          refused_gives_no_rest now root t esrch
+        ) (second_gives root world now t)
+
+let by_unshare :
+  ∀ (claim : result -> type 0) (now : linux_state) (t : task_id) (world : environment)
+      (f : flags) ->
+    claim (refused esrch) ->
+    (
+      ∀ (o : task_object) ->
+        now.tasks t = some (active o) ->
+        claim (
+          relocate world now t o f (
+            | (new : task_object) -> change_task (t := t, o := new)
+          )
+        )
+    ) ->
+    sealed claim (step world now t (unshare f)) := opaque
+      | claim now t world f if_not if_runs ->
+        by_running (sealed claim) now t (
+          | (o : task_object) -> answer_to world now t o (unshare f)
+        ) (seal if_not) (
+          | (o : task_object) (found : now.tasks t = some (active o)) ->
+            seal (if_runs o found)
+        )

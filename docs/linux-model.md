@@ -12,7 +12,9 @@ Linux のカーネルオブジェクトと、その参照関係、操作の意�
 | 2. LinuxState | **できた** | `state.lyr`、`well_formed.lyr`、`updates.lyr` |
 | 3. Access Control | **できた** | `capable.lyr`、`access.lyr`、`environment.lyr` |
 | 4. Operational Semantics | **できた** | `operations.lyr`、`syscalls.lyr`、`history.lyr` |
-| 5. Runtime、6. Properties、7. Proofs | まだ | |
+| 5. Runtime | **できた**。ただし、モデルにある syscall の分だけ | `runtime.lyr` |
+| 6. Properties | **できた**。UTS と Network の Namespace について | `container.lyr` |
+| 7. Proofs | 1〜6 の範囲で**できた** | |
 
 ### フォルダの分け方
 
@@ -23,7 +25,7 @@ Linux のカーネルオブジェクトと、その参照関係、操作の意�
 | `examples/` | 具体的な状態と実行 | 動きを例で見たい。`running.lyr` から読む |
 | `proofs/` | 定理を支える証明 | 証明を直す |
 
-`proofs/calls/` は syscall ごとの証明、`proofs/moves/` は呼び出し 1 回についての証明である。証明が細かく分かれているのは、検査器の上限（E39）がファイルごとに決まっているためである。
+`proofs/calls/` は syscall ごとの証明、`proofs/moves/` は呼び出し 1 回についての証明、`proofs/confinement/` は閉じ込めの証明、`proofs/launch/` は起動手順の証明である。証明が細かく分かれているのは、検査器の上限（E39）がファイルごとに決まっているためである。上限には、読み込んだ先の定理の文面も入る。
 
 `check.sh` は、全部を検査し、モデルを 1 行ずつ壊す試験も行う。
 
@@ -178,7 +180,7 @@ syscall ごとの保存は、`theorems/lasting.lyr` の `always_well_formed` で
 `well_formed` は、参照の構造が正しいことだけを言う。起動直後の状態から syscall を重ねて到達できる、とは言わない。
 たとえば、effective が permitted を超える Credential を持つ状態も `well_formed` である。Linux では、この状態には到達できない。
 
-到達できる状態は、`model/history.lyr` の `reachable` で帰納的に定義した。`well_formed` な状態から到達できる状態は、`well_formed` である（`always_well_formed`）。下の例が示しているのは `well_formed` までで、到達できることはまだ示していない。
+到達できる状態は、`model/history.lyr` の `reachable` で帰納的に定義した。`well_formed` な状態から到達できる状態は、`well_formed` である（`always_well_formed`）。下の例が示しているのは `well_formed` までで、到達できることは示していない。起動の例（`examples/launch/`）だけは、起動直後の状態から到達できることを示している。
 
 ### 共有、コピー、寿命の例
 
@@ -307,7 +309,7 @@ after = work を順に適用した状態
 
 syscall が作るものもこの集合に入るなら、どの syscall の後でも、集合はこの 2 つを満たす。
 
-コンテナだけの集合は、ホストの Task を含まないので、このままでは扱えない。「動いている Task をすべて」を「ある Task の集まり」に弱めるのは、Properties の段階で行う。
+コンテナだけの集合は、ホストの Task を含まないので、このままでは扱えない。コンテナについては、次の節の「閉じ込め」を使う。
 
 証明は次の順に積み上がる。
 
@@ -401,3 +403,58 @@ fd を送れるようになると、Task が新しいオブジェクトに届く
 - オブジェクトの ID は再利用されない。Linux では構造体のアドレスに当たる。アドレスは参照が無くなれば再利用されるが、その時には比べる相手が居ない
 - **操作の列は Linux と一致する。** ソースと実機で確かめるもので、証明はしない
 - カーネルにバグは無い
+
+## Runtime と Properties
+
+### コンテナの定義
+
+Linux に「コンテナ」というオブジェクトは無い。モデルでは、User Namespace の木の中の場所で表す。
+
+- `under now root u`: User Namespace `u` は、`root` そのものか、その子孫である
+- `confined now root kinds t`: Task `t` の User Namespace は `root` の下にある。`kinds` で選んだ種類の Namespace も、`root` の下の User Namespace が所有している
+- `outside now root k n`: Namespace `n` は存在し、その所有者は `root` の下に無い
+
+`kinds` を引数にしたのは、ホストの Network を共有するような構成も表すためである。
+
+この定義は、Task が持つ fd について何も言わない。権限は自分の居る User Namespace より上に届かないので、ホストの Namespace を指す fd を持っていても、そこには入れないためだ。
+ソケットで fd を送る操作をモデルに足しても、この定義は変えなくてよいと考えている。その操作はまだ足していないので、証明はしていない。
+
+### 起動手順
+
+`launch` は、`runtime/sys.c` の `lr_isolate` のうち、モデルにある部分である。
+
+1. `unshare` で User Namespace を作る
+2. `unshare` で UTS と Network の Namespace を作る
+3. `sethostname` で名前を付ける
+4. `clone` で子を作る
+
+`runs t p start ready` は、Task `t` が手順 `p` のすべての呼び出しに成功し、`start` から `ready` に着いたことを表す。呼び出しの間に、ほかの Task が何をしてもよい。
+
+### 証明したこと
+
+| 定理 | 意味 |
+| --- | --- |
+| `confinement_lasts` | 閉じ込めた Task は、誰が何を呼んでも閉じ込められたままである |
+| `children_too` | 閉じ込めた Task が作る Task も、閉じ込められている |
+| `the_outside_is_safe` | 閉じ込めた Task の呼び出しは、外の Namespace を変えない |
+| `outside_lasts` | 外にある Namespace は、ずっと外にある |
+| `a_launch_confines` | 起動が成功すると、`start` で使われていなかった `root` の下に閉じ込められている |
+| `the_host_is_safe` | 起動の後のどの時点でも、閉じ込めた Task の呼び出しは、`start` にあった Namespace を変えない |
+
+`the_host_is_safe` の前提は、`start` が `well_formed` であることと、起動が成功したことだけである。
+
+| 例 | 名前 |
+| --- | --- |
+| 起動が最後まで成功する実行がある。そのため、上の定理は空振りではない | `it_can_launch` |
+| 起動の後、コンテナの名前だけが変わっている | `only_the_container_is_renamed` |
+| UTS Namespace を分けないと、`sethostname` は断られるが、`/proc/sys/kernel/hostname` への書き込みでホストの名前が変わる | `a_shared_name_is_not_safe` |
+
+最後の例は、ホストの root が User Namespace だけを分けた場合である。User Namespace は、ホスト名を守る条件として足りない。
+
+### 言っていないこと
+
+- ホストの Namespace の中身を読めないこと。示したのは、変えられないことだけである
+- ホスト名の変更の通知が漏れないこと。Linux では、通知が UTS Namespace ごとに分かれていない
+- PID、Mount、IPC、cgroup の隔離。どれもまだモデルに無い
+- `execve` と UID の対応表の書き込み。起動手順からも抜けている
+- `runtime/` の C が、この手順のとおりに動くこと。対応は、目で確かめただけである

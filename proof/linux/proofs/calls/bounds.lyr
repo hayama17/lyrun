@@ -27,8 +27,8 @@ let {pub} sealed :=
     | seal (claim r)
   )
 
-let unseal : ∀ (claim : result -> type 0) (r : result) -> sealed claim r -> claim r :=
-  opaque
+let {pub} unseal :
+  ∀ (claim : result -> type 0) (r : result) -> sealed claim r -> claim r := opaque
     | claim r h -> elim (| (h : sealed claim r) -> claim r) (| (h : claim r) -> h) h
 
 let {pub} stays :

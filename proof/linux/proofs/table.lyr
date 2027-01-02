@@ -1,11 +1,15 @@
 // How to show a claim about a table.
 let env.core.(proof.(elim, refl), universe.(type))
 
-let env.std.proof.set.(decides, decision)
+let env.std.(
+  proof.path.(symm),
+  proof.set.(decides, decision),
+  proof.truth.(carry),
+)
 
 let env.package.(
   model.objects.(kind, kind_decided, namespace, namespace_id, ns_decided),
-  model.table.(if_there, impossible, option, put, some),
+  model.table.(if_there, impossible, option, put, some, there_and),
   model.updates.(as_kind, put_of_kind),
 )
 
@@ -18,6 +22,16 @@ let {pub} weaken :
           elim (
             | (x : option a) -> if_there p x -> if_there q x
           ) (| (h : 0 = 0) -> h) implies x
+
+let {pub} there_and_more :
+  ∀ {a : type 0} (p q : a -> type 0) ->
+    (∀ (value : a) -> p value -> q value) ->
+    ∀ (x : option a) -> there_and p x -> there_and q x := opaque
+      | {a : type 0} (p q : a -> type 0) (implies : ∀ (value : a) -> p value -> q value)
+        (x : option a) ->
+          elim (
+            | (x : option a) -> there_and p x -> there_and q x
+          ) (| (h : 1 ≤ 0) -> h) implies x
 
 let {pub} whatever_is_there :
   ∀ {a : type 0} (p : a -> type 0) ->
@@ -73,10 +87,19 @@ let {pub} at_put_of_kind :
       (n : namespace_id j) (new : namespace j) (k : kind) (x : namespace_id k) ->
     claim j (some new) -> claim k (tables k x) ->
     claim k (put_of_kind tables j n new k x) := opaque
+      | claim -> at_put_by_identity (| (k : kind) (x : namespace_id k) -> claim k)
+
+// The same for a claim that names the identity.
+let {pub} at_put_by_identity :
+  ∀ (claim : ∀ (k : kind) -> namespace_id k -> option (namespace k) -> type 0)
+      (tables : ∀ (k : kind) -> namespace_id k -> option (namespace k)) (j : kind)
+      (n : namespace_id j) (new : namespace j) (k : kind) (x : namespace_id k) ->
+    claim j n (some new) -> claim k x (tables k x) ->
+    claim k x (put_of_kind tables j n new k x) := opaque
       | claim tables j n new k x if_new if_old ->
         elim (
           | (d : decision (j = k)) ->
-            claim k (
+            claim k x (
               elim (
                 | (d : decision (j = k)) -> namespace_id k -> option (namespace k)
               ) (
@@ -89,12 +112,15 @@ let {pub} at_put_of_kind :
             elim (
               | (z : kind) (q : j = z) ->
                 ∀ (x : namespace_id z) ->
-                  claim z (tables z x) ->
-                  claim z (as_kind q (put (ns_decided j) (tables j) n (some new)) x)
+                  claim z x (tables z x) ->
+                  claim z x (as_kind q (put (ns_decided j) (tables j) n (some new)) x)
             ) (
-              | (x : namespace_id j) (old : claim j (tables j x)) ->
-                at_put (ns_decided j) (claim j) (tables j) n (some new) x (
-                  | (here : x = n) -> if_new
+              | (x : namespace_id j) (old : claim j x (tables j x)) ->
+                at_put (ns_decided j) (claim j x) (tables j) n (some new) x (
+                  | (here : x = n) ->
+                    carry (
+                      | (x : namespace_id j) -> claim j x (some new)
+                    ) (symm here) if_new
                 ) old
             ) same x if_old
         ) (| (other : j = k -> 1 ≤ 0) -> if_old) (kind_decided j k)

@@ -30,6 +30,38 @@ let {pub} every : (operation -> type 0) -> operations -> type 0 :=
       | (m : (operations, operations)) (before after : type 0) -> (before, after)
     ) ops
 
+let {pub} every_implies :
+  ∀ (p q : operation -> type 0) ->
+    (∀ (op : operation) -> p op -> q op) ->
+    ∀ (ops : operations) -> every p ops -> every q ops := opaque
+      | p q implies ops ->
+        elim (
+          | (ops : operations) -> every p ops -> every q ops
+        ) (| (h : 0 = 0) -> h) implies (
+          | (m : (operations, operations)) (before : every p m.0 -> every q m.0)
+            (after : every p m.1 -> every q m.1) (h : (every p m.0, every p m.1)) -> (
+              before h.0,
+              after h.1
+            )
+        ) ops
+
+let {pub} every_both :
+  ∀ (p q both_hold : operation -> type 0) ->
+    (∀ (op : operation) -> p op -> q op -> both_hold op) ->
+    ∀ (ops : operations) -> every p ops -> every q ops -> every both_hold ops := opaque
+      | p q r join ops ->
+        elim (
+          | (ops : operations) -> every p ops -> every q ops -> every r ops
+        ) (| (h g : 0 = 0) -> h) join (
+          | (m : (operations, operations))
+            (before : every p m.0 -> every q m.0 -> every r m.0)
+            (after : every p m.1 -> every q m.1 -> every r m.1)
+            (h : (every p m.0, every p m.1)) (g : (every q m.0, every q m.1)) -> (
+              before h.0 g.0,
+              after h.1 g.1
+            )
+        ) ops
+
 // The identity that the operation begins to use, if any, is in the set.
 let {pub} creates_within : (object -> type 0) -> operation -> type 0 :=
   | set op ->

@@ -1,0 +1,24 @@
+// The third call of the launch.
+let env.core.proof.(refl)
+
+let env.package.(
+  model.operations.(apply_all),
+  examples.launch.succeeding.(answered, answers, it_answers, leaves, left),
+  examples.launch.states.(named, offering, separated),
+  model.history.(calls),
+  model.objects.(name, task),
+  model.syscalls.(step, sethostname, success),
+)
+
+let {pub} third : calls (task 0) (sethostname (name 5)) success separated named :=
+  opaque it_answers step apply_all (offering 2) separated named (task 0) (
+    sethostname (name 5)
+  ) success answer_of_third state_after_third
+
+let answer_of_third :
+  answers step (offering 2) separated (task 0) (sethostname (name 5)) success :=
+  opaque answered refl
+
+let state_after_third :
+  leaves step apply_all (offering 2) separated (task 0) (sethostname (name 5)) named :=
+  opaque left refl

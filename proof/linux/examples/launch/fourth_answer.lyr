@@ -1,0 +1,13 @@
+// What clone answers. Alone here because of the size of the state.
+let env.core.proof.(refl)
+
+let env.package.(
+  examples.launch.succeeding.(answered, answers),
+  examples.launch.states.(named, offering),
+  model.objects.(task),
+  model.runtime.(child),
+  model.syscalls.(step, clone, success),
+)
+
+let {pub} answer_of_fourth :
+  answers step (offering 3) named (task 0) (clone child) success := opaque answered refl

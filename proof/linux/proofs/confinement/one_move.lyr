@@ -1,0 +1,18 @@
+// What one move keeps of the tasks and of the tree of user namespaces.
+let env.core.universe.(type)
+
+let env.package.(
+  model.history.(moves),
+  model.objects.(kind, user_namespace_id),
+  model.state.(linux_state),
+  model.syscalls.(step),
+  proofs.confinement.all_calls.(all_calls_are_lawful),
+  proofs.confinement.kept_by_result.(after_a_call),
+  proofs.confinement.if_lawful.(if_lawful),
+)
+
+let {pub} one_move :
+  ∀ (now later : linux_state) (root : user_namespace_id) (kinds : kind -> type 0) ->
+    moves now later -> after_a_call now root kinds later := opaque
+      | now later root kinds ->
+        if_lawful step now later root kinds (all_calls_are_lawful now root kinds)

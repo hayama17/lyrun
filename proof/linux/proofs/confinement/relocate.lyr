@@ -1,0 +1,170 @@
+// clone and unshare obey: what they make belongs to the user namespace of the caller, or to
+// the one that they make right below it.
+let env.core.(
+  bool.(false),
+  proof.(refl),
+  universe.(type),
+)
+
+let env.package.(
+  model.capable.(depth_of, made),
+  model.container.(object_confined),
+  model.environment.(environment),
+  model.objects.(
+    credential, file_table, kind, namespace, namespace_id, network, task_id,
+    task_object, user_namespace, user_namespace_id, uts
+  ),
+  model.operations.(
+    apply, change_task, create_file_table, create_namespace, create_user_namespace,
+    operation, start_task
+  ),
+  model.state.(linux_state),
+  model.syscalls.(
+    flags, moved, new_one, new_space, new_table, relocate, relocated, relocation
+  ),
+  model.table.(some),
+  proofs.calls.offer.(all_unused),
+  proofs.calls.relocate.(refused_or_done),
+  proofs.calls.relocation.(all_five),
+  proofs.calls.rules.(only_if_every),
+  proofs.confinement.belonging.(made_confined),
+  proofs.confinement.made.(network_is_there, space_is_there, uts_is_there),
+  proofs.confinement.later.(kept),
+  proofs.confinement.rules.(lawful, obeys, refusal_obeys),
+  proofs.confinement.stages.(leads),
+)
+
+let {pub} clone_obeys :
+  ∀ (root : user_namespace_id) (kinds : kind -> type 0) (world : environment)
+      (now : linux_state) (t : task_id) (o : task_object) (f : flags) ->
+    obeys now root kinds t o (
+      relocate world now t o f (
+        | (new : task_object) -> start_task (t := world.offered.task, o := new)
+      )
+    ) :=
+  opaque
+    | root kinds world now t o f ->
+      relocate_obeys root kinds world now t o f (
+        | (new : task_object) -> start_task (t := world.offered.task, o := new)
+      ) (
+        | (s : linux_state) (new : task_object) (u : user_namespace_id)
+          (x : user_namespace) (h : s.user_namespaces u = some x) -> h
+      ) (
+        | (s : linux_state) (new : task_object) (k : kind) (n : namespace_id k)
+          (x : namespace k) (h : s.namespaces k n = some x) -> h
+      ) (
+        | (free : all_unused world now) (later : linux_state) (new : task_object) (
+          fits :
+            kept now later -> object_confined now root kinds o ->
+              object_confined later root kinds new
+        ) -> (new := free.task, fits := fits)
+      )
+
+let {pub} unshare_obeys :
+  ∀ (root : user_namespace_id) (kinds : kind -> type 0) (world : environment)
+      (now : linux_state) (t : task_id) (o : task_object) (f : flags) ->
+    obeys now root kinds t o (
+      relocate world now t o f (| (new : task_object) -> change_task (t := t, o := new))
+    ) :=
+  opaque
+    | root kinds world now t o f ->
+      relocate_obeys root kinds world now t o f (
+        | (new : task_object) -> change_task (t := t, o := new)
+      ) (
+        | (s : linux_state) (new : task_object) (u : user_namespace_id)
+          (x : user_namespace) (h : s.user_namespaces u = some x) -> h
+      ) (
+        | (s : linux_state) (new : task_object) (k : kind) (n : namespace_id k)
+          (x : namespace k) (h : s.namespaces k n = some x) -> h
+      ) (
+        | (free : all_unused world now) (later : linux_state) (new : task_object) (
+          fits :
+            kept now later -> object_confined now root kinds o ->
+              object_confined later root kinds new
+        ) -> (itself := refl, fits := fits)
+      )
+
+// The last operation gives the new task object to someone, and changes no namespace.
+let relocate_obeys :
+  ∀ (root : user_namespace_id) (kinds : kind -> type 0) (world : environment)
+      (now : linux_state) (t : task_id) (o : task_object) (f : flags)
+      (give : task_object -> operation) ->
+    (
+      ∀ (s : linux_state) (new : task_object) (u : user_namespace_id)
+          (x : user_namespace) ->
+        s.user_namespaces u = some x -> (apply s (give new)).user_namespaces u = some x
+    ) ->
+    (
+      ∀ (s : linux_state) (new : task_object) (k : kind) (n : namespace_id k)
+          (x : namespace k) ->
+        s.namespaces k n = some x -> (apply s (give new)).namespaces k n = some x
+    ) ->
+    (
+      all_unused world now ->
+        ∀ (later : linux_state) (new : task_object) ->
+        (
+          kept now later -> object_confined now root kinds o ->
+            object_confined later root kinds new
+        ) ->
+        lawful now later root kinds t o (give new)
+    ) ->
+    obeys now root kinds t o (relocate world now t o f give) := opaque
+      | root kinds world now t o f give spaces names lawful_if ->
+        refused_or_done (obeys now root kinds t o) world now t o f give (
+          refusal_obeys now root kinds t o
+        ) (
+          | (a : namespace uts) (b : namespace network) (table : file_table)
+            (held : now.file_tables o.file_table = some table)
+            (new : all_unused world now) (later : linux_state)
+            (same : leads now (relocation world now o f give a b table) later) ->
+              all_five (
+                lawful now later root kinds t o
+              ) (new_space world now o f) (new_one world o f uts a) (
+                new_one world o f network b
+              ) (new_table world f table) (give (relocated world o f)) (
+                only_if_every (lawful now later root kinds t o) f.new_user_namespace (
+                  create_user_namespace (
+                    u := world.offered.user_namespace,
+                    o := made o.credential (
+                      depth_of now.user_namespaces o.credential.within + 1
+                    )
+                  )
+                ) new.user_namespace
+              ) (
+                only_if_every (lawful now later root kinds t o) (f.new_namespace uts) (
+                  create_namespace (
+                    k := uts,
+                    n := world.offered.namespaces uts,
+                    o := (owner := (moved world o f).within, content := a.content)
+                  )
+                ) new.uts
+              ) (
+                only_if_every (
+                  lawful now later root kinds t o
+                ) (f.new_namespace network) (
+                  create_namespace (
+                    k := network,
+                    n := world.offered.namespaces network,
+                    o := (owner := (moved world o f).within, content := b.content)
+                  )
+                ) new.network
+              ) (
+                only_if_every (lawful now later root kinds t o) f.new_file_table (
+                  create_file_table (f := world.offered.file_table, o := table)
+                ) new.file_table
+              ) (
+                lawful_if new later (relocated world o f) (
+                  | (k : kept now later) (h : object_confined now root kinds o) ->
+                    made_confined root kinds world now later o f (
+                      depth_of now.user_namespaces o.credential.within + 1
+                    ) a.content b.content k h.user (
+                      | (j : kind) (asked : kinds j) (no : f.new_namespace j = false) ->
+                        h.namespaces j asked
+                    ) (
+                      space_is_there world now later o f give a b table spaces same
+                    ) (uts_is_there world now later o f give a b table names same) (
+                      network_is_there world now later o f give a b table names same
+                    )
+                )
+              )
+        )

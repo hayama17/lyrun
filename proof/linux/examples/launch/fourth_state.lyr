@@ -1,0 +1,15 @@
+// What clone makes. Alone here because of the size of the state.
+let env.core.proof.(refl)
+
+let env.package.(
+  model.operations.(apply_all),
+  examples.launch.succeeding.(it_leaves, leaves),
+  examples.launch.states.(named, offering, ready),
+  model.objects.(task),
+  model.runtime.(child),
+  model.syscalls.(step, clone),
+)
+
+let {pub} state_after_fourth :
+  leaves step apply_all (offering 3) named (task 0) (clone child) ready :=
+  opaque it_leaves step apply_all (offering 3) named (task 0) (clone child) ready refl

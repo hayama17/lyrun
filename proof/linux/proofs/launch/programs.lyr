@@ -1,0 +1,103 @@
+// What holds for programs, whatever their calls do.
+let env.core.(proof.(elim, refl), universe.(type))
+
+let env.package.(
+  model.runtime.(call, program, runs_by),
+  model.state.(linux_state),
+  model.syscalls.(syscall),
+)
+
+// A run is a history, if a wait, a call and a history make a history.
+let a_run_is_a_history :
+  ∀ (waits : linux_state -> linux_state -> type 0)
+      (does : syscall -> linux_state -> linux_state -> type 0) ->
+    (
+      ∀ (a b c d : linux_state) (m : syscall) ->
+        waits a b -> does m b c -> waits c d -> waits a d
+    ) ->
+    ∀ (p : program) (now later : linux_state) ->
+    runs_by waits does p now later -> waits now later := opaque
+      | waits does joined p now later r ->
+        elim (
+          | (p : program) (now later : linux_state)
+            (r : runs_by waits does p now later) -> waits now later
+        ) (| {now later : linux_state} (w : waits now later) -> w) (
+          | {m : syscall} {p : program} {now before next later : linux_state} (
+            h : (waits now before, does m before next, runs_by waits does p next later)
+          ) (known : waits next later) -> joined now before next later m h.0 h.1.0 known
+        ) r
+
+// What the first two calls of a program lead to, whatever follows them.
+let {pub} by_two_calls :
+  ∀ (waits : linux_state -> linux_state -> type 0)
+      (does : syscall -> linux_state -> linux_state -> type 0)
+      (claim : linux_state -> linux_state -> type 0) (first second : syscall)
+      (p : program) ->
+    (
+      ∀ (a b c d : linux_state) (m : syscall) ->
+        waits a b -> does m b c -> waits c d -> waits a d
+    ) ->
+    (
+      ∀ (start a b c d ready : linux_state) ->
+        waits start a -> does first a b -> waits b c -> does second c d ->
+        waits d ready -> claim start ready
+    ) ->
+    ∀ (start ready : linux_state) ->
+    runs_by waits does (call (first, call (second, p))) start ready ->
+    claim start ready := opaque
+      | waits does claim first second p joined claimed start ready r ->
+        by_one_call waits does (
+          claim start ready
+        ) first (call (second, p)) start ready (
+          | (a b : linux_state) (w1 : waits start a) (c1 : does first a b)
+            (rest : runs_by waits does (call (second, p)) b ready) ->
+              by_one_call waits does (claim start ready) second p b ready (
+                | (c d : linux_state) (w2 : waits b c) (c2 : does second c d)
+                  (rest : runs_by waits does p d ready) ->
+                    claimed start a b c d ready w1 c1 w2 c2 (
+                      a_run_is_a_history waits does joined p d ready rest
+                    )
+              ) rest
+        ) r
+
+let by_one_call :
+  ∀ (waits : linux_state -> linux_state -> type 0)
+      (does : syscall -> linux_state -> linux_state -> type 0) (claim : type 0)
+      (m : syscall) (p : program) (now later : linux_state) ->
+    (
+      ∀ (before next : linux_state) ->
+        waits now before -> does m before next -> runs_by waits does p next later ->
+        claim
+    ) ->
+    runs_by waits does (call (m, p)) now later -> claim := opaque
+      | waits does claim m p now later use r ->
+        elim (
+          | (q : program) (now later : linux_state)
+            (r : runs_by waits does q now later) ->
+              if_it_goes_on waits does claim now later q
+        ) (| {now later : linux_state} (w : waits now later) -> refl) (
+          | {m : syscall} {p : program} {now before next later : linux_state} (
+            h : (waits now before, does m before next, runs_by waits does p next later)
+          ) (known : if_it_goes_on waits does claim next later p) (
+            use :
+              ∀ (before next : linux_state) ->
+                waits now before -> does m before next ->
+                runs_by waits does p next later -> claim
+          ) -> use before next h.0 h.1.0 h.1.1
+        ) r use
+
+// Nothing is said about a program that ends, so that only the other case is left.
+let if_it_goes_on :
+  (linux_state -> linux_state -> type 0) ->
+    (syscall -> linux_state -> linux_state -> type 0) -> type 0 -> linux_state ->
+    linux_state -> program -> type 0 :=
+  | waits does claim now later q ->
+    elim (| (q : program) -> type 0) (0 = 0) (
+      | (m : (syscall, program)) (rest : type 0) ->
+        (
+          ∀ (before next : linux_state) ->
+            waits now before -> does m.0 before next ->
+            runs_by waits does m.1 next later -> claim
+        ) ->
+          claim
+    ) q

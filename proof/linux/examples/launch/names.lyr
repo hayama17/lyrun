@@ -1,0 +1,39 @@
+// Whose name a container changes: its own after a launch, and that of the host if the two
+// share a UTS namespace.
+let env.core.proof.(refl)
+
+let env.package.(
+  examples.launch.states.(offering, ready, rooted),
+  model.objects.(name, ns, task, userns, uts),
+  model.syscalls.(after, eperm, failed, sethostname, step, write_hostname_file),
+  model.table.(some),
+)
+
+// The container has the new name and the host the old one.
+let {pub} only_the_container_is_renamed :
+  (
+    container : ready.namespaces uts (
+      ns 2
+    ) = some (owner := userns 1, content := name 5),
+    host : ready.namespaces uts (ns 0) = some (owner := userns 0, content := name 0)
+  ) :=
+  (
+    container := refl,
+    host      := refl
+  )
+
+// Without the second call, sethostname is refused but the file is not: root of the host
+// may write that without a capability.
+let {pub} a_shared_name_is_not_safe :
+  (
+    call : (
+      step (offering 2) rooted (task 0) (sethostname (name 5))
+    ).answer = failed eperm,
+    file : (
+      after (offering 2) rooted (task 0) (write_hostname_file (name 5))
+    ).namespaces uts (ns 0) = some (owner := userns 0, content := name 5)
+  ) :=
+  (
+    call := refl,
+    file := refl
+  )

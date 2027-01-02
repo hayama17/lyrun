@@ -1,0 +1,60 @@
+// From an answer and a state to the relation of model/history.lyr. step is a variable here:
+// it is too large to be worked out for a whole state.
+let env.core.(proof.(elim, refl), universe.(type))
+
+let env.package.(
+  model.environment.(environment),
+  model.history.(by_call, calls_by),
+  model.objects.(task_id),
+  model.operations.(operations),
+  model.state.(linux_state),
+  model.syscalls.(answer, result, syscall),
+)
+
+let {pub} it_answers :
+  ∀ (go : environment -> linux_state -> task_id -> syscall -> result)
+      (do : linux_state -> operations -> linux_state) (world : environment)
+      (now later : linux_state) (t : task_id) (call : syscall) (a : answer) ->
+    answers go world now t call a -> leaves go do world now t call later ->
+    calls_by go do t call a now later := opaque
+      | go do world now later t call a ok same ->
+        elim (
+          | (ok : answers go world now t call a) -> calls_by go do t call a now later
+        ) (
+          | (ok : (go world now t call).answer = a) ->
+            elim (
+              | (same : leaves go do world now t call later) ->
+                calls_by go do t call a now later
+            ) (
+              | (same : do now (go world now t call).work = later) ->
+                by_call {go := go} {do := do} {t := t} {
+                  call := call
+                } {a := a} {now := now} {later := later} {world := world} {
+                  r := go world now t call
+                } (refl, ok, same)
+            ) same
+        ) ok
+
+// Each half is a type of its own, so that the two are never worked out together.
+let {pub} answers :=
+  | (go : environment -> linux_state -> task_id -> syscall -> result)
+    (world : environment) (now : linux_state) (t : task_id) (call : syscall)
+    (a : answer) : type 0 -> (
+      | answered ((go world now t call).answer = a)
+    )
+
+let {pub} leaves :=
+  | (go : environment -> linux_state -> task_id -> syscall -> result)
+    (do : linux_state -> operations -> linux_state) (world : environment)
+    (now : linux_state) (t : task_id) (call : syscall) (later : linux_state)
+    : type 0 -> (
+      | left (do now (go world now t call).work = later)
+    )
+
+let {pub} it_leaves :
+  ∀ (go : environment -> linux_state -> task_id -> syscall -> result)
+      (do : linux_state -> operations -> linux_state) (world : environment)
+      (now : linux_state) (t : task_id) (call : syscall) (later : linux_state) ->
+    do now (go world now t call).work = later -> leaves go do world now t call later :=
+  opaque
+    | go do world now t call later same -> left same

@@ -1,0 +1,138 @@
+// What a whole history keeps of the tree of user namespaces.
+let env.core.proof.(elim, refl)
+
+let env.std.(proof.path.(symm, trans), proof.truth.(carry))
+
+let env.package.(
+  model.container.(at_root, one_below, under),
+  model.history.(moves, reachable),
+  model.objects.(
+    kind, namespace, namespace_id, user_namespace, user_namespace_id, userns
+  ),
+  model.state.(linux_state, the_user_namespace, present),
+  model.table.(if_there, is_there, option, some, there_and, impossible),
+  model.well_formed.(user_namespace_within, well_formed),
+  proofs.confinement.later.(kept, owned_by),
+  proofs.table.(there_and_more),
+  proofs.histories.(by_links),
+  proofs.confinement.one_move.(one_move),
+)
+
+let {pub} history_keeps :
+  ∀ (start later : linux_state) -> reachable start later -> kept start later := opaque
+    | start later past ->
+      by_links moves (kept start) start (
+        | (now later : linux_state) (move : moves now later) (h : kept start now) ->
+          kept_twice start now later h (
+            (one_move now later (userns 0) (| (k : kind) -> 0 = 0) move).state
+          )
+      ) (
+        spaces :=
+          | (u : user_namespace_id) (there : is_there (start.user_namespaces u)) ->
+            refl,
+        owners :=
+          | (k : kind) (n : namespace_id k) (u : user_namespace_id)
+            (h : owned_by k u (start.namespaces k n)) -> h
+      ) later past
+
+let kept_twice : ∀ (a b c : linux_state) -> kept a b -> kept b c -> kept a c := opaque
+  | a b c h g -> (
+    spaces :=
+      | (u : user_namespace_id) (there : is_there (a.user_namespaces u)) ->
+        trans (
+          g.spaces u (
+            carry (
+              | (e : option user_namespace) -> is_there e
+            ) (symm (h.spaces u there)) there
+          )
+        ) (h.spaces u there),
+    owners :=
+      | (k : kind) (n : namespace_id k) (u : user_namespace_id)
+        (mine : owned_by k u (a.namespaces k n)) -> g.owners k n u (h.owners k n u mine)
+  )
+
+let {pub} outside_if_kept :
+  ∀ (start later : linux_state) (root : user_namespace_id) (k : kind) ->
+    well_formed start -> kept start later ->
+    ∀ (x y : option (namespace k)) ->
+    if_there (| (o : namespace k) -> present start (the_user_namespace o.owner)) x ->
+    (∀ (u : user_namespace_id) -> owned_by k u x -> owned_by k u y) ->
+    there_and (| (o : namespace k) -> under start root o.owner -> 1 ≤ 0) x ->
+    there_and (| (o : namespace k) -> under later root o.owner -> 1 ≤ 0) y := opaque
+      | start later root k h same x y ->
+        elim (
+          | (x : option (namespace k)) ->
+            if_there (
+              | (o : namespace k) -> present start (the_user_namespace o.owner)
+            ) x ->
+              (∀ (u : user_namespace_id) -> owned_by k u x -> owned_by k u y) ->
+              there_and (| (o : namespace k) -> under start root o.owner -> 1 ≤ 0) x ->
+              there_and (| (o : namespace k) -> under later root o.owner -> 1 ≤ 0) y
+        ) (
+          | (there : 0 = 0)
+            (keep : ∀ (u : user_namespace_id) -> 1 ≤ 0 -> owned_by k u y)
+            (out : 1 ≤ 0) ->
+              impossible (
+                there_and (| (o : namespace k) -> under later root o.owner -> 1 ≤ 0) y
+              ) out
+        ) (
+          | (o : namespace k) (there : is_there (start.user_namespaces o.owner))
+            (keep : ∀ (u : user_namespace_id) -> o.owner = u -> owned_by k u y)
+            (out : under start root o.owner -> 1 ≤ 0) ->
+              there_and_more (| (p : namespace k) -> p.owner = o.owner) (
+                | (p : namespace k) -> under later root p.owner -> 1 ≤ 0
+              ) (
+                | (p : namespace k) (q : p.owner = o.owner)
+                  (below : under later root p.owner) ->
+                    out (
+                      under_before start later root h same o.owner (
+                        carry (under later root) q below
+                      ) there
+                    )
+              ) y (keep o.owner refl)
+        ) x
+
+// Nothing new goes between two user namespaces that are there.
+let under_before :
+  ∀ (start later : linux_state) (root : user_namespace_id) ->
+    well_formed start -> kept start later ->
+    ∀ (u : user_namespace_id) ->
+    under later root u -> is_there (start.user_namespaces u) -> under start root u :=
+  opaque
+    | start later root h same u below ->
+      elim (
+        | (u : user_namespace_id) (below : under later root u) ->
+          is_there (start.user_namespaces u) -> under start root u
+      ) (
+        | {u : user_namespace_id} (here : root = u)
+          (there : is_there (start.user_namespaces u)) -> at_root here
+      ) (
+        | {u p : user_namespace_id} {o : user_namespace} (
+          m : (under later root p, later.user_namespaces u = some o, o.parent = some p)
+        ) (known : is_there (start.user_namespaces p) -> under start root p)
+          (there : is_there (start.user_namespaces u)) ->
+            one_below {now := start} {root := root} {u := u} {p := p} {o := o} (
+              known (
+                parent_is_there start h u p o (
+                  trans (symm (same.spaces u there)) m.1.0
+                ) m.1.1
+              ),
+              trans (symm (same.spaces u there)) m.1.0,
+              m.1.1
+            )
+      ) below
+
+let {pub} parent_is_there :
+  ∀ (now : linux_state) ->
+    well_formed now ->
+    ∀ (u p : user_namespace_id) (o : user_namespace) ->
+    now.user_namespaces u = some o -> o.parent = some p ->
+    is_there (now.user_namespaces p) := opaque
+      | now h u p o found up ->
+        carry (
+          if_there (| (p : user_namespace_id) -> present now (the_user_namespace p))
+        ) up (
+          carry (
+            if_there (user_namespace_within (present now))
+          ) found (h.references (the_user_namespace u))
+        )

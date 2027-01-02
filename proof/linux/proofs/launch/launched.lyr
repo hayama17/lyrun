@@ -1,0 +1,39 @@
+// The launch, call by call.
+let env.core.universe.(type)
+
+let env.package.(
+  model.container.(every_kind),
+  model.history.(calls,    reachable),
+  model.objects.(hostname, task_id),
+  model.runtime.(alone, call, child, launch, runs, separate, stop),
+  model.state.(linux_state),
+  model.syscalls.(clone, sethostname, success, syscall, unshare),
+  proofs.histories.(and_a_call, one_after_another),
+  proofs.launch.in_order.(in_order),
+  proofs.launch.programs.(by_two_calls),
+  proofs.launch.unsharing.(new_root),
+)
+
+let {pub} launched :
+  ∀ (start ready : linux_state) (name : hostname) (t : task_id) ->
+    runs t (launch name) start ready -> confines t start ready := opaque
+      | start ready name t ->
+        by_two_calls reachable (
+          | (c : syscall) -> calls t c success
+        ) (confines t) (unshare alone) (unshare separate) (
+          call (sethostname name, call (clone child, stop))
+        ) (joined t) (
+          | (start a b c d ready : linux_state) -> in_order start a b c d ready t
+        ) start ready
+
+let confines : task_id -> linux_state -> linux_state -> type 0 :=
+  | t start ready -> (
+    past : reachable start ready,
+    here : new_root every_kind start ready t
+  )
+
+let joined :
+  ∀ (t : task_id) (a b c d : linux_state) (m : syscall) ->
+    reachable a b -> calls t m success b c -> reachable c d -> reachable a d := opaque
+      | t a b c d m wait did rest ->
+        one_after_another a c d (and_a_call a b c t m success wait did) rest

@@ -1,0 +1,248 @@
+// The calls that act on the caller alone obey.
+let env.core.(
+  bool.(bool, true),
+  proof.(refl),
+  universe.(type),
+)
+
+let env.std.(proof.path.(symm), proof.truth.(and, carry))
+
+let env.package.(
+  model.access.(covers_all, may_open_namespaces),
+  model.container.(object_confined, under),
+  model.environment.(environment),
+  model.objects.(
+    capability, credential, descriptor, descriptor_entry, fd_decided, file_table,
+    hostname, kind, namespace, task_id, task_object, user_namespace_id, uts
+  ),
+  model.operations.(change_task, one, write_file_table, write_namespace),
+  model.state.(linux_state),
+  model.syscalls.(
+    ask, done, eacces, ebadf, emfile, enoent, enomem, eperm, errno, esrch, find,
+    is_free, let_go, limit, look, offers_unused, opening, rename, running_object,
+    which_namespace, with_credential
+  ),
+  model.table.(none, put, some, there_and),
+  proofs.calls.offer.(offer_is_unused),
+  proofs.calls.rules.(by_ask, by_find),
+  proofs.confinement.later.(confined_later, kept, owned_by),
+  proofs.confinement.rules.(obeys, refusal_obeys),
+  proofs.confinement.stages.(leads),
+)
+
+let {pub} rename_obeys :
+  ∀ (root : user_namespace_id) (kinds : kind -> type 0) (now : linux_state)
+      (t : task_id) (o : task_object) (new : hostname) (why : errno) (allowed : bool) ->
+    obeys now root kinds t o (rename now o new why allowed) := opaque
+      | root kinds now t o new why allowed ->
+        by_find (obeys now root kinds t o) (
+          now.namespaces uts (o.namespaces uts)
+        ) esrch (
+          | (old : namespace uts) ->
+            ask allowed why (
+              done (
+                one (
+                  write_namespace (
+                    k := uts,
+                    n := o.namespaces uts,
+                    o := (owner := old.owner, content := new)
+                  )
+                )
+              )
+            )
+        ) (refusal_obeys now root kinds t o esrch) (
+          | (old : namespace uts)
+            (there : now.namespaces uts (o.namespaces uts) = some old) ->
+              by_ask (obeys now root kinds t o) allowed why (
+                done (
+                  one (
+                    write_namespace (
+                      k := uts,
+                      n := o.namespaces uts,
+                      o := (owner := old.owner, content := new)
+                    )
+                  )
+                )
+              ) (refusal_obeys now root kinds t o why) (
+                | (ok : allowed = true) (later : linux_state) (
+                  same : leads now (
+                    one (
+                      write_namespace (
+                        k := uts,
+                        n := o.namespaces uts,
+                        o := (owner := old.owner, content := new)
+                      )
+                    )
+                  ) later
+                ) -> (
+                  owner  := carry (owned_by uts old.owner) (symm there) refl,
+                  inside :=
+                    | (h : object_confined now root kinds o) (asked : kinds uts) ->
+                      carry (
+                        there_and (| (o : namespace uts) -> under now root o.owner)
+                      ) there (h.namespaces uts asked)
+                )
+              )
+        )
+
+let {pub} limit_obeys :
+  ∀ (root : user_namespace_id) (kinds : kind -> type 0) (now : linux_state)
+      (t : task_id) (o : task_object) (permitted effective : capability -> bool) ->
+    obeys now root kinds t o (limit t o permitted effective) := opaque
+      | root kinds now t o permitted effective ->
+        by_ask (obeys now root kinds t o) (
+          and (
+            covers_all permitted o.credential.permitted
+          ) (covers_all effective permitted)
+        ) eperm (
+          done (
+            one (
+              change_task (
+                t := t,
+                o := with_credential o (
+                  user      := o.credential.user,
+                  within    := o.credential.within,
+                  permitted := permitted,
+                  effective := effective
+                )
+              )
+            )
+          )
+        ) (refusal_obeys now root kinds t o eperm) (
+          | (
+            ok : and (
+              covers_all permitted o.credential.permitted
+            ) (covers_all effective permitted) = true
+          ) (later : linux_state) (
+            same : leads now (
+              one (
+                change_task (
+                  t := t,
+                  o := with_credential o (
+                    user      := o.credential.user,
+                    within    := o.credential.within,
+                    permitted := permitted,
+                    effective := effective
+                  )
+                )
+              )
+            ) later
+          ) -> (
+            itself := refl,
+            fits   :=
+              | (same : kept now later) (h : object_confined now root kinds o) -> (
+                user       := (confined_later now later root kinds o same h).user,
+                namespaces := (confined_later now later root kinds o same h).namespaces
+              )
+          )
+        )
+
+let {pub} closing_obeys :
+  ∀ (root : user_namespace_id) (kinds : kind -> type 0) (now : linux_state)
+      (t : task_id) (o : task_object) (d : descriptor) ->
+    obeys now root kinds t o (let_go now o d) := opaque
+      | root kinds now t o d ->
+        by_find (obeys now root kinds t o) (now.file_tables o.file_table) ebadf (
+          | (table : file_table) ->
+            find (table d) ebadf (
+              | (entry : descriptor_entry) ->
+                done (
+                  one (
+                    write_file_table (
+                      f := o.file_table,
+                      o := put fd_decided table d none
+                    )
+                  )
+                )
+            )
+        ) (refusal_obeys now root kinds t o ebadf) (
+          | (table : file_table) (a : now.file_tables o.file_table = some table) ->
+            by_find (obeys now root kinds t o) (table d) ebadf (
+              | (entry : descriptor_entry) ->
+                done (
+                  one (
+                    write_file_table (
+                      f := o.file_table,
+                      o := put fd_decided table d none
+                    )
+                  )
+                )
+            ) (refusal_obeys now root kinds t o ebadf) (
+              | (entry : descriptor_entry) (b : table d = some entry)
+                (later : linux_state) (
+                  same : leads now (
+                    one (
+                      write_file_table (
+                        f := o.file_table,
+                        o := put fd_decided table d none
+                      )
+                    )
+                  ) later
+                ) -> refl
+            )
+        )
+
+// An open file gives no power by itself, so it does not matter which one it is.
+let {pub} look_obeys :
+  ∀ (root : user_namespace_id) (kinds : kind -> type 0) (world : environment)
+      (now : linux_state) (t : task_id) (o : task_object) (target : task_id)
+      (which : which_namespace) ->
+    obeys now root kinds t o (look world now t o target which) := opaque
+      | root kinds world now t o target which ->
+        by_find (obeys now root kinds t o) (running_object now target) enoent (
+          | (whom : task_object) ->
+            find (now.file_tables o.file_table) ebadf (
+              | (table : file_table) ->
+                ask (may_open_namespaces world now t target) eacces (
+                  ask (offers_unused world now) enomem (
+                    ask (
+                      is_free (table world.offered.descriptor)
+                    ) emfile (done (opening world o whom which table))
+                  )
+                )
+            )
+        ) (refusal_obeys now root kinds t o enoent) (
+          | (whom : task_object) (a : running_object now target = some whom) ->
+            by_find (obeys now root kinds t o) (now.file_tables o.file_table) ebadf (
+              | (table : file_table) ->
+                ask (may_open_namespaces world now t target) eacces (
+                  ask (offers_unused world now) enomem (
+                    ask (
+                      is_free (table world.offered.descriptor)
+                    ) emfile (done (opening world o whom which table))
+                  )
+                )
+            ) (refusal_obeys now root kinds t o ebadf) (
+              | (table : file_table) (b : now.file_tables o.file_table = some table) ->
+                by_ask (obeys now root kinds t o) (
+                  may_open_namespaces world now t target
+                ) eacces (
+                  ask (offers_unused world now) enomem (
+                    ask (
+                      is_free (table world.offered.descriptor)
+                    ) emfile (done (opening world o whom which table))
+                  )
+                ) (refusal_obeys now root kinds t o eacces) (
+                  | (c : may_open_namespaces world now t target = true) ->
+                    by_ask (obeys now root kinds t o) (offers_unused world now) enomem (
+                      ask (
+                        is_free (table world.offered.descriptor)
+                      ) emfile (done (opening world o whom which table))
+                    ) (refusal_obeys now root kinds t o enomem) (
+                      | (d : offers_unused world now = true) ->
+                        by_ask (obeys now root kinds t o) (
+                          is_free (table world.offered.descriptor)
+                        ) emfile (done (opening world o whom which table)) (
+                          refusal_obeys now root kinds t o emfile
+                        ) (
+                          | (e : is_free (table world.offered.descriptor) = true)
+                            (later : linux_state)
+                            (same : leads now (opening world o whom which table) later) -> (
+                              (offer_is_unused world now d).open_file,
+                              refl
+                            )
+                        )
+                    )
+                )
+            )
+        )

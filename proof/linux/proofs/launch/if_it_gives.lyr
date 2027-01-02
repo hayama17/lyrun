@@ -1,0 +1,54 @@
+// The states that the two calls of unshare lead to, for any step function.
+let env.package.(
+  model.container.(confined, every_kind),
+  model.environment.(environment),
+  model.history.(calls_by),
+  model.objects.(task_id, user_namespace_id),
+  model.operations.(apply_all),
+  model.state.(linux_state),
+  model.syscalls.(result, success, syscall),
+  proofs.calls.bounds.(sealed, unseal),
+  proofs.confinement.later.(kept),
+  proofs.confinement.stages.(leads_to),
+  proofs.launch.in_each_world.(in_each_world, one_world),
+  proofs.launch.unsharing.(gives_a_root, gives_the_rest, new_root, no_kind),
+  proofs.moves.any_move.(by_this_call),
+)
+
+let {pub} if_it_gives_a_root :
+  ∀ (go : environment -> linux_state -> task_id -> syscall -> result)
+      (now later : linux_state) (t : task_id) (call : syscall) ->
+    in_each_world go (gives_a_root now t) now t call ->
+    calls_by go apply_all t call success now later -> new_root no_kind now later t :=
+  opaque
+    | go now later t call each ->
+      by_this_call go apply_all (
+        new_root no_kind now later t
+      ) (sealed (gives_a_root now t)) now later t call success (
+        one_world go (gives_a_root now t) now t call each
+      ) (
+        | (r : result) (ok : r.answer = success) (same : apply_all now r.work = later)
+          (h : sealed (gives_a_root now t) r) ->
+            unseal (gives_a_root now t) r h ok later (leads_to now r.work later same)
+      )
+
+let {pub} if_it_gives_the_rest :
+  ∀ (go : environment -> linux_state -> task_id -> syscall -> result)
+      (now later : linux_state) (root : user_namespace_id) (t : task_id)
+      (call : syscall) ->
+    in_each_world go (gives_the_rest root now t) now t call -> kept now later ->
+    confined now root no_kind t -> calls_by go apply_all t call success now later ->
+    confined later root every_kind t := opaque
+      | go now later root t call each same mine ->
+        by_this_call go apply_all (confined later root every_kind t) (
+          sealed (gives_the_rest root now t)
+        ) now later t call success (
+          one_world go (gives_the_rest root now t) now t call each
+        ) (
+          | (r : result) (ok : r.answer = success)
+            (there : apply_all now r.work = later)
+            (h : sealed (gives_the_rest root now t) r) ->
+              unseal (gives_the_rest root now t) r h ok later (
+                leads_to now r.work later there
+              ) same mine
+        )

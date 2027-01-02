@@ -6,7 +6,7 @@ let env.package.(
   model.objects.(task_id),
   model.operations.(apply_all, operations),
   model.state.(linux_state),
-  model.syscalls.(result, step, syscall),
+  model.syscalls.(answer, result, step, syscall),
 )
 
 // The states that calls can lead to from a first one.
@@ -21,17 +21,41 @@ let {pub} chain :=
       } (chain link start now, link now later) : chain link start later
     )
 
-// Some task makes some call in some environment, and that leads from now to later.
+// Some task makes some call, and that leads from now to later.
 let {pub} moves : linux_state -> linux_state -> type 0 := moves_by step apply_all
 
-// Lyren wants the functions as inputs here, since it does not unfold them in a sum.
-let {pub} moves_by :=
+let {pub} moves_by :
+  (environment -> linux_state -> task_id -> syscall -> result) ->
+    (linux_state -> operations -> linux_state) -> linux_state -> linux_state ->
+    type 0 :=
+  | go do now later -> (t : task_id, did : acts_by go do t now later)
+
+// The task makes some call, and that leads from now to later.
+let {pub} acts : task_id -> linux_state -> linux_state -> type 0 :=
+  acts_by step apply_all
+
+let {pub} acts_by :
+  (environment -> linux_state -> task_id -> syscall -> result) ->
+    (linux_state -> operations -> linux_state) -> task_id -> linux_state ->
+    linux_state -> type 0 :=
+  | go do t now later -> (
+    call   : syscall,
+    answer : answer,
+    did    : calls_by go do t call answer now later
+  )
+
+// The task makes this call in some environment, gets this answer, and that leads from now
+// to later.
+let {pub} calls :
+  task_id -> syscall -> answer -> linux_state -> linux_state -> type 0 :=
+  calls_by step apply_all
+
+// The functions are inputs, since Lyren refuses a sum that uses opaque definitions.
+let {pub} calls_by :=
   | (go : environment -> linux_state -> task_id -> syscall -> result)
-    (do : linux_state -> operations -> linux_state) (now later : linux_state)
-    : type 0 -> (
+    (do : linux_state -> operations -> linux_state) (t : task_id) (call : syscall)
+    (a : answer) (now later : linux_state) : type 0 -> (
       | by_call {
         world : environment
-      } {
-        t : task_id
-      } {call : syscall} {r : result} (go world now t call = r, do now r.work = later)
+      } {r : result} (go world now t call = r, r.answer = a, do now r.work = later)
     )

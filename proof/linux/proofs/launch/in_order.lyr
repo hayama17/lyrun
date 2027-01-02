@@ -1,0 +1,31 @@
+// The two calls of unshare, with waits around them.
+let env.package.(
+  proofs.launch.unsharing.(new_root),
+  model.container.(every_kind),
+  model.history.(calls,   reachable),
+  model.objects.(task_id, user_namespace_id),
+  model.runtime.(alone,   separate),
+  model.state.(linux_state),
+  model.syscalls.(success, unshare),
+  proofs.histories.(and_a_call, one_after_another),
+  proofs.launch.one_call.(after_the_first, after_the_second),
+  proofs.launch.from_the_root.(from_the_root),
+)
+
+let {pub} in_order :
+  ∀ (start a b c d ready : linux_state) (t : task_id) ->
+    reachable start a -> calls t (unshare alone) success a b -> reachable b c ->
+    calls t (unshare separate) success c d -> reachable d ready ->
+    (past : reachable start ready, here : new_root every_kind start ready t) := opaque
+      | start a b c d ready t w1 c1 w2 c2 w3 -> (
+        past := one_after_another start b ready (
+          and_a_call start a b t (unshare alone) success w1 c1
+        ) (
+          one_after_another b d ready (
+            and_a_call b c d t (unshare separate) success w2 c2
+          ) w3
+        ),
+        here := from_the_root start a b c d ready t w1 (after_the_first a b t c1) w2 (
+          | (root : user_namespace_id) -> after_the_second c d root t c2
+        ) w3
+      )

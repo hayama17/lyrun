@@ -22,6 +22,11 @@ let {pub} if_there : ∀ {a : type 0} -> (a -> type 0) -> option a -> type 0 :=
   | {a : type 0} (claim : a -> type 0) (x : option a) ->
     elim (| (x : option a) -> type 0) (0 = 0) claim x
 
+// There is an object, and the claim holds for it.
+let {pub} there_and : ∀ {a : type 0} -> (a -> type 0) -> option a -> type 0 :=
+  | {a : type 0} (claim : a -> type 0) (x : option a) ->
+    elim (| (x : option a) -> type 0) (1 ≤ 0) claim x
+
 // The table with another entry for one identity.
 let {pub} put :
   ∀ {key value : type 0} ->

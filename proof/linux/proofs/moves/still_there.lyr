@@ -7,7 +7,7 @@ let env.package.(
   model.state.(alive, linux_state, object, present, unused),
   model.syscalls.(result),
   proofs.calls.bounds.(bounds, sealed),
-  proofs.moves.any_move.(by_bounds),
+  proofs.moves.by_bounds.(by_bounds),
   proofs.moves.no_revival.(lived_before, living_or_new),
   proofs.used.(used_stays_used),
 )

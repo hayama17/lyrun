@@ -75,12 +75,20 @@ delete --force ID      # 2 回目。コンテナはもう無いが、runc は 0 
 
 Linux のモデルを作り直している。設計と、今どこまでできたかは [docs/linux-model.md](docs/linux-model.md) にある。
 
-Objects、State、`well_formed`、Access Control、Operational Semantics まで書いた。
+Runtime と Properties まで書いた。起動が成功すれば、コンテナの Task はホストの UTS と Network の Namespace を変えられない（`theorems/launch.lyr` の `the_host_is_safe`）。
 
-次は Runtime と Properties を書く。最初に決めるのは次の 2 つである。
+前に残していた 2 つの問いには、次のように答えた。
 
-- コンテナの Task が届く範囲を、どう定義するか。`proofs/holding.lyr` の `holds_together` は、動いている Task をすべて含む集合しか扱えない
-- ソケットで fd を送る操作を、先に足すか
+- コンテナの Task が届く範囲は、User Namespace の木の中の場所で定義した（`model/container.lyr` の `confined`）
+- ソケットで fd を送る操作は、先に足さなくてよいと判断した。`confined` は、持っている fd について何も言わないためだ
+
+次の候補は次のとおり。どれから進めるかは決まっていない。
+
+- PID と Mount の Namespace をモデルに足す
+- `execve` と UID の対応表を足す
+- `runtime/` の C と `launch` の手順を、機械的に突き合わせる
+
+Lyren に欲しい機能は、GitHub の issue #1〜#10 に書いた。
 
 ## Lyren で分かったこと
 
@@ -95,10 +103,12 @@ Objects、State、`well_formed`、Access Control、Operational Semantics まで�
 - 3 つ組の 2 番目と 3 番目は `m.1.0` と `m.1.1` で取り出す
 - 証明用の方言では、等しさの判定に `env.std.proof.set.by_codes` を使うと、展開が重くて検査の上限（E39）に当たった。`proof/uts/linux.lyr` の `task_decided` のように場合分けで書くと通る
 - 操作で場合分けする証明は、主張に「操作後の状態」が何度も出ると上限（E39）に当たる。主張を引数に取る補題（`linux.lyr` の `after_any_call`）で 1 回だけ場合分けすると通る。上限はファイルごとなので、ファイルを分けても下がる
+- E39 の 8 MB には、読み込んだ先をたどった全ファイルの、定理の文面と `opaque` でない定義が入る。1 つの補題のために大きいファイルを読み込むと、それだけで上限に近づく。よく使う補題は小さいファイルに置く
+- `step` を含む証明が E39 になったら、`step` と主張を変数にした補題を別ファイルで証明し、最後に当てはめる（`proofs/confinement/gather.lyr`）
 - E39 の上限は、検査器の中で固定されている。変えるフラグは無い。証明の記録は 8 MB、実行は 750 億命令である
 - 状態はレコードなので、更新を入れ子にすると展開が掛け算で増える。遷移後の状態は変数にし、`apply_all now ops = later` という等式で渡すと通る
 - 具体的な `step` を含む型は、展開すると重い。コンストラクタが 1 つの型で包むと、中を展開せずに比べられる（`proofs/calls/bounds.lyr` の `sealed`）
-- 型の宣言の中で `elim` を使う関数を呼ぶと、E58 になることがある。その関数を型の引数に出すと通る（`model/history.lyr` の `moves_by`）
+- 型の宣言の中で `opaque` な定義を使うと、E58 になる。`nat_decided` のように、内側で使っている関数でも同じである。その関数を型の引数に出すと通る（`model/history.lyr` の `moves_by`）
 - 証明用の方言では、同じフォルダのファイルを `let env.ファイル名.(...)` で読み込める。`.config.lyr` を置くと、`let env.package.フォルダ.ファイル名.(...)` でほかのフォルダからも読める
 - 証明用の方言でコンストラクタに暗黙の引数を書くときは、型のパラメータから順に全部書く
 - `let {pub} t : type 0 := (| c i32)` と書くと、`c` は外から見えない

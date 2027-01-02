@@ -1,25 +1,16 @@
-// Linux after boot, in small, and the empty state. They show that a well formed state is
-// possible, and dangling_is_not_well_formed that not every state is one.
-let env.core.(bool.(false, true), proof.(elim, refl))
+// Linux after boot, in small, and the empty state.
+let env.core.bool.(false, true)
 
 let env.package.(
   model.objects.(
-    capability, credential, descriptor_entry, fd, fd_decided, file, file_table,
-    file_table_id, files, kind, name, namespace_id, network, not_modelled, ns,
-    open_file_id, other_file, task, task_id, task_object, user, user_namespace,
-    user_namespace_id, userns, uts
+    capability, credential, fd, fd_decided, file, file_table, file_table_id, files,
+    kind, name, namespace_id, network, not_modelled, ns, open_file_id, other_file, task,
+    task_id, task_object, user, user_namespace, user_namespace_id, userns, uts
   ),
-  model.state.(linux_state, present, the_open_file, the_task),
-  model.table.(if_there, impossible, is_there, none, put, some),
+  model.state.(linux_state),
+  model.table.(none, put, some),
   model.updates.(
     add_user_namespace, put_file_table, put_namespace, put_open_file, put_task
-  ),
-  model.well_formed.(file_table_within, refers_within, well_formed),
-  proofs.references.(by_object),
-  proofs.table.(at_put),
-  proofs.updates.(
-    add_user_namespace_fits, put_file_table_fits, put_namespace_fits,
-    put_open_file_fits, put_task_fits
   ),
 )
 
@@ -29,26 +20,28 @@ let {pub} booted : linux_state := put_task with_file_table (task 0) (
   holding_table (files 0) first_namespaces
 )
 
-let with_file_table : linux_state := put_file_table with_open_file (
+let {pub} with_file_table : linux_state := put_file_table with_open_file (
   files 0
 ) one_descriptor
 
-let with_open_file : linux_state := put_open_file with_network (file 0) (
+let {pub} with_open_file : linux_state := put_open_file with_network (file 0) (
   target   := other_file,
   position := 0
 )
 
-let with_network : linux_state := put_namespace with_uts network (ns 0) (
+let {pub} with_network : linux_state := put_namespace with_uts network (ns 0) (
   owner   := userns 0,
   content := not_modelled
 )
 
-let with_uts : linux_state := put_namespace with_user uts (ns 0) (
+let {pub} with_uts : linux_state := put_namespace with_user uts (ns 0) (
   owner   := userns 0,
   content := name 0
 )
 
-let with_user : linux_state := add_user_namespace empty (userns 0) first_user_namespace
+let {pub} with_user : linux_state := add_user_namespace empty (
+  userns 0
+) first_user_namespace
 
 // Nothing exists, so nothing leads nowhere.
 let {pub} empty : linux_state := (
@@ -64,7 +57,7 @@ let {pub} empty : linux_state := (
     | (f : open_file_id) -> none
 )
 
-let first_user_namespace : user_namespace := (
+let {pub} first_user_namespace : user_namespace := (
   parent  := none,
   creator := user 0,
   depth   := 0
@@ -74,7 +67,7 @@ let {pub} one_descriptor : file_table := put fd_decided no_descriptors (fd 0) (
   some (file := file 0, close_on_exec := false)
 )
 
-let no_descriptors : file_table :=
+let {pub} no_descriptors : file_table :=
   | d -> none
 
 let {pub} holding_table :
@@ -85,7 +78,7 @@ let {pub} holding_table :
     file_table := table
   )
 
-let root : credential := (
+let {pub} root : credential := (
   user      := user 0,
   within    := userns 0,
   permitted :=
@@ -96,73 +89,3 @@ let root : credential := (
 
 let {pub} first_namespaces : ∀ (k : kind) -> namespace_id k :=
   | k -> ns 0
-
-let {pub} booted_is_well_formed : well_formed booted := put_task_fits with_file_table (
-  task 0
-) (holding_table (files 0) first_namespaces) (with_file_table_fits) (
-  namespaces :=
-    | (k : kind) ->
-      elim (| (k : kind) -> is_there (with_file_table.namespaces k (ns 0))) refl refl k,
-  user_namespace := refl,
-  file_table     := refl
-)
-
-let with_file_table_fits : well_formed with_file_table :=
-  put_file_table_fits with_open_file (files 0) one_descriptor with_open_file_fits (
-    one_descriptor_within with_open_file refl
-  )
-
-let {pub} one_descriptor_within :
-  ∀ (now : linux_state) ->
-    present now (the_open_file (file 0)) ->
-    file_table_within (present now) one_descriptor := opaque
-      | now there d ->
-        at_put fd_decided (
-          if_there (| (e : descriptor_entry) -> present now (the_open_file e.file))
-        ) no_descriptors (fd 0) (
-          some (file := file 0, close_on_exec := false)
-        ) d (| (same : d = fd 0) -> there) refl
-
-let with_open_file_fits : well_formed with_open_file :=
-  put_open_file_fits with_network (file 0) (
-    target   := other_file,
-    position := 0
-  ) (with_network_fits) refl
-
-let with_network_fits : well_formed with_network :=
-  put_namespace_fits with_uts network (ns 0) (
-    owner   := userns 0,
-    content := not_modelled
-  ) with_uts_fits refl
-
-let with_uts_fits : well_formed with_uts := put_namespace_fits with_user uts (ns 0) (
-  owner   := userns 0,
-  content := name 0
-) with_user_fits refl
-
-let with_user_fits : well_formed with_user := add_user_namespace_fits empty (
-  userns 0
-) first_user_namespace empty_is_well_formed (| (there : 1 ≤ 0) -> there) refl (
-  | (first : 0 = 0) (v : user_namespace_id) (none_there : 1 ≤ 0) -> none_there
-)
-
-let {pub} empty_is_well_formed : well_formed empty := (
-  references := by_object (
-    refers_within (present empty) empty
-  ) (| (t : task_id) -> refl) (
-    | (m : (k : kind, n : namespace_id k)) -> refl
-  ) (
-    | (u : user_namespace_id) -> refl
-  ) (| (f : file_table_id) -> refl) (| (f : open_file_id) -> refl),
-  depths :=
-    | (u : user_namespace_id) -> refl,
-  one_first :=
-    | (u v : user_namespace_id) (none_there none_here : 1 ≤ 0) ->
-      impossible (u = v) none_there
-)
-
-// A state can also be wrong: here a task refers to objects that do not exist.
-let {pub} dangling_is_not_well_formed :
-  well_formed (put_task empty (task 0) (holding_table (files 0) first_namespaces)) ->
-    1 ≤ 0 :=
-  | h -> (h.references (the_task (task 0))).file_table

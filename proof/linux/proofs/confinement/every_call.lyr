@@ -1,0 +1,75 @@
+// Every call obeys, whoever makes it.
+let env.core.(
+  bool.(bool),
+  proof.(refl),
+  universe.(type),
+)
+
+let env.package.(
+  model.access.(may_set_hostname, may_write_hostname_file),
+  model.environment.(environment),
+  model.objects.(
+    active, capability, descriptor, hostname, kind, task_id, task_object,
+    user_namespace_id
+  ),
+  model.operations.(finish_task, one),
+  model.state.(linux_state),
+  model.syscalls.(
+    answer_to, done, eacces, eperm, esrch, flags, step, syscall, which_namespace
+  ),
+  model.table.(some),
+  proofs.calls.bounds.(seal, sealed),
+  proofs.calls.each_call.(by_running, for_each_call),
+  proofs.confinement.caller.(closing_obeys, limit_obeys, look_obeys, rename_obeys),
+  proofs.confinement.lawful.(is_lawful, lawful_if_obeys, refused_is_lawful),
+  proofs.confinement.relocate.(clone_obeys, unshare_obeys),
+  proofs.confinement.rules.(obeys),
+  proofs.confinement.setns.(enter_obeys),
+  proofs.confinement.stages.(leads),
+)
+
+let {pub} a_call_is_lawful :
+  ∀ (now : linux_state) (root : user_namespace_id) (kinds : kind -> type 0)
+      (world : environment) (t : task_id) (call : syscall) ->
+    sealed (is_lawful now root kinds t) (step world now t call) := opaque
+      | now root kinds world t call ->
+        by_running (sealed (is_lawful now root kinds t)) now t (
+          | (o : task_object) -> answer_to world now t o call
+        ) (refused_is_lawful now root kinds t esrch) (
+          | (o : task_object) (found : now.tasks t = some (active o)) ->
+            lawful_if_obeys now root kinds t o (answer_to world now t o call) found (
+              hide_answer now root kinds world t o call
+            )
+        )
+
+let hide_answer :
+  ∀ (now : linux_state) (root : user_namespace_id) (kinds : kind -> type 0)
+      (world : environment) (t : task_id) (o : task_object) (call : syscall) ->
+    sealed (obeys now root kinds t o) (answer_to world now t o call) := opaque
+      | now root kinds world t o ->
+        for_each_call (sealed (obeys now root kinds t o)) world now t o (
+          | (f : flags) -> seal (clone_obeys root kinds world now t o f)
+        ) (| (f : flags) -> seal (unshare_obeys root kinds world now t o f)) (
+          | (d : descriptor) -> seal (enter_obeys root kinds world now t o d)
+        ) (
+          | (new : hostname) ->
+            seal (rename_obeys root kinds now t o new eperm (may_set_hostname now o))
+        ) (
+          | (new : hostname) ->
+            seal (
+              rename_obeys root kinds now t o new eacces (
+                may_write_hostname_file world t o.credential
+              )
+            )
+        ) (
+          | (m : (target : task_id, which : which_namespace)) ->
+            seal (look_obeys root kinds world now t o m.target m.which)
+        ) (| (d : descriptor) -> seal (closing_obeys root kinds now t o d)) (
+          | (m : (permitted : capability -> bool, effective : capability -> bool)) ->
+            seal (limit_obeys root kinds now t o m.permitted m.effective)
+        ) (
+          seal (
+            | (later : linux_state)
+              (same : leads now (done (one (finish_task t))).work later) -> refl
+          )
+        )

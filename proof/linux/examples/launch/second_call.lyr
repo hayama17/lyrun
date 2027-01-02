@@ -1,0 +1,25 @@
+// The second call of the launch.
+let env.core.proof.(refl)
+
+let env.package.(
+  model.operations.(apply_all),
+  examples.launch.succeeding.(answered, answers, it_answers, leaves, left),
+  examples.launch.states.(offering, rooted, separated),
+  model.history.(calls),
+  model.objects.(task),
+  model.runtime.(separate),
+  model.syscalls.(step, success, unshare),
+)
+
+let {pub} second : calls (task 0) (unshare separate) success rooted separated :=
+  opaque it_answers step apply_all (offering 2) rooted separated (task 0) (
+    unshare separate
+  ) success answer_of_second state_after_second
+
+let answer_of_second :
+  answers step (offering 2) rooted (task 0) (unshare separate) success :=
+  opaque answered refl
+
+let state_after_second :
+  leaves step apply_all (offering 2) rooted (task 0) (unshare separate) separated :=
+  opaque left refl

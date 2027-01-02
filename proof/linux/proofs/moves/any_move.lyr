@@ -5,29 +5,14 @@ let env.std.proof.truth.(carry)
 
 let env.package.(
   model.environment.(environment),
-  model.history.(moves, moves_by),
+  model.history.(calls_by, moves_by),
   model.objects.(task_id),
-  model.operations.(apply_all, operations),
-  model.state.(linux_state,    object),
-  model.syscalls.(result, step, syscall),
-  proofs.calls.bounds.(bounds, sealed),
-  proofs.calls.every_call.(a_call_is_bounded),
+  model.operations.(operations),
+  model.state.(linux_state),
+  model.syscalls.(answer, result, syscall),
 )
 
-// To show what every move does, show it for any work that keeps to the bounds.
-let {pub} by_bounds :
-  ∀ (claim : type 0) (set : object -> type 0) (now later : linux_state) ->
-    (
-      ∀ (r : result) ->
-        apply_all now r.work = later -> sealed (bounds set now) r -> claim
-    ) ->
-    moves now later -> claim := opaque
-      | claim set now later ->
-        by_any_call step apply_all claim (sealed (bounds set now)) now later (
-          a_call_is_bounded set now
-        )
-
-let by_any_call :
+let {pub} by_any_call :
   ∀ (go : environment -> linux_state -> task_id -> syscall -> result)
       (do : linux_state -> operations -> linux_state) (claim : type 0)
       (kept : result -> type 0) (now later : linux_state) ->
@@ -38,8 +23,21 @@ let by_any_call :
     (∀ (r : result) -> do now r.work = later -> kept r -> claim) ->
     moves_by go do now later -> claim := opaque
       | go do claim kept now later keeps h move ->
-        elim (| (move : moves_by go do now later) -> claim) (
-          | {world : environment} {t : task_id} {call : syscall} {r : result}
-            (m : (go world now t call = r, do now r.work = later)) ->
-              h r m.1 (carry kept m.0 (keeps world t call))
-        ) move
+        by_this_call go do claim kept now later move.t move.did.call move.did.answer (
+          | (world : environment) -> keeps world move.t move.did.call
+        ) (| (r : result) (a : r.answer = move.did.answer) -> h r) move.did.did
+
+let {pub} by_this_call :
+  ∀ (go : environment -> linux_state -> task_id -> syscall -> result)
+      (do : linux_state -> operations -> linux_state) (claim : type 0)
+      (kept : result -> type 0) (now later : linux_state) (t : task_id) (call : syscall)
+      (a : answer) ->
+    (∀ (world : environment) -> kept (go world now t call)) ->
+    (∀ (r : result) -> r.answer = a -> do now r.work = later -> kept r -> claim) ->
+    calls_by go do t call a now later -> claim := opaque
+      | go do claim kept now later t call a keeps h did ->
+        elim (| (did : calls_by go do t call a now later) -> claim) (
+          | {world : environment} {r : result}
+            (m : (go world now t call = r, r.answer = a, do now r.work = later)) ->
+              h r m.1.0 m.1.1 (carry kept m.0 (keeps world))
+        ) did

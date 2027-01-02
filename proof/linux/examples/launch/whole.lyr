@@ -1,0 +1,64 @@
+// A launch that succeeds, so the theorems about launches are about something.
+let env.core.(proof.(refl), universe.(type))
+
+let env.package.(
+  examples.booted.(booted),
+  examples.launch.first_call.(first),
+  examples.launch.fourth_call.(fourth),
+  examples.launch.second_call.(second),
+  examples.launch.states.(named, ready, rooted, separated),
+  examples.launch.third_call.(third),
+  model.history.(at_start, calls, moves, reachable),
+  model.objects.(name, task, task_id),
+  model.runtime.(
+    alone, call, child, ends, goes_on, launch, program, runs, runs_by, separate, stop
+  ),
+  model.state.(linux_state),
+  model.syscalls.(clone, sethostname, success, syscall, unshare),
+)
+
+let {pub} it_can_launch : runs (task 0) (launch (name 5)) booted ready :=
+  opaque at_once reachable (
+    | (c : syscall) -> calls (task 0) c success
+  ) no_wait booted rooted ready (unshare alone) (
+    call (unshare separate, call (sethostname (name 5), call (clone child, stop)))
+  ) first (
+    at_once reachable (
+      | (c : syscall) -> calls (task 0) c success
+    ) no_wait rooted separated ready (unshare separate) (
+      call (sethostname (name 5), call (clone child, stop))
+    ) second (
+      at_once reachable (
+        | (c : syscall) -> calls (task 0) c success
+      ) no_wait separated named ready (sethostname (name 5)) (
+        call (clone child, stop)
+      ) third (
+        at_once reachable (
+          | (c : syscall) -> calls (task 0) c success
+        ) no_wait named ready ready (clone child) stop fourth (
+          ends {waits := reachable} {
+            does :=
+              | (c : syscall) -> calls (task 0) c success
+          } {now := ready} {later := ready} (no_wait ready)
+        )
+      )
+    )
+  )
+
+// A call without a wait before it.
+let at_once :
+  ∀ (waits : linux_state -> linux_state -> type 0)
+      (does : syscall -> linux_state -> linux_state -> type 0) ->
+    (∀ (now : linux_state) -> waits now now) ->
+    ∀ (now next later : linux_state) (m : syscall) (p : program) ->
+    does m now next -> runs_by waits does p next later ->
+    runs_by waits does (call (m, p)) now later := opaque
+      | waits does none now next later m p did rest ->
+        goes_on {
+          waits := waits
+        } {does := does} {m := m} {p := p} {now := now} {before := now} {next := next} {
+          later := later
+        } (none now, did, rest)
+
+let no_wait : ∀ (now : linux_state) -> reachable now now := opaque
+  | now -> at_start {link := moves} {start := now} {now := now} refl

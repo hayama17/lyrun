@@ -285,7 +285,7 @@ let with_home :
         )
 
 // A relocation is five parts in this order.
-let all_five :
+let {pub} all_five :
   ∀ (claim : operation -> type 0) (a b c d : operations) (e : operation) ->
     every claim a -> every claim b -> every claim c -> every claim d -> claim e ->
     every claim (both (a, both (both (b, c), both (d, one e)))) := opaque

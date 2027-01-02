@@ -1,14 +1,13 @@
 // What lasts through a whole history, whatever the environments of its calls are.
-let env.core.(proof.(elim), universe.(type))
-
-let env.std.proof.truth.(carry)
+let env.core.universe.(type)
 
 let env.package.(
-  model.history.(chain, moves, reachable),
+  model.history.(moves, reachable),
   model.state.(alive, linux_state, object, present),
   model.well_formed.(well_formed),
   proofs.moves.still_there.(not_revived, used_after),
   proofs.moves.well_formed_after.(still_well_formed),
+  proofs.histories.(by_links),
 )
 
 // No history breaks a reference.
@@ -39,21 +38,6 @@ let {pub} still_used :
           | (now later : linux_state) (move : moves now later) (h : present now o) ->
             used_after now later move o h
         ) there later past
-
-// What holds at the start and survives each link holds at the end.
-let {pub} by_links :
-  ∀ (link : linux_state -> linux_state -> type 0) (claim : linux_state -> type 0)
-      (start : linux_state) ->
-    (∀ (now later : linux_state) -> link now later -> claim now -> claim later) ->
-    claim start -> ∀ (later : linux_state) -> chain link start later -> claim later :=
-  opaque
-    | link claim start survives first later past ->
-      elim (
-        | (later : linux_state) (past : chain link start later) -> claim later
-      ) (| {now : linux_state} (same : start = now) -> carry claim same first) (
-        | {now later : linux_state} (m : (chain link start now, link now later))
-          (known : claim now) -> survives now later m.1 known
-      ) past
 
 let not_back : linux_state -> object -> linux_state -> type 0 :=
   | start o now -> (there : present now o, back : alive now o -> alive start o)

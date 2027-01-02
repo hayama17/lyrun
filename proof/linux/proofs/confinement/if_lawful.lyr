@@ -1,0 +1,32 @@
+// What one move keeps, if the calls are lawful.
+let env.core.universe.(type)
+
+let env.package.(
+  model.environment.(environment),
+  model.history.(moves_by),
+  model.objects.(kind, task_id, user_namespace_id),
+  model.operations.(apply_all),
+  model.state.(linux_state),
+  model.syscalls.(result, syscall),
+  proofs.calls.bounds.(sealed),
+  proofs.confinement.kept_by_result.(after_a_call, at_its_end, gathered, keeps_all),
+  proofs.confinement.lawful.(is_lawful),
+  proofs.moves.any_move.(by_any_call),
+  proofs.confinement.gather.(each_call, every_call),
+)
+
+// step is a variable here. It is too large to be worked out next to the claim.
+let {pub} if_lawful :
+  ∀ (go : environment -> linux_state -> task_id -> syscall -> result)
+      (now later : linux_state) (root : user_namespace_id) (kinds : kind -> type 0) ->
+    every_call go (is_lawful now root kinds) now -> moves_by go apply_all now later ->
+    after_a_call now root kinds later := opaque
+      | go now later root kinds lawful ->
+        by_any_call go apply_all (after_a_call now root kinds later) (
+          sealed (keeps_all now root kinds)
+        ) now later (
+          | (world : environment) (t : task_id) (call : syscall) ->
+            gathered now root kinds t (go world now t call) (
+              each_call go (is_lawful now root kinds) now lawful world t call
+            )
+        ) (at_its_end now later root kinds)

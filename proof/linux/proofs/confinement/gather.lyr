@@ -1,0 +1,55 @@
+// A claim about every call as one value, which the checker compares without unfolding.
+let env.core.(proof.(elim), universe.(type))
+
+let env.package.(
+  model.environment.(environment),
+  model.objects.(kind, task_id, user_namespace_id),
+  model.state.(linux_state),
+  model.syscalls.(result, syscall),
+  proofs.calls.bounds.(sealed),
+)
+
+// Two of these compare without unfolding, as with sealed.
+let {pub} every_call :=
+  | (go : environment -> linux_state -> task_id -> syscall -> result)
+    (claim : task_id -> result -> type 0) (now : linux_state) : type 0 -> (
+      | for_every_call (
+        ∀ (world : environment) (t : task_id) (call : syscall) ->
+          sealed (claim t) (go world now t call)
+      )
+    )
+
+// The claim is a variable too, and only the whole proof is given to it.
+let {pub} gather_calls :
+  ∀ (go : environment -> linux_state -> task_id -> syscall -> result) (
+    claim :
+      linux_state -> user_namespace_id -> (kind -> type 0) -> task_id -> result ->
+        type 0
+  ) ->
+    (
+      ∀ (now : linux_state) (root : user_namespace_id) (kinds : kind -> type 0)
+          (world : environment) (t : task_id) (call : syscall) ->
+        sealed (claim now root kinds t) (go world now t call)
+    ) ->
+    ∀ (now : linux_state) (root : user_namespace_id) (kinds : kind -> type 0) ->
+    every_call go (claim now root kinds) now := opaque
+      | go claim each now root kinds -> for_every_call (each now root kinds)
+
+let {pub} each_call :
+  ∀ (go : environment -> linux_state -> task_id -> syscall -> result)
+      (claim : task_id -> result -> type 0) (now : linux_state) ->
+    every_call go claim now ->
+    ∀ (world : environment) (t : task_id) (call : syscall) ->
+    sealed (claim t) (go world now t call) := opaque
+      | go claim now h ->
+        elim (
+          | (h : every_call go claim now) ->
+            ∀ (world : environment) (t : task_id) (call : syscall) ->
+              sealed (claim t) (go world now t call)
+        ) (
+          | (
+            each :
+              ∀ (world : environment) (t : task_id) (call : syscall) ->
+                sealed (claim t) (go world now t call)
+          ) -> each
+        ) h

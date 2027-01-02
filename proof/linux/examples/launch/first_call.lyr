@@ -1,0 +1,26 @@
+// The first call of the launch.
+let env.core.proof.(refl)
+
+let env.package.(
+  model.operations.(apply_all),
+  examples.launch.succeeding.(answered, answers, it_answers, leaves, left),
+  examples.booted.(booted),
+  examples.launch.states.(offering, rooted),
+  model.history.(calls),
+  model.objects.(task),
+  model.runtime.(alone),
+  model.syscalls.(step, success, unshare),
+)
+
+let {pub} first : calls (task 0) (unshare alone) success booted rooted :=
+  opaque it_answers step apply_all (offering 1) booted rooted (task 0) (
+    unshare alone
+  ) success answer_of_first state_after_first
+
+let answer_of_first :
+  answers step (offering 1) booted (task 0) (unshare alone) success :=
+  opaque answered refl
+
+let state_after_first :
+  leaves step apply_all (offering 1) booted (task 0) (unshare alone) rooted :=
+  opaque left refl

@@ -1,0 +1,105 @@
+// What every call has to obey, so that a confined task stays confined and changes no
+// namespace outside.
+let env.core.(proof.(elim, refl), universe.(type))
+
+let env.package.(
+  model.container.(object_confined, under),
+  model.objects.(
+    file_table, file_table_id, kind, namespace, namespace_id, open_file, open_file_id,
+    task_id, task_object, user_namespace, user_namespace_id
+  ),
+  model.operations.(
+    change_task, create_file_table, create_namespace, create_open_file,
+    create_user_namespace, operation, start_task, write_namespace
+  ),
+  model.state.(
+    linux_state, the_file_table, the_namespace, the_open_file, the_task,
+    the_user_namespace, unused
+  ),
+  model.syscalls.(errno, refused, result),
+  proofs.confinement.later.(keeps_owner, kept, owned_by),
+  proofs.confinement.stages.(leads),
+  proofs.operations.(every),
+)
+
+// The state after the call is a variable, since most proofs need not know how it is made.
+let {pub} obeys :
+  linux_state -> user_namespace_id -> (kind -> type 0) -> task_id -> task_object ->
+    result -> type 0 :=
+  | now root kinds t o r ->
+    ∀ (later : linux_state) ->
+      leads now r.work later -> every (lawful now later root kinds t o) r.work
+
+// The caller is the task t with the object o. If it is confined, so is every task that it
+// starts or changes, and it writes only what is under the root.
+let {pub} lawful :
+  linux_state -> linux_state -> user_namespace_id -> (kind -> type 0) -> task_id ->
+    task_object -> operation -> type 0 :=
+  | now later root kinds t o op ->
+    elim (| (op : operation) -> type 0) (
+      | (m : (t : task_id, o : task_object)) -> (
+        new  : unused now (the_task m.t),
+        fits :
+          kept now later -> object_confined now root kinds o ->
+            object_confined later root kinds m.o
+      )
+    ) (
+      | (m : (t : task_id, o : task_object)) -> (
+        itself : m.t = t,
+        fits   :
+          kept now later -> object_confined now root kinds o ->
+            object_confined later root kinds m.o
+      )
+    ) (| (t : task_id) -> 0 = 0) (
+      | (m : (k : kind, n : namespace_id k, o : namespace k)) ->
+        unused now (the_namespace (k := m.k, n := m.n))
+    ) (
+      | (m : (k : kind, n : namespace_id k, o : namespace k)) -> (
+        owner  : owned_by m.k m.o.owner (now.namespaces m.k m.n),
+        inside :
+          object_confined now root kinds o -> kinds m.k -> under now root m.o.owner
+      )
+    ) (
+      | (m : (u : user_namespace_id, o : user_namespace)) ->
+        unused now (the_user_namespace m.u)
+    ) (
+      | (m : (f : file_table_id, o : file_table)) -> unused now (the_file_table m.f)
+    ) (| (m : (f : file_table_id, o : file_table)) -> 0 = 0) (
+      | (m : (f : open_file_id, o : open_file)) -> unused now (the_open_file m.f)
+    ) op
+
+let {pub} refusal_obeys :
+  ∀ (now : linux_state) (root : user_namespace_id) (kinds : kind -> type 0)
+      (t : task_id) (o : task_object) (why : errno) ->
+    obeys now root kinds t o (refused why) := opaque
+      | now root kinds t o why later same -> refl
+
+let {pub} lawful_keeps_owner :
+  ∀ (now later : linux_state) (root : user_namespace_id) (kinds : kind -> type 0)
+      (t : task_id) (o : task_object) (op : operation) ->
+    lawful now later root kinds t o op -> keeps_owner now op := opaque
+      | now later root kinds t o op ->
+        elim (
+          | (op : operation) -> lawful now later root kinds t o op -> keeps_owner now op
+        ) (
+          | (m : (t : task_id, o : task_object))
+            (h : lawful now later root kinds t o (start_task m)) -> refl
+        ) (
+          | (m : (t : task_id, o : task_object))
+            (h : lawful now later root kinds t o (change_task m)) -> refl
+        ) (| (x : task_id) (h : 0 = 0) -> h) (
+          | (m : (k : kind, n : namespace_id k, o : namespace k))
+            (h : lawful now later root kinds t o (create_namespace m)) -> refl
+        ) (
+          | (m : (k : kind, n : namespace_id k, o : namespace k))
+            (h : lawful now later root kinds t o (write_namespace m)) -> h.owner
+        ) (
+          | (m : (u : user_namespace_id, o : user_namespace))
+            (h : lawful now later root kinds t o (create_user_namespace m)) -> refl
+        ) (
+          | (m : (f : file_table_id, o : file_table))
+            (h : lawful now later root kinds t o (create_file_table m)) -> refl
+        ) (| (m : (f : file_table_id, o : file_table)) (h : 0 = 0) -> h) (
+          | (m : (f : open_file_id, o : open_file))
+            (h : lawful now later root kinds t o (create_open_file m)) -> refl
+        ) op

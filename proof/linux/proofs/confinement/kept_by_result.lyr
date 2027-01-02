@@ -1,0 +1,49 @@
+// What a call keeps of the tasks and of the tree of user namespaces.
+let env.core.universe.(type)
+
+let env.package.(
+  model.container.(confined),
+  model.objects.(kind, task_id, user_namespace_id),
+  model.operations.(apply_all),
+  model.state.(linux_state),
+  model.syscalls.(result),
+  proofs.calls.bounds.(seal, sealed, unseal),
+  proofs.confinement.lawful.(is_lawful),
+  proofs.confinement.later.(kept),
+  proofs.confinement.stages.(leads, leads_to),
+  proofs.confinement.tasks.(state_is_kept, stays_confined),
+)
+
+let {pub} keeps_all :
+  linux_state -> user_namespace_id -> (kind -> type 0) -> result -> type 0 :=
+  | now root kinds r ->
+    ∀ (later : linux_state) ->
+      leads now r.work later -> after_a_call now root kinds later
+
+let {pub} after_a_call :
+  linux_state -> user_namespace_id -> (kind -> type 0) -> linux_state -> type 0 :=
+  | now root kinds later -> (
+    state : kept now later,
+    tasks : ∀ (x : task_id) -> confined now root kinds x -> confined later root kinds x
+  )
+
+let {pub} gathered :
+  ∀ (now : linux_state) (root : user_namespace_id) (kinds : kind -> type 0)
+      (t : task_id) (r : result) ->
+    sealed (is_lawful now root kinds t) r -> sealed (keeps_all now root kinds) r :=
+  opaque
+    | now root kinds t r h ->
+      seal (
+        | (later : linux_state) (same : leads now r.work later) -> (
+          state := state_is_kept now later root kinds t r h same,
+          tasks := stays_confined now later root kinds t r h same
+        )
+      )
+
+let {pub} at_its_end :
+  ∀ (now later : linux_state) (root : user_namespace_id) (kinds : kind -> type 0)
+      (r : result) ->
+    apply_all now r.work = later -> sealed (keeps_all now root kinds) r ->
+    after_a_call now root kinds later := opaque
+      | now later root kinds r same h ->
+        unseal (keeps_all now root kinds) r h later (leads_to now r.work later same)

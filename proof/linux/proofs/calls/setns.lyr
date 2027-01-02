@@ -198,7 +198,7 @@ let moving_user_is_sound :
           )
       )
 
-let one_more :
+let {pub} one_more :
   ∀ (set : object -> type 0) (all : ∀ (k : kind) -> namespace_id k) (j : kind)
       (n : namespace_id j) ->
     set (the_namespace (k := j, n := n)) ->
