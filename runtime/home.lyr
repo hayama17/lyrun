@@ -14,7 +14,7 @@ let env.core.(
   result.(err, ok),
   text.(str, string),
 )
-let env.std.(fs, host.(taken))
+let env.std.(fs, fs.path, host.(taken))
 let env.package.(
   linux.abi.(linux),
   linux.line.(make_fifo),
@@ -23,11 +23,11 @@ let env.package.(
   linux.trouble.(filed, id_taken, not_private, of_file, trouble),
 )
 
-// env.std.fs cannot say who may write to a new directory. Below /run/lyrun that does not
-// matter.
+// env.std.fs cannot say who may write to a new directory. Below the root that does not matter.
 let c_mkdir : u64 -> u32 -> i32 / unsafe := foreign (symbol := "mkdir", ..linux)
 
 let {pub} home := (
+  root    : string,
   place   : string,
   go      : string,
   outcome : string,
@@ -36,23 +36,28 @@ let {pub} home := (
   process : string,
 )
 
-let {pub} home_of : str -> home / alloc, fail oom :=
-  | id ->
+let {pub} home_of : str -> str -> home / alloc, fail oom :=
+  | root id ->
     home (
-      place   := "/run/lyrun/${id}",
-      go      := "/run/lyrun/${id}/go",
-      outcome := "/run/lyrun/${id}/outcome",
-      permit  := "/run/lyrun/${id}/permit",
-      claimed := "/run/lyrun/${id}/claimed",
-      process := "/run/lyrun/${id}/process",
+      root    := "${root}",
+      place   := "${root}/${id}",
+      go      := "${root}/${id}/go",
+      outcome := "${root}/${id}/outcome",
+      permit  := "${root}/${id}/permit",
+      claimed := "${root}/${id}/claimed",
+      process := "${root}/${id}/process",
     )
 
 // Who can take a permit or tell one starts a container, so nobody else may write there. A
 // directory can be made only once, so an ID is taken by one create.
-let {pub} make : ref home -> () / fs.read, fs.write, unsafe, diverge, fail trouble :=
+let {pub} make :
+  ref home -> () / fs.read, fs.write, alloc, unsafe, diverge, fail oom, fail trouble :=
   | h -> (
-    let _ := c_mkdir (text_at "/run/lyrun") 448;
-    match private_directory "/run/lyrun" with
+    let root := string.view h.root;
+    // containerd counts on this, and a failure shows in the next step.
+    let _ := fs.create_dir_all "${path.folder root}";
+    let _ := c_mkdir (text_at root) 448;
+    match private_directory root with
       | true  -> ()
       | false -> fail not_private;
     match fs.create_dir h.place with

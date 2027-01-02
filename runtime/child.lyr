@@ -20,7 +20,7 @@ let env.package.(
   child.name.(may_i_rename, own_name, rename_myself),
   perform.(act, child_program, perform),
   linux.process.(restore_sigpipe),
-  report.(status_of),
+  report.(said, status_of),
   linux.trouble.(ended_early, not_its_own, not_my_part, of_linux, other_users, trouble),
   child.program.(execve),
   child.root.(enter_root),
@@ -41,7 +41,7 @@ let {pub} live : ref launch -> u32 / io, fs.read, alloc, unsafe, diverge :=
     let users : option right_users := mut none;
     let got := with as_child l mine users
       perform (child_program (has_name l.wanted));
-    status_of "child" got
+    status_of said "child" got
   )
 
 let has_name : ref request -> bool :=

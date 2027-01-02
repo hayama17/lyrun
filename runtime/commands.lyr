@@ -29,8 +29,8 @@ let env.package.(
 )
 
 // The state of the OCI specification. A container that has stopped has no pid.
-let {pub} state_of : str -> () / io, looks, alloc, fail oom :=
-  | id -> match status_of_container (home_of id) with
+let {pub} state_of : str -> str -> () / io, looks, alloc, fail oom :=
+  | root id -> match status_of_container (home_of root id) with
     | absent         -> fail no_container
     | creating       -> told id "creating" none
     | created (r, _) -> told id "created" (some r)
@@ -62,8 +62,14 @@ let told : str -> str -> option record -> () / io, alloc, fail oom, fail trouble
 let name : str -> string / alloc, fail oom :=
   | s -> "${s}"
 
-let {pub} kill_it : str -> u32 -> () / looks, alloc, fail oom :=
-  | id signal -> match status_of_container (home_of id) with
+let {pub} write_pid : str -> str -> str -> () / looks, fs.write, alloc, fail oom :=
+  | root id file -> match status_of_container (home_of root id) with
+    | created (r, _) -> filed (fs.write_text "${file}" "${r.pid}")
+    | running (r, _) -> filed (fs.write_text "${file}" "${r.pid}")
+    | _              -> fail not_running
+
+let {pub} kill_it : str -> str -> u32 -> () / looks, alloc, fail oom :=
+  | root id signal -> match status_of_container (home_of root id) with
     | absent         -> fail no_container
     | created (_, p) -> send p signal
     | running (_, p) -> send p signal
@@ -71,9 +77,9 @@ let {pub} kill_it : str -> u32 -> () / looks, alloc, fail oom :=
 
 // By force it may be there, or not be there, in any state. Without a PID namespace of its own
 // a container can leave processes behind, and nobody knows them here.
-let {pub} delete_it : bool -> str -> () / looks, fs.write, alloc, fail oom :=
-  | force id -> (
-    let h := home_of id;
+let {pub} delete_it : bool -> str -> str -> () / looks, fs.write, alloc, fail oom :=
+  | force root id -> (
+    let h := home_of root id;
     match (status_of_container h, force) with
       | (absent, true)         -> ()
       | (absent, false)        -> fail no_container

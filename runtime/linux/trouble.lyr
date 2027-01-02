@@ -46,7 +46,7 @@ let {pub} why : trouble -> string / alloc, fail oom :=
   | not_a_number  -> "a descriptor has no number"
   | not_my_part   -> "this process has no such instruction"
   | no_fifo       -> "this is no FIFO"
-  | not_private   -> "/run/lyrun is no directory that only its user can write"
+  | not_private   -> "the root of lyrun is no directory that only its user can write"
   | id_taken      -> "there is a container with this ID"
   | no_container  -> "there is no container with this ID"
   | not_running   -> "the container is neither created nor running"

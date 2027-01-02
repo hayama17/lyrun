@@ -1,8 +1,10 @@
-// lyrun create ID BUNDLE
-// lyrun start ID
-// lyrun state ID
-// lyrun kill ID [SIGNAL]
-// lyrun delete [--force] ID
+// lyrun [--root DIR] [--log FILE] and one of
+// create [--bundle BUNDLE] [--pid-file FILE] ID
+// create ID BUNDLE
+// start ID
+// state ID
+// kill ID [SIGNAL]
+// delete [--force] ID
 let env.core.(
   array.(slice),
   bool.(bool, decide_bool, false, true),
@@ -18,7 +20,8 @@ let env.core.(
 let env.std.(fs, host.(reason))
 let env.package.(
   config.(refusal, refused, request_of),
-  commands.(delete_it, kill_it, signal_of, state_of),
+  arguments.(general_of_this),
+  commands.(delete_it, kill_it, signal_of, state_of, write_pid),
   creator.(create),
   report.(no),
   linux.process.(end_here),
@@ -36,53 +39,74 @@ let main :=
 
 let changes : effect := (io, fs.read, fs.write, state, alloc, unsafe, diverge, fail oom)
 
-// Lyren has no arguments in a Linux program that calls C. The first is the name of lyrun.
 let asked : () -> u32 / changes :=
-  | () -> match fs.read_to_string "/proc/self/cmdline" with
-    | err cause -> no "lyrun: no arguments: ${reason cause}"
-    | ok all    -> match string.view all with
-      | "${_}\0${given}" -> does given
-      | _                -> does ""
+  | () -> (
+    let g := general_of_this ();
+    does (string.view g.root) (string.view g.rest)
+  )
 
 // A zero ends each argument. A bundle with one in it would be two of them.
-let does : str -> u32 / changes :=
-  | "create\0${_}\0${_}\0${_}\0"               -> usage ()
-  | "create\0${id}\0${bundle}\0" when is_id id -> created id bundle
-  | "start\0${id}\0" when is_id id             -> start id
-  | "state\0${id}\0" when is_id id             -> ended_by "state" (| () -> state_of id)
-  | "kill\0${id}\0${signal}\0" when is_id id -> match signal_of signal with
-    | some n -> ended_by "kill" (| () -> kill_it id n)
+let does : str -> str -> u32 / changes :=
+  | root "create\0${given}"             -> created root given "." ""
+  | root "start\0${id}\0" when is_id id -> start root id
+  | root "state\0${id}\0" when is_id id -> ended_by "state" (| () -> state_of root id)
+  | root "kill\0${id}\0${signal}\0" when is_id id -> match signal_of signal with
+    | some n -> ended_by "kill" (| () -> kill_it root id n)
     | none   -> no "lyrun: kill: there is no such signal"
-  | "kill\0${id}\0" when is_id id -> ended_by "kill" (| () -> kill_it id 15)
-  | "delete\0--force\0${id}\0" when is_id id ->
-    ended_by "delete" (| () -> delete_it true id)
-  | "delete\0${id}\0" when is_id id -> ended_by "delete" (| () -> delete_it false id)
-  | _                               -> usage ()
+  | root "kill\0${id}\0" when is_id id -> ended_by "kill" (| () -> kill_it root id 15)
+  | root "delete\0--force\0${id}\0" when is_id id ->
+    ended_by "delete" (| () -> delete_it true root id)
+  | root "delete\0${id}\0" when is_id id ->
+    ended_by "delete" (| () -> delete_it false root id)
+  | _ _ -> usage ()
+
+// The bundle is an option, as runc has it, or the argument after the ID.
+let created : str -> str -> str -> str -> u32 / changes :=
+  | root given bundle pid_file -> match given with
+    | "--bundle\0${next}\0${rest}"     -> created root rest next   pid_file
+    | "--pid-file\0${next}\0${rest}"   -> created root rest bundle next
+    | "${_}\0${_}\0${_}\0"             -> usage ()
+    | "${id}\0${next}\0" when is_id id -> created_in root id next   pid_file
+    | "${id}\0" when is_id id          -> created_in root id bundle pid_file
+    | _                                -> usage ()
 
 let ended_by : str -> (() -> () / (fail trouble, changes)) -> u32 / changes :=
   | who run -> match with (attempt trouble) (run ()) with
     | ok _  -> 0
     | err e -> no "lyrun: ${who}: ${why e}"
 
-let usage : () -> u32 / io, alloc :=
+let usage : () -> u32 / changes :=
   | () ->
     no
-      "usage: lyrun create ID BUNDLE | start ID | state ID | kill ID [SIGNAL] | delete [--force] ID"
+      "usage: lyrun [--root DIR] [--log FILE] create [--bundle BUNDLE] [--pid-file FILE] ID | start ID | state ID | kill ID [SIGNAL] | delete [--force] ID"
 
-let created : str -> str -> u32 / changes :=
-  | id given -> match fs.canonicalize "${given}" with
+let created_in : str -> str -> str -> str -> u32 / changes :=
+  | root id given pid_file -> match fs.canonicalize "${given}" with
     | err cause -> no "lyrun: bundle: ${reason cause}"
-    | ok bundle -> created_from id (string.view bundle)
+    | ok bundle -> match created_from root id (string.view bundle) with
+      | 0      -> with_pid_file root id pid_file
+      | status -> status
 
-let created_from : str -> str -> u32 / changes :=
-  | id bundle -> match fs.read_to_string "${bundle}/config.json" with
+let created_from : str -> str -> str -> u32 / changes :=
+  | root id bundle -> match fs.read_to_string "${bundle}/config.json" with
     | err cause -> no "lyrun: config.json: ${reason cause}"
     | ok source ->
       match with (attempt refusal) (request_of bundle (string.view source)) with
         | err (refused what) -> no "lyrun: config.json: ${what}"
-        | ok wanted -> match with (attempt trouble) (create id wanted) with
+        | ok wanted -> match with (attempt trouble) (create root id wanted) with
           | ok status -> status
           | err e     -> no "lyrun: create: ${why e}"
+
+// Whoever asked for the file cannot do without it, so there is no container then.
+let with_pid_file : str -> str -> str -> u32 / changes :=
+  | _ _ "" -> 0
+  | root id pid_file -> match with (attempt trouble) (write_pid root id pid_file) with
+    | ok _  -> 0
+    | err e -> (
+      let _ := with attempt trouble
+        delete_it true root id;
+      no "lyrun: create: ${why e}"
+    )
 
 // It becomes the name of a directory, so neither a / nor a dot in front.
 let is_id : str -> bool :=

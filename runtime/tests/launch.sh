@@ -204,6 +204,22 @@ start 0
 runs
 host is host"
 
+# As containerd calls it.
+next; bundle '["/bin/sleep","95"]'; c=c$n
+# No pipe here: the container would hold it open.
+of_runc() { timeout 9 "$lyrun" --root "$work/deep/root" --log "$work/log" --log-format json "$@" >said 2>&1; cat said; }
+{ of_runc create --bundle "$work/b$n" --pid-file "$work/pid" $c; kill -0 "$(cat pid)" && echo "a process"; of_runc start $c
+  of_runc state $c | grep -o running; ask state $c; of_runc start $c; cat log; of_runc delete --force $c; ls deep/root | wc -l
+  of_runc create --bundle "$work/b$n" --pid-file /none/pid $c; of_runc state $c; } |
+  check "the options of runc" "a process
+running
+lyrun: state: there is no container with this ID
+lyrun: start: find_child: error 6 of Linux
+{\"level\":\"error\",\"msg\":\"lyrun: start: find_child: error 6 of Linux\"}
+0
+lyrun: create: there is no such file
+lyrun: state: there is no container with this ID"
+
 # As if the process of the container were gone, and another one had its number.
 next; bundle '["/bin/sleep","97"]'; c=c$n
 { create; start; sleep 96 & other=$!; real=$(pid_of $c); printf "$other 1 /b" >"/run/lyrun/$c/process"
@@ -221,10 +237,10 @@ for i in 1 2 3 4 5 6 7 8 9 10 11 12; do next; bundle '["/bin/true"]'; create; st
 
 n=200; bundle '["/bin/true"]'
 for i in .. a/b .hidden ''; do timeout 9 "$lyrun" create "$i" "b$n" 2>&1; done | uniq -c | sed 's/^ *//' |
-  check "no ID that leads elsewhere" "4 usage: lyrun create ID BUNDLE | start ID | state ID | kill ID [SIGNAL] | delete [--force] ID"
+  check "no ID that leads elsewhere" "4 usage: lyrun [--root DIR] [--log FILE] create [--bundle BUNDLE] [--pid-file FILE] ID | start ID | state ID | kill ID [SIGNAL] | delete [--force] ID"
 
 next; bundle '["/bin/true"]'
 { chmod 777 /run/lyrun; create; chmod 700 /run/lyrun; chown 1 /run/lyrun; create; chown 0 /run/lyrun
   mv /run/lyrun /run/other; ln -s /run/other /run/lyrun; create; rm /run/lyrun; mv /run/other /run/lyrun; } | sort | uniq -c |
   sed 's/^ *//' | check "a directory that others could write" "3 create 1
-3 lyrun: create: /run/lyrun is no directory that only its user can write"
+3 lyrun: create: the root of lyrun is no directory that only its user can write"

@@ -71,13 +71,14 @@ Linux Model に意味の無い条件は、この形にできない。その検�
 実行側の関門は、プログラムや `config.json` が間違っていても働く。次の書き方がビルドで落ちることを、`runtime/tests/check.sh` で確かめている。
 
 - `own_name` を自分で作る
-- 別のモジュールで `sethostname` を束縛する
+- 別のモジュールで、違う型の `sethostname` を束縛する
 - `runtime/linux/` の中の `syscall` を使う
 - 子がファイルに書く。`/proc/sys/kernel/hostname` への書き込みでも、名前は変わるためだ
 - FIFO でもパイプでもない fd に書く
 
 `runtime/child/` の中の操作は、`child.lyr` からしか呼べない。Lyren の公開範囲 `{super}` で絞っている。
-ただし、C の関数を束縛するファイルを新しく足せば、この関門は迂回できる。足すときは、人が読んで確かめる。
+ただし、C の関数を同じ型で束縛すれば、別のモジュールからでもビルドが通り、この関門は迂回できる。
+そこで、束縛の一覧を `runtime/tests/bindings.txt` に置き、`check.sh` で実際のコードと比べる。一覧に足すときは、人が読んで確かめる。
 
 ## 全体の構成
 
@@ -204,7 +205,7 @@ sequenceDiagram
 
 ### 管理ディレクトリ
 
-コンテナごとに `/run/lyrun/ID/` を作る。
+コンテナごとに `/run/lyrun/ID/` を作る。`--root` を渡すと、`/run/lyrun` の代わりにそのフォルダを使う。
 
 | 名前 | 役割 |
 | --- | --- |
@@ -212,6 +213,7 @@ sequenceDiagram
 | `outcome` | 実行の結果を知らせる FIFO |
 | `permit` | 起動の許可を置く棚 |
 | `claimed` | 取られた許可。start が `permit` の名前を変えて作る |
+| `process` | 子の pid、開始時刻、bundle のパス |
 
 `create` は、`/run/lyrun` を `0700` で作る。前からあるときは、所有者が自分で、ほかのユーザーが書き込めないことを確かめる。
 Linux Model にファイルの権限が無いので、この検査は検証済みではない。テストで確かめている。
@@ -560,6 +562,14 @@ bounding からは、`config.json` に無い capability を外す。外すには
 - **`kill`**: signal を省くと `TERM` を送る。PID 1 で動くプログラムは、自分で受け取る設定をしていない signal を、`KILL` と `STOP` を除いて無視する。
 - **`delete`**: 止まったコンテナだけを消す。`--force` を付けると、`KILL` を送り、終わるのを待ってから消す。コンテナが無くても成功する。
 - **残るプロセス**: `pid` の Namespace を分けない設定では、`delete` の後に子孫のプロセスが残りうる。分けていれば、PID 1 の終わりと一緒に全部終わる。
+
+## `containerd` からの呼ばれ方
+
+`containerd` は、`runc` と同じ引数で lyrun を呼ぶ。引数は `runtime/arguments.lyr` が読む。
+
+- **`--log`**: `create` と `start` などの失敗の理由を、JSON で 1 行書く。`containerd` はこれを読んで、利用者に理由を見せる。子は書かない。
+- **`--log-format`**: 値を見ない。記録はいつも JSON である。
+- **`--pid-file`**: 子の pid を書く。書けなければコンテナを消し、`create` は失敗する。
 
 ## 最初のリリースが対応する設定
 

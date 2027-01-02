@@ -152,8 +152,8 @@ rootfs の切り替えは Linux Model に無い。この段階では、テスト
 
 - [x] `state`、`kill`、`delete` を足す
 - [x] pidfd と開始時刻で、別のプロセスに signal を送らないようにする
-- [ ] `containerd` が渡す `--root`、`--log`、`--bundle`、`--pid-file` を受け付ける
-- [ ] User Namespace を使う設定で、`containerd` から起動する
+- [x] `containerd` が渡す `--root`、`--log`、`--bundle`、`--pid-file` を受け付ける
+- [x] User Namespace を使う設定で、`containerd` から起動する。`runtime/tests/containerd.sh` で確かめる
 - [ ] `containerd` が求める `mounts` と cgroup のうち、対応するものを決める
 
 **完了の条件**: `containerd` から、1 つのコンテナを作成、起動、停止、削除できる。

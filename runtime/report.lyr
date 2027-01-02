@@ -1,25 +1,63 @@
 // What lyrun says at its end: nothing, or a line on what went wrong. Both give the status.
 let env.core.(
-  effect.(attempt),
+  effect.(attempt, fail),
   failure.(oom),
   mem.(alloc, ref),
   num.(u32),
+  option.(none, some),
+  result.(err, ok),
   text.(str, string),
 )
-let env.std.host.(warn)
-let env.package.(perform.(failed, finished, outcome, word), linux.trouble.(why))
+let env.std.(
+  encoding.json,
+  encoding.json.(members, text),
+  fs,
+  host.(warn),
+  list.(cons, nil),
+)
+let env.package.(
+  arguments.(general_of_this),
+  linux.trouble.(why),
+  perform.(failed, finished, outcome, word),
+)
 
-let {pub} no : ref string -> u32 / io, alloc :=
+// The child says no more than this: its log would be a file of the container.
+let {pub} said : ref string -> u32 / io, alloc :=
   | what -> (
     let _ := with attempt oom
       warn what;
     1
   )
 
-let {pub} status_of : str -> outcome -> u32 / io, alloc :=
-  | _ finished -> 0
-  | who (failed (i, e)) -> (
+// Whoever passed --log looks there for the reason, and not at the standard error.
+let {pub} no : ref string -> u32 / io, fs.read, fs.write, alloc :=
+  | what -> (
     let _ := with attempt oom
-      no "lyrun: ${who}: ${word i}: ${why e}";
-    1
+      logged what;
+    said what
   )
+
+let logged : ref string -> () / fs.read, fs.write, alloc, fail oom :=
+  | what -> (
+    let g := general_of_this ();
+    match g.log with
+      | none     -> ()
+      | some log -> (
+        let line := members (
+          cons (
+            ("${"level"}", text "${"error"}"),
+            cons (("${"msg"}", text "${string.view what}"), nil),
+          )
+        );
+        let _ := fs.append_text log "${json.encode line}\n";
+        ()
+      )
+  )
+
+let {pub} status_of :
+  (ref string -> u32 / (alloc, e)) -> str -> outcome -> u32 / alloc, e :=
+  | _ _ finished -> 0
+  | tell who (failed (i, e)) ->
+    match with (attempt oom) ("lyrun: ${who}: ${word i}: ${why e}") with
+      | ok line -> tell line
+      | err _   -> 1

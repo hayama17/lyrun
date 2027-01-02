@@ -1,0 +1,37 @@
+// The arguments of lyrun, as runc has them. A zero ends each one.
+let env.core.(
+  failure.(oom),
+  effect.(fail),
+  mem.(alloc),
+  option.(none, option, some),
+  result.(err, ok),
+  text.(str, string),
+)
+let env.std.fs
+
+let {pub} general := (
+  // Where the directories of the containers are.
+  root : string,
+  log  : option string,
+  rest : string,
+)
+
+// Lyren has no arguments in a Linux program that calls C. The first is the name of lyrun.
+let {pub} general_of_this : () -> general / fs.read, alloc, fail oom :=
+  | () -> match fs.read_to_string "/proc/self/cmdline" with
+    | err _  -> nothing_in ""
+    | ok all -> match string.view all with
+      | "${_}\0${given}" -> options_in (nothing_in "") given
+      | _                -> nothing_in ""
+
+let nothing_in : str -> general / alloc, fail oom :=
+  | rest -> general (root := "/run/lyrun", log := none, rest := "${rest}")
+
+let options_in : general -> str -> general / alloc, fail oom :=
+  | g "--root\0${root}\0${rest}" ->
+    options_in (general (root := "${root}", log := g.log, rest := "")) rest
+  | g "--log\0${log}\0${rest}"   ->
+    options_in (general (root := g.root, log := some "${log}", rest := "")) rest
+  // The lines of the log are always JSON.
+  | g "--log-format\0${_}\0${rest}" -> options_in g rest
+  | g rest -> general (root := g.root, log := g.log, rest := "${rest}")

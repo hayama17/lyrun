@@ -15,21 +15,22 @@ let env.package.(
   linux.line.(ear, ear_to, hear, mouth, mouth_to, tell),
   perform.(act, perform, start_program),
   linux.process.(ignore_sigpipe),
-  report.(status_of),
+  report.(no, status_of),
   linux.trouble.(ended_early, not_my_part, of_linux, trouble),
 )
 let env.deps.linux.runtime.programs.(
   claim_permit, find_child, give_up, hear_run, instruction, send_permit,
 )
 
-let {pub} start : str -> u32 / io, fs.write, alloc, state, unsafe, diverge, fail oom :=
-  | id -> (
+let {pub} start :
+  str -> str -> u32 / io, fs.read, fs.write, alloc, state, unsafe, diverge, fail oom :=
+  | root id -> (
     ignore_sigpipe ();
-    let h := home_of id;
+    let h := home_of root id;
     let found : option (mouth, ear) := mut none;
     let got := with as_starter h found
       perform start_program;
-    status_of "start" got
+    status_of no "start" got
   )
 
 let as_starter :

@@ -18,6 +18,15 @@ refused() { # title, message, file, line for its imports, sed script for it
   elif grep -qF "$2" <<<"$out"; then echo "ok   refused: $1"
   else echo "FAIL $1: $out"; fi
 }
+# Lyren lets two modules bind a function of C if its type is the same. So a second way to
+# execve or to sethostname would build, and a new binding has to be put on this list by hand.
+bindings() {
+  got=$(grep -ro 'symbol *:= *"[^"]*"' "$work/tree/runtime" --include='*.lyr' | sed "s|^$work/tree/runtime/||; s/:symbol.*\"\(.*\)\"/ \1/" | LC_ALL=C sort)
+  n=$(grep -roh 'foreign' "$work/tree/runtime" --include='*.lyr' | wc -l)
+  if [ "$n" -ne "$(wc -l <<<"$got")" ]; then echo "FAIL bindings of C: one is written in another way"
+  elif diff "$work/tree/runtime/tests/bindings.txt" - <<<"$got"; then echo "ok   bindings of C: only those on the list"
+  else echo "FAIL bindings of C"; fi
+}
 suite() { if out=$(cd "$work/tree" && "$LYR" test "runtime/tests/$1.lyr" 2>&1); then echo "ok   $1: $(tail -1 <<<"$out")"; else echo "FAIL $1: $out"; fi; }
 
 # One machine for everything that needs Linux. It gets its compiler while Lyren builds.
@@ -76,6 +85,15 @@ launch() {
   ready && out=$(on_linux tree 'sh runtime/tests/launch.sh "$PWD/x"'); echo "${out:-FAIL launch: nothing ran}"
 }
 
+# A machine of its own, since containerd would see the processes of the other tests.
+containerd() {
+  cp -R "$work/tree" "$work/containerd"
+  build "$work/containerd" runtime/lyrun.lyr >/dev/null && ready && on_linux containerd true
+  out=$(timeout 90 container run --rm --arch amd64 --cap-add ALL -v "$work:/w" alpine:3.22 \
+    sh /w/tree/runtime/tests/containerd.sh /w/containerd/x 2>/dev/null)
+  echo "${out:-FAIL containerd: nothing ran}"
+}
+
 {
   refused "another process sets the name" "no public name rename_myself" starter.lyr 'let env.package.child.name.(rename_myself)' &
   refused "another process runs the program" "no public name execve" creator.lyr 'let env.package.child.program.(execve)' &
@@ -88,8 +106,8 @@ launch() {
   # /proc/sys/kernel/hostname is a file too.
   refused "the child writes a file" "fs.write" child.lyr '' 's|hear_born  *-> ()|hear_born -> filed (fs.write_text "/x" "y")|;s/trouble\.(/&filed, /' &
   refused "a second way to sethostname" "sethostname" child/user.lyr '' 's/symbol := "chdir"/symbol := "sethostname"/' &
-  suite config & suite perform &
-  users & limited &
+  bindings & suite config & suite perform &
+  users & limited & containerd &
   # The names change the host of this machine, so one after the other.
   {
     name "the host keeps its name" $'200\nvalue ()\nhost' ''

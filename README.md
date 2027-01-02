@@ -11,6 +11,8 @@ lyrun kill ID [SIGNAL]
 lyrun delete [--force] ID
 ```
 
+`runc` と同じ `--root`、`--log`、`--log-format`、`create` の `--bundle` と `--pid-file` も受け付ける。
+
 `BUNDLE` は、OCI の `config.json` があるフォルダである。`root.path` が `/` 以外なら、コンテナはその rootfs に切り替わる。
 
 | 場所 | 役割 |
@@ -46,6 +48,7 @@ cd ../lyrun
 
 ## まだ無いもの
 
-cgroup、seccomp、イメージの取得、外部との通信。`containerd` からの起動。
+cgroup、seccomp、イメージの取得、外部との通信、設定の `mounts`。
+`containerd` からは、User Namespace を使い、`mounts` の無い設定でだけ起動できる。`ctr` が自分で作る設定では、まだ起動できない。
 rootfs に切り替わることは、証明ではなくテストで確かめている。コンテナの root が持つ capability は、`config.json` の `capabilities` にあるものだけである。
 信頼できないコードの隔離には使わない。
