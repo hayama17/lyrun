@@ -79,17 +79,9 @@ Runtime と Properties まで書いた。起動が成功すれば、コンテナ
 - コンテナの Task が届く範囲は、User Namespace の木の中の場所で定義した（`model/container.lyr` の `confined`）
 - ソケットで fd を送る操作は、先に足さなくてよいと判断した。`confined` は、持っている fd について何も言わないためだ
 
-Runtime の設計は [docs/runtime-design.md](docs/runtime-design.md) で確定した。[docs/runtime-plan.md](docs/runtime-plan.md) の段階 0 は終わり、証明は `proof/linux/runtime/` にある。段階 1 は、`create` と `start` が動くところまで終わった。残りは、`clone` と `sethostname` の照合と、実機の CI である。下の照合の手順 3〜5 も、`clone` と `sethostname` については段階 1 で行う。
+Runtime の設計は [docs/runtime-design.md](docs/runtime-design.md) で確定した。[docs/runtime-plan.md](docs/runtime-plan.md) の段階 0 は終わり、証明は `proof/linux/runtime/` にある。段階 1 は、`create` と `start` が動き、`clone` と `sethostname` をモデルと照合するところまで終わった。残りは、実機の x86-64 で動かす CI である。
 
-今は、`runtime/` の C をモデルに照らす作業をしている。5 つの手順のうち、2 つめまで終わった。
-
-1. 実装と同じ順序の例をモデルに作る。`examples/launch/` にある
-2. 実行を外から記録する。`runtime/observe.c` と `runtime/observe.sh` にある
-3. 記録をモデルの入力に変える
-4. 成否、書き込み先、名前、親子の所属を照合する
-5. 合成した記録で、検査そのものを試す。分離の前に書いて元に戻すものと、同じ名前を書くもの
-
-確かめたい主張は「起動処理による名前の書き込み先に、起動前の UTS が一度も現れない」である。
+照合の方法は [docs/linux-model.md](docs/linux-model.md) の「実装の記録と、モデルとの照合」にある。
 
 その後の候補は次のとおり。どれから進めるかは決まっていない。
 

@@ -27,6 +27,7 @@ lyrun start ID
 | `runtime/linux/` | C の関数を包む部品 |
 | `runtime/main.lyr`、`steps.lyr`、`sys.c` | 古い lyrun。各手順が、次の手順に要る線形の値を返す |
 | `runtime/observe.c` | lyrun を外から止めながら動かし、Namespace とホスト名にしたことを記録する |
+| `proof/linux/records/` | その記録が、Linux のモデルと合うことを確かめる |
 
 証明と `steps.lyr` は自動ではつながっていない。手順を変えるときは両方を直す。
 

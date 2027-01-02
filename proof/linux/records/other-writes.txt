@@ -1,0 +1,6 @@
+task t0 user0,uts0,net0
+names uts0="first"@user0
+call t0 unshare uts -> ok | user0,uts0,net0 -> user0,uts1,net0 | uts0="first"@user0 uts1="first"@user0
+call t0 write_hostname_file "x\x0a" -> ok | user0,uts1,net0 -> user0,uts1,net0 | uts0="first"@user0 uts1="x"@user0
+call t0 sethostname "x" -> ok | user0,uts1,net0 -> user0,uts1,net0 | uts0="first"@user0 uts1="x"@user0
+others

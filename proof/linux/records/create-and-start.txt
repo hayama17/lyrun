@@ -1,0 +1,10 @@
+task t0 user0,uts0,net0
+names uts0="host"@user0
+task t1 user0,uts0,net0
+call t0 clone - -> t1 | user0,uts0,net0 -> user0,uts0,net0 | uts0="host"@user0
+task t2 user1,uts1,net1
+call t1 clone user,uts,net -> t2 | user0,uts0,net0 -> user0,uts0,net0 | uts0="host"@user0 uts1="host"@user1
+call t2 sethostname "inside" -> ok | user1,uts1,net1 -> user1,uts1,net1 | uts0="host"@user0 uts1="inside"@user1
+task t3 user0,uts0,net0
+call t0 clone - -> t3 | user0,uts0,net0 -> user0,uts0,net0 | uts0="host"@user0 uts1="inside"@user1
+others

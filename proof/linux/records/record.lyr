@@ -1,0 +1,143 @@
+// What observe.c wrote down of a run, held against what the model of Linux says about the
+// same calls. records/read.awk makes one event of each call in a record.
+let env.core.(
+  bool.(bool, false, true),
+  num.(nat),
+  proof.(elim),
+  universe.(type),
+)
+
+let env.std.proof.set.(decision)
+
+let env.package.(
+  model.environment.(environment),
+  model.objects.(
+    capability, fd, file, file_descriptor, files, hostname, namespace, namespace_id,
+    namespace_kind, network, ns, ns_decided, task, task_id, task_object,
+    user_namespace_id, userns, uts,
+  ),
+  model.state.(linux_state),
+  model.syscalls.(
+    clone_unshare_flags, evaluate_syscall, lookup_active_task, state_after_syscall,
+    syscall, syscall_outcome, errno, namespace_selector,
+  ),
+  model.table.(none, option, some),
+)
+
+let {pub} event : type 0 := (
+  by     : task_id,
+  call   : syscall,
+  world  : environment,
+  done   : bool,
+  before : sight,
+  after  : sight,
+)
+
+let {pub} place : type 0 := (
+  user    : user_namespace_id,
+  uts     : namespace_id uts,
+  network : namespace_id network,
+)
+
+// What was seen from outside at one moment: where tasks are, and the names.
+let {pub} sight : type 0 := (
+  | no_more
+  | task_in (t : task_id, at : option place, more : sight)
+  | name_of (n : namespace_id uts, is : option (namespace uts), more : sight)
+)
+
+// The model has the same answer, and the same is seen before and after. Linux can say
+// another reason for an error, so only the success counts.
+let {pub} agrees : linux_state -> event -> type 0 :=
+  | now e -> (
+    before : seen now e.before = e.before,
+    done   : went_well (evaluate_syscall e.world now e.by e.call).outcome = e.done,
+    after  : seen (later now e) e.after = e.after,
+  )
+
+let {pub} later : linux_state -> event -> linux_state :=
+  | now e -> state_after_syscall e.world now e.by e.call
+
+// What the model says about everything that was looked at.
+let {pub} seen : linux_state -> sight -> sight :=
+  | now ->
+    elim (| (s : sight) -> sight) no_more (
+      | (m : (t : task_id, at : option place, more : sight)) (more : sight) ->
+        task_in (t := m.t, at := place_of (lookup_active_task now m.t), more := more)
+    ) (
+      | (m : (n : namespace_id uts, is : option (namespace uts), more : sight))
+        (more : sight) -> name_of (n := m.n, is := now.namespaces uts m.n, more := more)
+    )
+
+let place_of : option task_object -> option place := elim (
+  | (o : option task_object) -> option place
+) none (
+  | (o : task_object) ->
+    some (
+      user    := o.credential.user_namespace_id,
+      uts     := o.namespaces uts,
+      network := o.namespaces network,
+    )
+)
+
+let went_well : syscall_outcome -> bool := elim (
+  | (a : syscall_outcome) -> bool
+) true (| (why : errno) -> false)
+
+// The call is no attempt to change the name that was there first. The model allows such a
+// call to root, so agrees alone does not see it.
+let {pub} spares_the_first : linux_state -> event -> bool :=
+  | now e ->
+    elim (| (call : syscall) -> bool) (| (f : clone_unshare_flags) -> true) (
+      | (f : clone_unshare_flags) -> true
+    ) (| (d : file_descriptor) -> true) (| (new : hostname) -> is_elsewhere now e.by) (
+      | (new : hostname) -> is_elsewhere now e.by
+    ) (
+      | (m : (target : task_id, which : namespace_selector)) -> true
+    ) (| (d : file_descriptor) -> true) (
+      | (m : (permitted : capability -> bool, effective : capability -> bool)) -> true
+    ) true e.call
+
+let is_elsewhere : linux_state -> task_id -> bool :=
+  | now t ->
+    elim (| (o : option task_object) -> bool) false (
+      | (o : task_object) ->
+        elim (
+          | (d : decision (o.namespaces uts = ns 0)) -> bool
+        ) (| (same : o.namespaces uts = ns 0) -> false) (
+          | (other : o.namespaces uts = ns 0 -> 1 ≤ 0) -> true
+        ) (ns_decided uts (o.namespaces uts) (ns 0))
+    ) (lookup_active_task now t)
+
+// A call for new namespaces, as the record writes it.
+let {pub} flags : bool -> bool -> bool -> bool -> clone_unshare_flags :=
+  | user names net table -> (
+    new_namespace      := elim (| (k : namespace_kind) -> bool) names net,
+    new_user_namespace := user,
+    new_file_table     := table,
+  )
+
+// What the record does not say. New objects get the numbers that the record gives them, and
+// i, which no call before had. A call for a user namespace may fail for a reason that the
+// model leaves to the environment.
+let {pub} world : bool -> nat -> nat -> nat -> nat -> nat -> environment :=
+  | may_make t user names net i -> (
+    shows_task :=
+      | (t u : task_id) -> true,
+    can_write_proc_sys :=
+      | (t : task_id) -> true,
+    single_thread_and_private_fs :=
+      | (t : task_id) -> true,
+    can_make_user_namespace :=
+      | (t : task_id) -> may_make,
+    candidates := (
+      task       := task t,
+      namespaces :=
+        | (k : namespace_kind) ->
+          elim (| (k : namespace_kind) -> namespace_id k) (ns names) (ns net) k,
+      user_namespace := userns user,
+      file_table     := files i,
+      open_file      := file i,
+      descriptor     := fd i,
+    ),
+  )

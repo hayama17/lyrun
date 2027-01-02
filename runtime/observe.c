@@ -4,12 +4,14 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <limits.h>
+#include <linux/nsfs.h>
 #include <sched.h>
 #include <signal.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/ioctl.h>
 #include <sys/ptrace.h>
 #include <sys/stat.h>
 #include <sys/syscall.h>
@@ -32,17 +34,20 @@ static FILE *out;
 
 static void die(const char *what) { perror(what); exit(2); }
 
-static int space(pid_t pid, int kind) {
-  char path[64];
+static int space_of(int fd, int kind) {
   struct stat s;
-  snprintf(path, sizeof path, "/proc/%d/ns/%s", pid, kinds[kind]);
-  int fd = open(path, O_RDONLY | O_CLOEXEC);
-  if (fd < 0 || fstat(fd, &s)) die(path);
+  if (fd < 0 || fstat(fd, &s)) die(kinds[kind]);
   for (int i = 0; i < known[kind]; i++)
     if (spaces[kind][i].inode == s.st_ino) { close(fd); return i; }
   if (known[kind] == 64) { fprintf(stderr, "too many namespaces\n"); exit(2); }
   spaces[kind][known[kind]] = (struct space){s.st_ino, fd};
   return known[kind]++;
+}
+
+static int space(pid_t pid, int kind) {
+  char path[64];
+  snprintf(path, sizeof path, "/proc/%d/ns/%s", pid, kinds[kind]);
+  return space_of(open(path, O_RDONLY | O_CLOEXEC), kind);
 }
 
 static place where(pid_t pid) {
@@ -62,13 +67,14 @@ static void quote(const char *s, size_t n) {
   fputc('"', out);
 }
 
-// The names of all UTS namespaces seen so far, each read from inside.
+// The names of all UTS namespaces seen so far, each read from inside, and their owners.
 static void say_names(void) {
   for (int i = 0; i < known[UTS]; i++) {
     struct utsname u;
     if (setns(spaces[UTS][i].fd, CLONE_NEWUTS) || uname(&u)) die("read a host name");
     fprintf(out, " uts%d=", i);
     quote(u.nodename, strlen(u.nodename));
+    fprintf(out, "@user%d", space_of(ioctl(spaces[UTS][i].fd, NS_GET_USERNS), USER));
   }
   if (setns(spaces[UTS][0].fd, CLONE_NEWUTS)) die("return to the first UTS namespace");
 }

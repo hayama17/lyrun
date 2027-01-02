@@ -38,14 +38,14 @@ Lyren を上げる変更と、証明を足す変更は、別の PR に分ける�
 - [x] 名前を書く前の判定を、証明と実行で共有する。命令 `check_name` と、関門 `runtime/child/name.lyr` を足した
 - [x] 判定を省略できないことを、証明と、ビルドの試験の両方で確かめる
 - [x] `config.json` を読み、対応しない設定を理由付きで拒否する
-- [x] `perform` と、命令の配列を作る
+- [x] `perform` を作る
 - [x] create、子、start の Handler を作る
 - [x] 管理ディレクトリ、起動の許可、FIFO を作る。所有者と権限の判定は、`runtime/linux/stat.lyr` にある
 - [x] 記録の Handler で、設定の組み合わせごとに命令列を確かめる
 - [x] 失敗を注入する Handler で、全命令の失敗を試す
 - [x] 2 つの start を同時に呼び、片方だけが成功することを試す
 - [x] start が `execve` の失敗を知り、成功を確かめてから終わるようにする。方法は設計書の「start が実行の成功を確かめる方法」に書いた
-- [ ] `clone` と `sethostname` を、実際の Linux と照合する。下の節に書いた
+- [x] `clone` と `sethostname` を、実際の Linux と照合する。下の節に書いた
 - [ ] 実機の x86-64 で動かす CI を足す
 
 **完了の条件**
@@ -63,12 +63,15 @@ Lyren を上げる変更と、証明を足す変更は、別の PR に分ける�
 
 モデルの土台になる 2 つの syscall は、最初に動く lyrun で照合を始める。食い違いがあれば、段階 2 で操作を足す前に分かる。
 
-- [ ] `observe.c` を、`create` と子の記録に使えるようにする
-- [ ] 記録をモデルの入力に変え、`clone` と `sethostname` の 1 回ごとの前後を比べる
-- [ ] `clone`: 子の User、UTS、Network の Namespace が新しく、親の所属は変わらない。新しい UTS を所有するのは、新しい User Namespace である
-- [ ] `sethostname`: 子の UTS の名前だけが変わり、ホストの UTS の名前は変わらない
-- [ ] 合成した記録で、照合そのものを試す。分離の前に書いて元に戻すものと、同じ名前を書くものを使う
-- [ ] Mac 上の `container` と、実機の x86-64 の CI の両方で動かす
+- [x] `observe.c` を、`create` と子の記録に使えるようにする
+- [x] 記録をモデルの入力に変え、`clone` と `sethostname` の 1 回ごとの前後を比べる
+- [x] `clone`: 子の User、UTS、Network の Namespace が新しく、親の所属は変わらない。新しい UTS を所有するのは、新しい User Namespace である
+- [x] `sethostname`: 子の UTS の名前だけが変わり、ホストの UTS の名前は変わらない
+- [x] 合成した記録で、照合そのものを試す。分離の前に書いて元に戻すものと、同じ名前を書くものを使う
+- [x] Mac 上の `container` で動かす
+- [ ] 実機の x86-64 の CI で動かす
+
+照合の方法と、分かった違いは [linux-model.md](linux-model.md) の「実装の記録と、モデルとの照合」に書いた。
 
 今の `lyrun ROOTFS COMMAND` は、段階 3 まで残す。
 

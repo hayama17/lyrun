@@ -457,28 +457,28 @@ Linux に「コンテナ」というオブジェクトは無い。モデルで�
 - ホスト名の変更の通知が漏れないこと。Linux では、通知が UTS Namespace ごとに分かれていない
 - PID、Mount、IPC、cgroup の隔離。どれもまだモデルに無い
 - `execve` と UID の対応表の書き込み。起動手順からも抜けている
-- `runtime/` の C が、いつもこの手順のとおりに動くこと。次の節の記録で、いくつかの実行を見ただけである
+- 実際の lyrun が、いつもこの手順のとおりに動くこと。次の節で照合したのは、いくつかの実行だけである
 
-## 実装の記録
+## 実装の記録と、モデルとの照合
 
-実装がモデルの手順どおりに動くかを、実際の実行で照らす。今は記録を取るところまでできた。記録をモデルの入力に変えて照合するのは、これからである。
+実際の Linux での実行を外から記録し、同じ呼び出しについてモデルが言うことと比べる。
 
 `runtime/observe.c` は、lyrun を外から `ptrace` で止めながら動かし、次のことを書き出す。`runtime/sys.c` には手を入れていないので、実装の側で呼び出しを書き漏らすことはない。
 
 - どの Task が、どのフラグで呼び、成功したか
 - 呼ぶ前と後に、どの User、UTS、Network の Namespace に居たか
-- 呼んだ後の、それまでに現れたすべての UTS Namespace の名前
+- 呼んだ後の、それまでに現れたすべての UTS Namespace の名前と、所有する User Namespace
 - どの Task がどの Task を作ったか
 
 記録の例を示す。`t0` や `uts1` は、現れた順に付けた番号である。PID や inode の番号ではない。
 
 ```
-call t0 unshare user -> ok | user0,uts0,net0 -> user1,uts0,net0 | uts0="first"
-call t0 unshare uts,net,pid,mount,ipc,cgroup -> ok | user1,uts0,net0 -> user1,uts1,net1 | uts0="first" uts1="first"
-call t0 sethostname "lyrun" -> ok | user1,uts1,net1 -> user1,uts1,net1 | uts0="first" uts1="lyrun"
+call t0 unshare user -> ok | user0,uts0,net0 -> user1,uts0,net0 | uts0="first"@user0
+call t0 unshare uts,net,pid,mount,ipc,cgroup -> ok | user1,uts0,net0 -> user1,uts1,net1 | uts0="first"@user0 uts1="first"@user1
+call t0 sethostname "lyrun" -> ok | user1,uts1,net1 -> user1,uts1,net1 | uts0="first"@user0 uts1="lyrun"@user1
 ```
 
-`runtime/observe.sh` は、次の 5 つの実行を記録し、期待した記録と比べる。
+`runtime/observe.sh` は、次の 7 つの実行を記録し、期待した記録と比べる。下の 3 つは、モデルとの照合にも使う。
 
 | 記録 | 実行 | 結果 |
 | --- | --- | --- |
@@ -487,6 +487,47 @@ call t0 sethostname "lyrun" -> ok | user1,uts1,net1 -> user1,uts1,net1 | uts0="f
 | `no-uts-namespace` | UTS Namespace を作れない | 名前を書く前に止まる |
 | `no-user-namespace` | User Namespace を作れない | 名前を書く前に止まる |
 | `other-writes` | lyrun ではないプログラムが、`/proc` 経由の書き込みと、同じ名前の書き込みをする | どちらも記録に残る |
+| `refused-rename` | User Namespace だけを作ったプログラムが、名前を変えようとする | Linux が断る |
+| `create-and-start` | 新しい lyrun の `create` と `start` が成功する | 名前は `uts1` にだけ書く |
+
+### 照合の方法
+
+照合に使う記録は `proof/linux/records/` に置いた。証明の検査と一緒に確かめるので、Linux が無くても動く。
+
+1. `read.awk` が、記録の 1 行を、呼び出し 1 回分のデータに書き換える。
+2. モデルの起動直後の状態 `booted` から始め、記録の順に `evaluate_syscall` を当てはめる。
+3. 1 回ごとに、次の節の 2 つの主張を証明検査器が確かめる。
+4. 次の呼び出しは、モデルが出した状態から続ける。
+
+`runtime/observe.sh` は同じ実行を記録し直し、置いてある記録と同じことを確かめる。
+
+### 確かめる主張
+
+| 主張 | 内容 |
+| --- | --- |
+| `agrees` | 呼ぶ前に見えたもの、成否、呼んだ後に見えたものが、モデルと同じである |
+| `spares_the_first` | 起動前からある UTS の名前を、変えようとしていない |
+
+2 つに分けたのは、ホスト名を変えて元に戻す実行が、Linux の動作としては正しいためだ。`agrees` だけでは見つからない。
+
+誤った記録を 15 個作り、どれも狙った所で拒否されることを `proof/linux/records/check.sh` で確かめている。
+
+- 分離の前にホスト名を変え、元に戻す。または、同じ名前を書く
+- 子の名前がホストに届く。子が UTS や Network を共有する。作成側も移動する
+- 新しい UTS を、ホストの User Namespace が所有する
+- Linux とモデルで、成否が違う
+- モデルに無い syscall やフラグがある。記録が途中で切れている
+
+### 照合で分かった違い
+
+- User Namespace の数の上限に当たると、Linux は `ENOSPC` を返す。モデルは `EPERM` を返す。そのため、エラーの番号は比べず、成否だけを比べる。
+- 65 バイト以上の名前を、Linux は `EINVAL` で断る。モデルには、名前の長さが無い。この失敗は照合の対象にしていない。
+
+### 照合が頼っていること
+
+- `observe.c` が見たとおりに書き、`read.awk` が記録のとおりに書き換える。
+- 記録を始めたプロセスは、最初の User Namespace の root で、すべての capability を持つ。記録には capability が無い。
+- User Namespace を作る呼び出しが失敗したとき、その理由はモデルの外にあったとみなす。この失敗は、状態が変わらないことだけを確かめている。
 
 記録から直接は分からないことが 3 つある。
 

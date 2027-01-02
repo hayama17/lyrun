@@ -4,6 +4,7 @@ set -eu
 cd "$(dirname "$0")/.."
 apk add -q gcc musl-dev linux-headers
 gcc -O2 -Wall -Wextra -Werror -static -no-pie -Wl,--wrap=main out/lyrun.o runtime/sys.c -o out/lyrun
+gcc -static -no-pie out/lyrun-oci.o -o out/lyrun-oci # for observe.sh
 
 # The kernel refuses a new proc while the outer container hides parts of its own.
 awk '$5 ~ "^/proc/" { print $5 }' /proc/self/mountinfo | sort -r | while read -r m; do umount "$m"; done

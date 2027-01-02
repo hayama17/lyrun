@@ -24,7 +24,7 @@ refuse() {
 }
 
 {
-  for f in $(find model theorems proofs examples runtime -name "*.lyr"); do turn; pass "$f" & done
+  for f in $(find model theorems proofs examples runtime records -name "*.lyr"); do turn; pass "$f" & done
   turn; refuse "a task may refer to anything" proofs/updates 's/well_formed now -> task_within (id_used now) new ->/well_formed now -> 0 = 0 ->/' proofs/updates put_task_fits &
   turn; refuse "a user namespace may be replaced" proofs/updates 's/(id_used now (the_user_namespace u) -> 1 ≤ 0)/(0 = 0)/' proofs/updates add_user_namespace_fits &
   turn; refuse "a call changes the table of another task" examples/sharing '/^let {pub} first_opens :/,/^$/s/) (files 0) two_descriptors/) (files 1) two_descriptors/' examples/sharing new_descriptor_visible_in_shared_table &
@@ -60,6 +60,7 @@ refuse() {
   turn; refuse "another task writes the name" runtime/tasks '/^let {pub} writes_name :/,/^$/s/a.task_of w = some t/0 = 0/' runtime/always_safe always_safe &
   turn; refuse "spawn makes no user namespace" runtime/linux/starts 's/new_user_namespace := true/new_user_namespace := false/;s/bool.(true)/bool.(false, true)/' runtime/linux/spawn fits &
   turn; refuse "the child writes its name first" runtime/programs 's/hear_born give_up (/set_name give_up (/' runtime/hostname child_verifies &
+  turn; bash records/check.sh &
   wait
 } | tee "$work/all"
 ! grep -q '^FAIL' "$work/all"

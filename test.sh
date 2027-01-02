@@ -40,6 +40,8 @@ misuse "stage left unused" "A linear value is left unused" \
 
 pass "create and start" bash runtime/tests/check.sh
 pass "build" "$LYR" build --target x64_linux "$work/steps.lyr" "$work/main.lyr" --out out/lyrun.o
+build_oci() { bash runtime/tree.sh "$work/tree" && (cd "$work/tree" && "$LYR" build --target x64_linux runtime/lyrun.lyr --out x.o) && cp "$work/tree/x.o" out/lyrun-oci.o; }
+pass "build for create and start" build_oci
 [ $failed = 0 ] || exit 1
 container run --rm --arch amd64 --cap-add ALL -v "$PWD:/w" alpine:3.22 sh /w/runtime/check.sh || exit 1
 container run --rm --arch arm64 --rosetta --cap-add ALL -v "$PWD:/w" alpine:3.22 sh /w/runtime/observe.sh
