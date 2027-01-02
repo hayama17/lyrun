@@ -184,7 +184,10 @@ static void leave(struct task *t, struct __ptrace_syscall_info *i) {
     fprintf(out, "call t%d %s -> ", number(t), t->text);
     if (i->exit.is_error) fprintf(out, "error %d", (int)-i->exit.rval);
     else if (!strncmp(t->text, "clone", 5)) {
-      fprintf(out, "t%d", number(add((pid_t)i->exit.rval)));
+      struct task *child = add((pid_t)i->exit.rval);
+      // The child may not have stopped yet, and its namespaces belong in this line.
+      if (!child->born) where(child->pid);
+      fprintf(out, "t%d", number(child));
     } else fprintf(out, "ok");
     fprintf(out, " | ");
     say(t->before);
