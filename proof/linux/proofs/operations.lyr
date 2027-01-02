@@ -4,24 +4,26 @@ let env.core.(proof.(elim), universe.(type))
 let env.package.(
   model.objects.(
     file_table, file_table_id, namespace_kind, namespace, namespace_id, open_file,
-    open_file_id, task_id, task_object, user_namespace, user_namespace_id
+    open_file_id, task_id, task_object, user_namespace, user_namespace_id,
   ),
   model.operations.(
     apply_operation, apply_operations, sequence, change_task, create_file_table,
     create_namespace, create_open_file, create_user_namespace, finish_task, nothing,
-    one, operation, operation_sequence, start_task, write_file_table, write_namespace
+    one, operation, operation_sequence, start_task, write_file_table, write_namespace,
+    write_uid_map,
   ),
   model.state.(
     linux_state, object_id, the_file_table, the_namespace, the_open_file, the_task,
-    the_user_namespace
+    the_user_namespace,
   ),
+  model.uid_maps.(uid_map),
   model.updates.(
     put_user_namespace, mark_task_finished, put_file_table, put_namespace,
-    put_open_file, put_task
+    put_open_file, put_task, put_uid_map,
   ),
   model.well_formed.(
     file_table_within, namespace_within, open_file_within, task_within,
-    user_namespace_within
+    user_namespace_within,
   ),
 )
 
@@ -30,7 +32,7 @@ let {pub} every : (operation -> type 0) -> operation_sequence -> type 0 :=
     elim (| (ops : operation_sequence) -> type 0) (0 = 0) claim (
       | (m : (operation_sequence, operation_sequence)) (before after : type 0) -> (
         before,
-        after
+        after,
       )
     ) ops
 
@@ -61,7 +63,7 @@ let {pub} every_both :
           (after : every p m.1 -> every q m.1 -> every r m.1)
           (h : (every p m.0, every p m.1)) (g : (every q m.0, every q m.1)) -> (
             before h.0 g.0,
-            after h.1 g.1
+            after h.1 g.1,
           )
       ) ops
 
@@ -80,7 +82,7 @@ let {pub} creates_within : (object_id -> type 0) -> operation -> type 0 :=
       | (m : (f : file_table_id, o : file_table)) -> set (the_file_table m.f)
     ) (| (m : (f : file_table_id, o : file_table)) -> 0 = 0) (
       | (m : (f : open_file_id, o : open_file)) -> set (the_open_file m.f)
-    ) op
+    ) (| (m : (u : user_namespace_id, map : uid_map)) -> 0 = 0) op
 
 // Every reference that the operation puts into an object leads into the set.
 let {pub} refers_only_to : (object_id -> type 0) -> operation -> type 0 :=
@@ -90,7 +92,7 @@ let {pub} refers_only_to : (object_id -> type 0) -> operation -> type 0 :=
     ) (
       | (m : (t : task_id, o : task_object)) -> (
         set (the_task m.t),
-        task_within set m.o
+        task_within set m.o,
       )
     ) (| (t : task_id) -> 0 = 0) (
       | (m : (k : namespace_kind, n : namespace_id k, o : namespace k)) ->
@@ -103,7 +105,9 @@ let {pub} refers_only_to : (object_id -> type 0) -> operation -> type 0 :=
         user_namespace_within set m.o
     ) (| (m : (f : file_table_id, o : file_table)) -> file_table_within set m.o) (
       | (m : (f : file_table_id, o : file_table)) -> file_table_within set m.o
-    ) (| (m : (f : open_file_id, o : open_file)) -> open_file_within set m.o) op
+    ) (
+      | (m : (f : open_file_id, o : open_file)) -> open_file_within set m.o
+    ) (| (m : (u : user_namespace_id, map : uid_map)) -> 0 = 0) op
 
 // To show a claim about the state after any operation, show it for each kind.
 let {pub} after_any :
@@ -141,11 +145,15 @@ let {pub} after_any :
       ∀ (m : (f : open_file_id, o : open_file)) ->
         claim (create_open_file m) (put_open_file now m.f m.o)
     ) ->
+    (
+      ∀ (m : (u : user_namespace_id, map : uid_map)) ->
+        claim (write_uid_map m) (put_uid_map now m.u m.map)
+    ) ->
     ∀ (op : operation) -> claim op (apply_operation now op) := opaque
-      | claim now start change finish create write space copy table open op ->
+      | claim now start change finish create write space copy table open map op ->
         elim (
           | (op : operation) -> claim op (apply_operation now op)
-        ) start change finish create write space copy table open op
+        ) start change finish create write space copy table open map op
 
 // The same for a list: nothing changes nothing, and claims about two halves make one.
 let {pub} after_all :

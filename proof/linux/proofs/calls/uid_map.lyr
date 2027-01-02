@@ -1,0 +1,182 @@
+// Writing a map of users. All that the proofs need of it is that nothing was there.
+let env.core.(
+  bool.(bool, true),
+  proof.(refl),
+  universe.(type),
+)
+
+let env.package.(
+  model.access.(may_adjust_uid_map, may_map_users),
+  model.environment.(environment),
+  model.objects.(credential, namespace_kind, task_id, task_object, user_namespace_id),
+  model.operations.(one, write_uid_map),
+  model.state.(linux_state, object_id, the_task),
+  model.syscalls.(
+    eacces, einval, enoent, eperm, errno, evaluate_uid_map_write, lookup_active_task,
+    reject_without_operations, require_condition_or_fail, require_entry_or_fail,
+    slot_is_empty, succeed_with_operations, syscall_result, uid_map_in_the_kernel,
+    write_uid_map_of,
+  ),
+  model.table.(some),
+  model.uid_maps.(is_valid_uid_map, uid_map),
+  model.well_formed.(well_formed),
+  proofs.calls.rules.(
+    by_ask, by_find, free_is_unused, refusal_is_sound, syscall_proof_obligations,
+  ),
+  proofs.confinement.rules.(obeys, refusal_obeys),
+  proofs.confinement.stages.(leads),
+  proofs.holding.(closed_under_references),
+)
+
+let {pub} by_writing :
+  ∀ (claim : syscall_result -> type 0) (world : environment) (now : linux_state)
+      (t : task_id) (o : task_object) (target : task_id) (lines : uid_map) ->
+    (∀ (why : errno) -> claim (reject_without_operations why)) ->
+    (
+      ∀ (whom : task_object) (map : uid_map) ->
+        lookup_active_task now target = some whom ->
+        slot_is_empty (now.uid_maps whom.credential.user_namespace_id) = true ->
+        claim (
+          succeed_with_operations (
+            one (write_uid_map (u := whom.credential.user_namespace_id, map := map))
+          )
+        )
+    ) ->
+    claim (evaluate_uid_map_write world now t o target lines) := opaque
+      | claim world now t o target lines refused written ->
+        by_find claim (lookup_active_task now target) enoent (
+          | (whom : task_object) ->
+            require_condition_or_fail (world.can_open_other t) eacces (
+              write_uid_map_of now o.credential whom.credential.user_namespace_id lines
+            )
+        ) (refused enoent) (
+          | (whom : task_object) (there : lookup_active_task now target = some whom) ->
+            by_ask claim (world.can_open_other t) eacces (
+              write_uid_map_of now o.credential whom.credential.user_namespace_id lines
+            ) (refused eacces) (
+              | (ok : world.can_open_other t = true) ->
+                once_asked claim now o.credential whom.credential.user_namespace_id lines refused (
+                  | (map : uid_map) -> written whom map there
+                )
+            )
+        )
+
+let once_asked :
+  ∀ (claim : syscall_result -> type 0) (now : linux_state) (who : credential)
+      (u : user_namespace_id) (lines : uid_map) ->
+    (∀ (why : errno) -> claim (reject_without_operations why)) ->
+    (
+      ∀ (map : uid_map) ->
+        slot_is_empty (now.uid_maps u) = true ->
+        claim (succeed_with_operations (one (write_uid_map (u := u, map := map))))
+    ) ->
+    claim (write_uid_map_of now who u lines) := opaque
+      | claim now who u lines refused written ->
+        by_ask claim (slot_is_empty (now.uid_maps u)) eperm (
+          require_condition_or_fail (may_adjust_uid_map now who u) eperm (
+            require_condition_or_fail (is_valid_uid_map lines) einval (
+              require_condition_or_fail (may_map_users now who u lines) eperm (
+                require_entry_or_fail (uid_map_in_the_kernel now u lines) eperm (
+                  | (map : uid_map) ->
+                    succeed_with_operations (one (write_uid_map (u := u, map := map)))
+                )
+              )
+            )
+          )
+        ) (refused eperm) (
+          | (empty : slot_is_empty (now.uid_maps u) = true) ->
+            by_ask claim (may_adjust_uid_map now who u) eperm (
+              require_condition_or_fail (is_valid_uid_map lines) einval (
+                require_condition_or_fail (may_map_users now who u lines) eperm (
+                  require_entry_or_fail (uid_map_in_the_kernel now u lines) eperm (
+                    | (map : uid_map) ->
+                      succeed_with_operations (one (write_uid_map (u := u, map := map)))
+                  )
+                )
+              )
+            ) (refused eperm) (
+              | (a : may_adjust_uid_map now who u = true) ->
+                by_ask claim (is_valid_uid_map lines) einval (
+                  require_condition_or_fail (may_map_users now who u lines) eperm (
+                    require_entry_or_fail (uid_map_in_the_kernel now u lines) eperm (
+                      | (map : uid_map) ->
+                        succeed_with_operations (
+                          one (write_uid_map (u := u, map := map))
+                        )
+                    )
+                  )
+                ) (refused einval) (
+                  | (b : is_valid_uid_map lines = true) ->
+                    by_ask claim (may_map_users now who u lines) eperm (
+                      require_entry_or_fail (uid_map_in_the_kernel now u lines) eperm (
+                        | (map : uid_map) ->
+                          succeed_with_operations (
+                            one (write_uid_map (u := u, map := map))
+                          )
+                      )
+                    ) (refused eperm) (
+                      | (c : may_map_users now who u lines = true) ->
+                        by_find claim (uid_map_in_the_kernel now u lines) eperm (
+                          | (map : uid_map) ->
+                            succeed_with_operations (
+                              one (write_uid_map (u := u, map := map))
+                            )
+                        ) (refused eperm) (
+                          | (map : uid_map)
+                            (d : uid_map_in_the_kernel now u lines = some map) ->
+                              written map empty
+                        )
+                    )
+                )
+            )
+        )
+
+let {pub} map_is_sound :
+  ∀ (set : object_id -> type 0) (world : environment) (now : linux_state) (t : task_id)
+      (o : task_object) (target : task_id) (lines : uid_map) ->
+    syscall_proof_obligations set now t (0 = 0) (
+      evaluate_uid_map_write world now t o target lines
+    ) :=
+  opaque
+    | set world now t o target lines ->
+      by_writing (
+        syscall_proof_obligations set now t (0 = 0)
+      ) world now t o target lines (
+        | (why : errno) -> refusal_is_sound set now t (0 = 0) why
+      ) (
+        | (whom : task_object) (map : uid_map)
+          (there : lookup_active_task now target = some whom) (
+            empty : slot_is_empty (
+              now.uid_maps whom.credential.user_namespace_id
+            ) = true
+          ) -> (
+            unused := refl,
+            refers :=
+              | (shut : closed_under_references set now) (caller : set (the_task t))
+                (s : 0 = 0) (made : 0 = 0) -> refl,
+            spaces :=
+              | (h : well_formed now) -> refl,
+          )
+      )
+
+let {pub} map_obeys :
+  ∀ (root : user_namespace_id) (kinds : namespace_kind -> type 0) (world : environment)
+      (now : linux_state) (t : task_id) (o : task_object) (target : task_id)
+      (lines : uid_map) ->
+    obeys now root kinds t o (evaluate_uid_map_write world now t o target lines) :=
+  opaque
+    | root kinds world now t o target lines ->
+      by_writing (obeys now root kinds t o) world now t o target lines (
+        refusal_obeys now root kinds t o
+      ) (
+        | (whom : task_object) (map : uid_map)
+          (there : lookup_active_task now target = some whom) (
+            empty : slot_is_empty (
+              now.uid_maps whom.credential.user_namespace_id
+            ) = true
+          ) (later : linux_state) (
+            same : leads now (
+              one (write_uid_map (u := whom.credential.user_namespace_id, map := map))
+            ) later
+          ) -> free_is_unused (now.uid_maps whom.credential.user_namespace_id) empty
+      )

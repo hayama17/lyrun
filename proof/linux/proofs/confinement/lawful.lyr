@@ -8,15 +8,16 @@ let env.package.(
   model.objects.(
     active, file_table, file_table_id, namespace_kind, namespace, namespace_id,
     open_file, open_file_id, task_id, task_entry, task_object, user_namespace,
-    user_namespace_id
+    user_namespace_id,
   ),
   model.operations.(
     change_task, create_file_table, create_namespace, create_open_file,
-    create_user_namespace, operation, start_task, write_namespace
+    create_user_namespace, operation, start_task, write_namespace, write_uid_map,
   ),
   model.state.(linux_state, id_unused),
   model.syscalls.(errno, reject_without_operations, syscall_result),
   model.table.(some, there_and),
+  model.uid_maps.(uid_map),
   proofs.calls.bounds.(seal, sealed, unseal),
   proofs.confinement.later.(keeps_owner, kept),
   proofs.confinement.rules.(lawful, lawful_keeps_owner, obeys),
@@ -39,7 +40,9 @@ let {pub} is_lawful :
           kept now later -> confined now root kinds t ->
             every (gives_confined later root kinds) r.operations,
         writes :
-          confined now root kinds t -> every (writes_inside now root kinds) r.operations
+          confined now root kinds t -> every (
+            writes_inside now root kinds
+          ) r.operations,
       )
 
 let {pub} refused_is_lawful :
@@ -55,7 +58,7 @@ let {pub} refused_is_lawful :
             gives  :=
               | (k : kept now later) (h : confined now root kinds t) -> refl,
             writes :=
-              | (h : confined now root kinds t) -> refl
+              | (h : confined now root kinds t) -> refl,
           )
       )
 
@@ -94,7 +97,7 @@ let {pub} lawful_if_obeys :
                 writes_if_lawful now later root kinds t o (
                   mine now root kinds t o found c
                 )
-              ) r.operations (unseal (obeys now root kinds t o) r h later same)
+              ) r.operations (unseal (obeys now root kinds t o) r h later same),
         )
       )
 
@@ -125,7 +128,9 @@ let {pub} changes_only : task_id -> operation -> type 0 :=
       | (m : (u : user_namespace_id, o : user_namespace)) -> 0 = 0
     ) (| (m : (f : file_table_id, o : file_table)) -> 0 = 0) (
       | (m : (f : file_table_id, o : file_table)) -> 0 = 0
-    ) (| (m : (f : open_file_id, o : open_file)) -> 0 = 0) op
+    ) (| (m : (f : open_file_id, o : open_file)) -> 0 = 0) (
+      | (m : (u : user_namespace_id, map : uid_map)) -> 0 = 0
+    ) op
 
 let {pub} gives_confined :
   linux_state -> user_namespace_id -> (namespace_kind -> type 0) -> operation ->
@@ -143,7 +148,9 @@ let {pub} gives_confined :
       | (m : (u : user_namespace_id, o : user_namespace)) -> 0 = 0
     ) (| (m : (f : file_table_id, o : file_table)) -> 0 = 0) (
       | (m : (f : file_table_id, o : file_table)) -> 0 = 0
-    ) (| (m : (f : open_file_id, o : open_file)) -> 0 = 0) op
+    ) (| (m : (f : open_file_id, o : open_file)) -> 0 = 0) (
+      | (m : (u : user_namespace_id, map : uid_map)) -> 0 = 0
+    ) op
 
 let {pub} writes_inside :
   linux_state -> user_namespace_id -> (namespace_kind -> type 0) -> operation ->
@@ -160,7 +167,9 @@ let {pub} writes_inside :
       | (m : (u : user_namespace_id, o : user_namespace)) -> 0 = 0
     ) (| (m : (f : file_table_id, o : file_table)) -> 0 = 0) (
       | (m : (f : file_table_id, o : file_table)) -> 0 = 0
-    ) (| (m : (f : open_file_id, o : open_file)) -> 0 = 0) op
+    ) (| (m : (f : open_file_id, o : open_file)) -> 0 = 0) (
+      | (m : (u : user_namespace_id, map : uid_map)) -> 0 = 0
+    ) op
 
 let lawful_is_fresh :
   ∀ (now later : linux_state) (root : user_namespace_id)
@@ -192,6 +201,9 @@ let lawful_is_fresh :
         ) (| (m : (f : file_table_id, o : file_table)) (h : 0 = 0) -> refl) (
           | (m : (f : open_file_id, o : open_file))
             (h : lawful now later root kinds t o (create_open_file m)) -> h
+        ) (
+          | (m : (u : user_namespace_id, map : uid_map))
+            (h : lawful now later root kinds t o (write_uid_map m)) -> refl
         ) op
 
 let changes_itself :
@@ -223,6 +235,9 @@ let changes_itself :
       ) (| (m : (f : file_table_id, o : file_table)) (h : 0 = 0) -> refl) (
         | (m : (f : open_file_id, o : open_file))
           (h : lawful now later root kinds t o (create_open_file m)) -> refl
+      ) (
+        | (m : (u : user_namespace_id, map : uid_map))
+          (h : lawful now later root kinds t o (write_uid_map m)) -> refl
       ) op
 
 let gives_if_lawful :
@@ -256,6 +271,9 @@ let gives_if_lawful :
         ) (| (m : (f : file_table_id, o : file_table)) (h : 0 = 0) -> refl) (
           | (m : (f : open_file_id, o : open_file))
             (h : lawful now later root kinds t o (create_open_file m)) -> refl
+        ) (
+          | (m : (u : user_namespace_id, map : uid_map))
+            (h : lawful now later root kinds t o (write_uid_map m)) -> refl
         ) op
 
 let writes_if_lawful :
@@ -289,4 +307,7 @@ let writes_if_lawful :
         ) (| (m : (f : file_table_id, o : file_table)) (h : 0 = 0) -> refl) (
           | (m : (f : open_file_id, o : open_file))
             (h : lawful now later root kinds t o (create_open_file m)) -> refl
+        ) (
+          | (m : (u : user_namespace_id, map : uid_map))
+            (h : lawful now later root kinds t o (write_uid_map m)) -> refl
         ) op

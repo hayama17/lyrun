@@ -3,24 +3,25 @@ let env.core.(bool.(false), proof.(elim, refl))
 
 let env.package.(
   examples.booted.(
-    booted, with_file_table, with_open_file, with_network, with_uts, with_user, empty,
-    first_user_namespace, one_descriptor, no_descriptors, holding_table,
-    first_namespaces
+    booted, with_file_table, with_open_file, with_network, with_uts, with_user,
+    with_first_space, empty, first_user_namespace, one_descriptor, no_descriptors,
+    holding_table, first_namespaces,
   ),
   model.objects.(
     descriptor_entry, fd, fd_decided, file, file_table, file_table_id, files,
     namespace_kind, name, namespace_id, network, not_modelled, ns, open_file_id,
-    other_file, task, task_id, user_namespace, user_namespace_id, userns, uts
+    other_file, task, task_id, user_namespace, user_namespace_id, userns, uts,
   ),
   model.state.(linux_state, id_used, the_open_file, the_task),
   model.table.(holds_if_present, impossible, has_entry, some),
+  model.uid_maps.(last_line),
   model.updates.(put_task),
   model.well_formed.(file_table_within, references_stay_in, well_formed),
   proofs.references.(by_object),
   proofs.table.(at_put),
   proofs.updates.(
     add_user_namespace_fits, put_file_table_fits, put_namespace_fits,
-    put_open_file_fits, put_task_fits
+    put_open_file_fits, put_task_fits, put_uid_map_fits,
   ),
 )
 
@@ -33,7 +34,7 @@ let {pub} booted_is_well_formed : well_formed booted := put_task_fits with_file_
         | (k : namespace_kind) -> has_entry (with_file_table.namespaces k (ns 0))
       ) refl refl k,
   user_namespace := refl,
-  file_table     := refl
+  file_table     := refl,
 )
 
 let with_file_table_fits : well_formed with_file_table :=
@@ -57,25 +58,28 @@ let {pub} one_descriptor_within :
 let with_open_file_fits : well_formed with_open_file :=
   put_open_file_fits with_network (file 0) (
     target   := other_file,
-    position := 0
+    position := 0,
   ) (with_network_fits) refl
 
 let with_network_fits : well_formed with_network :=
   put_namespace_fits with_uts network (ns 0) (
     owner_user_namespace_id := userns 0,
-    content                 := not_modelled
+    content                 := not_modelled,
   ) with_uts_fits refl
 
 let with_uts_fits : well_formed with_uts := put_namespace_fits with_user uts (ns 0) (
   owner_user_namespace_id := userns 0,
-  content                 := name 0
+  content                 := name 0,
 ) with_user_fits refl
 
-let with_user_fits : well_formed with_user := add_user_namespace_fits empty (
+let with_user_fits : well_formed with_user := put_uid_map_fits with_first_space (
   userns 0
-) first_user_namespace empty_is_well_formed (| (there : 1 ≤ 0) -> there) refl (
-  | (first : 0 = 0) (v : user_namespace_id) (none_there : 1 ≤ 0) -> none_there
-)
+) (last_line (inside := 0, outside := 0, count := 10)) with_first_space_fits
+
+let with_first_space_fits : well_formed with_first_space :=
+  add_user_namespace_fits empty (userns 0) first_user_namespace empty_is_well_formed (
+    | (there : 1 ≤ 0) -> there
+  ) refl (| (first : 0 = 0) (v : user_namespace_id) (none_there : 1 ≤ 0) -> none_there)
 
 let {pub} empty_is_well_formed : well_formed empty := (
   references := by_object (
@@ -89,7 +93,7 @@ let {pub} empty_is_well_formed : well_formed empty := (
     | (u : user_namespace_id) -> refl,
   at_most_one_initial_namespace :=
     | (u v : user_namespace_id) (none_there none_here : 1 ≤ 0) ->
-      impossible (u = v) none_there
+      impossible (u = v) none_there,
 )
 
 // A state can also be wrong: here a task refers to objects that do not exist.

@@ -12,18 +12,19 @@ let env.package.(
   model.objects.(
     active, file_table, file_table_id, finished, namespace_kind, namespace,
     namespace_id, open_file, open_file_id, task_decided, task_id, task_entry,
-    task_object, user_namespace, user_namespace_id
+    task_object, user_namespace, user_namespace_id,
   ),
   model.operations.(apply_operation, apply_operations, operation, operation_sequence),
   model.state.(linux_state, id_unused, the_task),
   model.syscalls.(syscall_result),
   model.table.(impossible, has_entry, option, some, there_and),
+  model.uid_maps.(uid_map),
   proofs.calls.bounds.(sealed, unseal),
   proofs.confinement.later.(confined_later, kept, kept_by_all),
   proofs.confinement.lawful.(changes_only, gives_confined, is_lawful),
   proofs.confinement.stages.(leads, led_to),
   proofs.operations.(
-    after_all, after_any, creates_within, every, every_both, every_implies
+    after_all, after_any, creates_within, every, every_both, every_implies,
   ),
   proofs.used.(used_stays_used),
   proofs.table.(at_put, there_and_more),
@@ -184,7 +185,7 @@ let tasks_through :
             ) (
               g : (
                 every (gives_to later root kinds x) m.0,
-                every (gives_to later root kinds x) m.1
+                every (gives_to later root kinds x) m.1,
               )
             ) (h : fits_at_end later root kinds (now.tasks x)) ->
               second g.1 (first g.0 h)
@@ -245,6 +246,9 @@ let one_task_through :
         ) (
           | (m : (f : open_file_id, o : open_file)) (g : 0 = 0)
             (h : fits_at_end later root kinds (now.tasks x)) -> h
+        ) (
+          | (m : (u : user_namespace_id, map : uid_map)) (g : 0 = 0)
+            (h : fits_at_end later root kinds (now.tasks x)) -> h
         ) op
 
 let gives_to :
@@ -265,7 +269,9 @@ let gives_to :
       | (m : (u : user_namespace_id, o : user_namespace)) -> 0 = 0
     ) (| (m : (f : file_table_id, o : file_table)) -> 0 = 0) (
       | (m : (f : file_table_id, o : file_table)) -> 0 = 0
-    ) (| (m : (f : open_file_id, o : open_file)) -> 0 = 0) op
+    ) (| (m : (f : open_file_id, o : open_file)) -> 0 = 0) (
+      | (m : (u : user_namespace_id, map : uid_map)) -> 0 = 0
+    ) op
 
 let gives_to_any :
   ∀ (later : linux_state) (root : user_namespace_id) (kinds : namespace_kind -> type 0)
@@ -291,7 +297,9 @@ let gives_to_any :
           | (m : (u : user_namespace_id, o : user_namespace)) (h : 0 = 0) -> h
         ) (| (m : (f : file_table_id, o : file_table)) (h : 0 = 0) -> h) (
           | (m : (f : file_table_id, o : file_table)) (h : 0 = 0) -> h
-        ) (| (m : (f : open_file_id, o : open_file)) (h : 0 = 0) -> h) op
+        ) (| (m : (f : open_file_id, o : open_file)) (h : 0 = 0) -> h) (
+          | (m : (u : user_namespace_id, map : uid_map)) (h : 0 = 0) -> h
+        ) op
 
 // Nobody but x itself changes x, and a new task has another identity.
 let untouched :
@@ -340,6 +348,8 @@ let untouched :
         ) (
           | (m : (f : open_file_id, o : open_file))
             (a : has_entry (now.open_files m.f) -> 1 ≤ 0) (b : 0 = 0) -> refl
+        ) (
+          | (m : (u : user_namespace_id, map : uid_map)) (a : 0 = 0) (b : 0 = 0) -> refl
         ) op
 
 let life_later :

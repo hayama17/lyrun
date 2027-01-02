@@ -18,9 +18,10 @@ let env.package.(
     clone_unshare_flags, with_active_caller, evaluate_close, evaluate_capset,
     evaluate_open, evaluate_open_namespace, reject_without_operations,
     evaluate_clone_or_unshare, evaluate_hostname_write, syscall_result,
-    lookup_active_task, syscall, namespace_selector,
+    lookup_active_task, syscall, namespace_selector, evaluate_uid_map_write,
   ),
   model.table.(some),
+  model.uid_maps.(uid_map),
   proofs.calls.rules.(by_find, runs_as),
 )
 
@@ -58,6 +59,10 @@ let {pub} for_each_call :
         )
     ) ->
     (
+      ∀ (m : (target : task_id, lines : uid_map)) ->
+        claim (evaluate_uid_map_write world now t o m.target m.lines)
+    ) ->
+    (
       ∀ (m : (target : task_id, which : namespace_selector)) ->
         claim (evaluate_open_namespace world now t o m.target m.which)
     ) ->
@@ -74,11 +79,11 @@ let {pub} for_each_call :
     ) ->
     claim (succeed_with_operations (one (finish_task t))) ->
     ∀ (call : syscall) -> claim (dispatch_syscall world now t o call) := opaque
-      | claim world now t o clones unshares enters names writes looks opens closes
+      | claim world now t o clones unshares enters names writes maps looks opens closes
         limits exits call ->
           elim (
             | (call : syscall) -> claim (dispatch_syscall world now t o call)
-          ) clones unshares enters names writes looks opens closes limits exits call
+          ) clones unshares enters names writes maps looks opens closes limits exits call
 
 let {pub} by_running :
   ∀ (claim : syscall_result -> type 0) (now : linux_state) (t : task_id)

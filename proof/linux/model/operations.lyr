@@ -5,12 +5,13 @@ let env.core.(proof.(elim), universe.(type))
 let env.package.(
   model.objects.(
     file_table, file_table_id, namespace_kind, namespace, namespace_id, open_file,
-    open_file_id, task_id, task_object, user_namespace, user_namespace_id
+    open_file_id, task_id, task_object, user_namespace, user_namespace_id,
   ),
   model.state.(linux_state),
+  model.uid_maps.(uid_map),
   model.updates.(
     put_user_namespace, mark_task_finished, put_file_table, put_namespace,
-    put_open_file, put_task
+    put_open_file, put_task, put_uid_map,
   ),
 )
 
@@ -26,6 +27,7 @@ let {pub} operation : type 0 := (
   | create_file_table     (f : file_table_id, o : file_table)
   | write_file_table      (f : file_table_id, o : file_table)
   | create_open_file      (f : open_file_id,  o : open_file)
+  | write_uid_map         (u : user_namespace_id, map : uid_map)
 )
 
 // Operations in order.
@@ -52,7 +54,9 @@ let {pub} apply_operation : linux_state -> operation -> linux_state :=
         put_user_namespace now m.u m.o
     ) (| (m : (f : file_table_id, o : file_table)) -> put_file_table now m.f m.o) (
       | (m : (f : file_table_id, o : file_table)) -> put_file_table now m.f m.o
-    ) (| (m : (f : open_file_id, o : open_file)) -> put_open_file now m.f m.o) op
+    ) (| (m : (f : open_file_id, o : open_file)) -> put_open_file now m.f m.o) (
+      | (m : (u : user_namespace_id, map : uid_map)) -> put_uid_map now m.u m.map
+    ) op
 
 let {pub} apply_operations : linux_state -> operation_sequence -> linux_state :=
   | now ops ->

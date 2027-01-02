@@ -7,21 +7,22 @@ let env.package.(
   model.objects.(
     active, file_decided, file_table, file_table_id, files_decided, finished,
     namespace_kind, namespace, namespace_id, open_file, open_file_id, task_decided,
-    task_id, task_entry, task_object, user_namespace, user_namespace_id, userns_decided
+    task_id, task_entry, task_object, user_namespace, user_namespace_id, userns_decided,
   ),
   model.operations.(apply_operation, apply_operations, operation, operation_sequence),
   model.state.(
     task_entry_is_active, linux_state, object_id, the_file_table, the_namespace,
-    the_open_file, the_task, the_user_namespace
+    the_open_file, the_task, the_user_namespace,
   ),
   model.table.(holds_if_present, impossible, option, some),
+  model.uid_maps.(uid_map),
   model.updates.(
     put_user_namespace, mark_task_finished, put_file_table, put_namespace,
-    put_open_file, put_task
+    put_open_file, put_task, put_uid_map,
   ),
   model.well_formed.(
     file_table_within, life_within, namespace_within, open_file_within,
-    references_stay_in, task_within, user_namespace_within
+    references_stay_in, task_within, user_namespace_within,
   ),
   proofs.operations.(after_all, after_any, creates_within, every, refers_only_to),
   proofs.references.(by_object),
@@ -34,7 +35,7 @@ let {pub} reference_closed_with_all_active_tasks :
   (object_id -> type 0) -> linux_state -> type 0 :=
   | set now -> (
     closed : closed_under_references set now,
-    tasks  : ∀ (t : task_id) -> task_entry_is_active (now.tasks t) -> set (the_task t)
+    tasks  : ∀ (t : task_id) -> task_entry_is_active (now.tasks t) -> set (the_task t),
   )
 
 let {pub} closed_under_references : (object_id -> type 0) -> linux_state -> type 0 :=
@@ -111,6 +112,9 @@ let one_gets_nothing_out :
         ) (
           | (m : (f : open_file_id, o : open_file)) (made : set (the_open_file m.f)) ->
             keep_open_file set now m.f m.o
+        ) (
+          | (m : (u : user_namespace_id, map : uid_map)) (made refs : 0 = 0) ->
+            keep_uid_map set now m.u m.map
         ) op
 
 let keep_task :
@@ -120,7 +124,7 @@ let keep_task :
     reference_closed_with_all_active_tasks set (put_task now t o) := opaque
       | set now t o inside fits h -> (
         closed := closed_task set now t (active o) fits h.closed,
-        tasks  := tasks_task set now t (active o) (| (runs : 0 = 0) -> inside) h.tasks
+        tasks  := tasks_task set now t (active o) (| (runs : 0 = 0) -> inside) h.tasks,
       )
 
 let keep_rest :
@@ -129,7 +133,7 @@ let keep_rest :
     reference_closed_with_all_active_tasks set (mark_task_finished now t) := opaque
       | set now t h -> (
         closed := closed_task set now t finished refl h.closed,
-        tasks  := tasks_task set now t finished (impossible (set (the_task t))) h.tasks
+        tasks  := tasks_task set now t finished (impossible (set (the_task t))) h.tasks,
       )
 
 let keep_namespace :
@@ -139,7 +143,7 @@ let keep_namespace :
     reference_closed_with_all_active_tasks set (put_namespace now k n o) := opaque
       | set now k n o fits h -> (
         closed := closed_ns set now k n o fits h.closed,
-        tasks  := h.tasks
+        tasks  := h.tasks,
       )
 
 let keep_user_namespace :
@@ -149,7 +153,7 @@ let keep_user_namespace :
     reference_closed_with_all_active_tasks set (put_user_namespace now u o) := opaque
       | set now u o fits h -> (
         closed := closed_user set now u o fits h.closed,
-        tasks  := h.tasks
+        tasks  := h.tasks,
       )
 
 let keep_file_table :
@@ -159,7 +163,7 @@ let keep_file_table :
     reference_closed_with_all_active_tasks set (put_file_table now f o) := opaque
       | set now f o fits h -> (
         closed := closed_table set now f o fits h.closed,
-        tasks  := h.tasks
+        tasks  := h.tasks,
       )
 
 let keep_open_file :
@@ -169,7 +173,25 @@ let keep_open_file :
     reference_closed_with_all_active_tasks set (put_open_file now f o) := opaque
       | set now f o fits h -> (
         closed := closed_file set now f o fits h.closed,
-        tasks  := h.tasks
+        tasks  := h.tasks,
+      )
+
+let keep_uid_map :
+  ∀ (set : object_id -> type 0) (now : linux_state) (u : user_namespace_id)
+      (map : uid_map) ->
+    reference_closed_with_all_active_tasks set now ->
+    reference_closed_with_all_active_tasks set (put_uid_map now u map) := opaque
+      | set now u map h -> (
+        closed := by_object (
+          | (o : object_id) -> set o -> references_stay_in set (put_uid_map now u map) o
+        ) (| (x : task_id) -> h.closed (the_task x)) (
+          | (m : (k : namespace_kind, n : namespace_id k)) -> h.closed (the_namespace m)
+        ) (
+          | (x : user_namespace_id) -> h.closed (the_user_namespace x)
+        ) (
+          | (x : file_table_id) -> h.closed (the_file_table x)
+        ) (| (x : open_file_id) -> h.closed (the_open_file x)),
+        tasks := h.tasks,
       )
 
 let tasks_task :

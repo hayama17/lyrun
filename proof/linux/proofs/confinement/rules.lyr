@@ -6,17 +6,19 @@ let env.package.(
   model.container.(object_confined, under),
   model.objects.(
     file_table, file_table_id, namespace_kind, namespace, namespace_id, open_file,
-    open_file_id, task_id, task_object, user_namespace, user_namespace_id
+    open_file_id, task_id, task_object, user_namespace, user_namespace_id,
   ),
   model.operations.(
     change_task, create_file_table, create_namespace, create_open_file,
-    create_user_namespace, operation, start_task, write_namespace
+    create_user_namespace, operation, start_task, write_namespace, write_uid_map,
   ),
   model.state.(
     linux_state, the_file_table, the_namespace, the_open_file, the_task,
-    the_user_namespace, id_unused
+    the_user_namespace, id_unused,
   ),
   model.syscalls.(errno, reject_without_operations, syscall_result),
+  model.table.(has_entry),
+  model.uid_maps.(uid_map),
   proofs.confinement.later.(keeps_owner, kept, owned_by),
   proofs.confinement.stages.(leads),
   proofs.operations.(every),
@@ -42,14 +44,14 @@ let {pub} lawful :
         new  : id_unused now (the_task m.t),
         fits :
           kept now later -> object_confined now root kinds o ->
-            object_confined later root kinds m.o
+            object_confined later root kinds m.o,
       )
     ) (
       | (m : (t : task_id, o : task_object)) -> (
         itself : m.t = t,
         fits   :
           kept now later -> object_confined now root kinds o ->
-            object_confined later root kinds m.o
+            object_confined later root kinds m.o,
       )
     ) (| (t : task_id) -> 0 = 0) (
       | (m : (k : namespace_kind, n : namespace_id k, o : namespace k)) ->
@@ -59,7 +61,7 @@ let {pub} lawful :
         belongs : owned_by m.k m.o.owner_user_namespace_id (now.namespaces m.k m.n),
         inside  :
           object_confined now root kinds o -> kinds m.k ->
-            under now root m.o.owner_user_namespace_id
+            under now root m.o.owner_user_namespace_id,
       )
     ) (
       | (m : (u : user_namespace_id, o : user_namespace)) ->
@@ -68,6 +70,9 @@ let {pub} lawful :
       | (m : (f : file_table_id, o : file_table)) -> id_unused now (the_file_table m.f)
     ) (| (m : (f : file_table_id, o : file_table)) -> 0 = 0) (
       | (m : (f : open_file_id, o : open_file)) -> id_unused now (the_open_file m.f)
+    ) (
+      | (m : (u : user_namespace_id, map : uid_map)) ->
+        has_entry (now.uid_maps m.u) -> 1 ≤ 0
     ) op
 
 let {pub} refusal_obeys :
@@ -105,4 +110,7 @@ let {pub} lawful_keeps_owner :
         ) (| (m : (f : file_table_id, o : file_table)) (h : 0 = 0) -> h) (
           | (m : (f : open_file_id, o : open_file))
             (h : lawful now later root kinds t o (create_open_file m)) -> refl
+        ) (
+          | (m : (u : user_namespace_id, map : uid_map))
+            (h : lawful now later root kinds t o (write_uid_map m)) -> h
         ) op

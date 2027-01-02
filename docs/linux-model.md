@@ -8,7 +8,7 @@ Linux のカーネルオブジェクトと、その参照関係、操作の意�
 
 | 層 | 状態 | 定義（`model/`） |
 | --- | --- | --- |
-| 1. Kernel Objects | **できた** | `objects.lyr` |
+| 1. Kernel Objects | **できた** | `objects.lyr`、`uid_maps.lyr` |
 | 2. LinuxState | **できた** | `state.lyr`、`well_formed.lyr`、`updates.lyr` |
 | 3. Access Control | **できた** | `capable.lyr`、`access.lyr`、`environment.lyr` |
 | 4. Operational Semantics | **できた** | `operations.lyr`、`syscalls.lyr`、`history.lyr` |
@@ -71,7 +71,7 @@ Task を指す矢印は無い。Task は、参照されて生きるのではな�
 | `task_object` | [`task_struct`](https://github.com/torvalds/linux/blob/v6.12/include/linux/sched.h) | Credential、Namespace、fd table | 状態が書き換わる。操作の主体になる |
 | `namespace uts` | [`uts_namespace`](https://github.com/torvalds/linux/blob/v6.12/include/linux/utsname.h) | 所有者、ホスト名 | 共有したまま名前が書き換わる |
 | `namespace network` | [`net`](https://github.com/torvalds/linux/blob/v6.12/include/net/net_namespace.h) | 所有者 | 共有したまま中身が書き換わる |
-| `user_namespace` | [`user_namespace`](https://github.com/torvalds/linux/blob/v6.12/include/linux/user_namespace.h) | 親、作ったユーザー、深さ | 権限の判定が、同じ実体かどうかを比べる |
+| `user_namespace` | [`user_namespace`](https://github.com/torvalds/linux/blob/v6.12/include/linux/user_namespace.h) | 親、作ったユーザー、深さ、作った人が `CAP_SETFCAP` を持っていたか | 権限の判定が、同じ実体かどうかを比べる |
 | `file_table` | [`files_struct`](https://github.com/torvalds/linux/blob/v6.12/include/linux/fdtable.h) | fd ごとの参照と close-on-exec | `CLONE_FILES` で共有したまま書き換わる |
 | `open_file` | [`file`](https://github.com/torvalds/linux/blob/v6.12/include/linux/fs.h) | 何を指すか、位置 | `dup` や `fork` の後も位置を共有する |
 
@@ -83,6 +83,7 @@ Task を指す矢印は無い。Task は、参照されて生きるのではな�
 | 無し | [`nsproxy`](https://github.com/torvalds/linux/blob/v6.12/include/linux/nsproxy.h) | 理由は同じ。Task が Namespace を直接指す形にした |
 | `descriptor_entry` | fd table の中のポインタとビット | close-on-exec は、開いたファイルではなく fd に付く |
 | `user_id` | `kuid_t` | カーネルから見たユーザーである。User Namespace の中で見える番号ではない |
+| `uid_map` | [`uid_gid_map`](https://github.com/torvalds/linux/blob/v6.12/include/linux/user_namespace.h) | 一度書かれたら変わらない。オブジェクトを参照もしない |
 
 ### 捨てた情報
 
@@ -92,15 +93,25 @@ Task を指す矢印は無い。Task は、参照されて生きるのではな�
 | ロック | syscall を 1 ステップで扱うと仮定した | 競合を扱うとき |
 | Namespace の inode 番号 | カーネルの判定は、番号ではなく実体を比べる | `/proc/PID/ns` の番号で照合する検査を扱うとき。番号は再利用されうる |
 | euid、suid、fsuid の区別 | まだ使わない。全部が同じと仮定する | setuid のプログラムを扱うとき |
-| `CAP_SYS_ADMIN` と `CAP_SYS_PTRACE` 以外の capability | UTS と Network に入る判定では、この 2 つだけを使う予定 | Mount を足すとき。`CAP_SYS_CHROOT` も要る |
+| `CAP_SYS_ADMIN`、`CAP_SYS_PTRACE`、`CAP_SETUID`、`CAP_SETFCAP` 以外の capability | 今ある判定では、この 4 つだけを使う | Mount を足すとき。`CAP_SYS_CHROOT` も要る |
 | bounding、ambient、inheritable | `execve` で権限が変わるときだけ効く | `execve` を足すとき。権限を「二度と取り戻せない」と言うには必ず要る |
-| 開いたファイルの `f_cred` と flags | `setns` と sysctl への書き込みの判定は、開いた時ではなく使う時の Credential を見る | 開いた時の Credential を見るファイルを扱うとき。`/proc/PID/uid_map` が例 |
-| UID の対応表 | 判定はカーネルから見たユーザーで行う | 対応の無いユーザーでの失敗を扱うとき |
+| 開いたファイルの `f_cred` と flags | `setns` と sysctl への書き込みの判定は、開いた時ではなく使う時の Credential を見る | 開いた時の Credential を見るファイルを扱うとき。`/proc/PID/uid_map` は見るが、開く、書く、閉じるを 1 つの操作にしたので要らない |
+| 対応表の上限。340 行までと、32 bit の番号 | 超えると、Linux は書き込みを断る。モデルは許す | 上限に近い対応表を扱うとき |
 | 親子関係（PPID） | 親が終わると付け替わるので、子孫の集まりは状態から分からない | 「コンテナの Task の集まり」は、操作の履歴から決める |
 | スレッドグループ | 今の範囲に、スレッドを区別する操作が無い | User Namespace への `setns` を足すとき。複数スレッドだと断られる |
 | ゾンビ | 終了した Task は fd table と Namespace をもう手放している。回収までをまとめて「消えた」とする。PID Namespace を足すまでは、これで足りる | 終了から回収までの間の、PID や User Namespace を扱うとき |
 | fd table を持たない Task | カーネルスレッドなどに限られる | それらを扱うとき |
 | Network Namespace の中身 | `setns` の判定に使わない | 通信の隔離を扱うとき |
+
+### UID の対応表
+
+対応表は、User Namespace のオブジェクトの中ではなく、`linux_state` の別の表 `uid_maps` に置く。User Namespace は作った後に変わらないが、対応表だけは後から書かれるためである。
+分けたので、「User Namespace は変わらない」という既存の定理は弱めずに済んだ。
+
+- 行の順番は `/proc/PID/uid_map` と同じで、中の番号、外の番号、個数である
+- 書き込むときの外の番号は、親の User Namespace で数える。カーネルは、それを親の対応表でカーネルから見たユーザーに直して持つ
+- 表に無い User Namespace は、まだ書かれていない。中の番号は、どのユーザーにも当たらない
+- `booted` の最初の User Namespace は、番号を 10 個だけ持つ。Linux では 32 bit のすべてである。大きな数にすると、例の検査が検査器の上限（E39）に当たる
 
 ## 寿命
 
@@ -229,6 +240,13 @@ syscall ごとの保存は、`theorems/lasting.lyr` の `reachable_preserves_wel
 | `may_set_hostname` | [`sethostname`](https://github.com/torvalds/linux/blob/v6.12/kernel/sys.c) | 自分の UTS Namespace の所有者に `CAP_SYS_ADMIN` を持つ | 無し |
 | `may_write_hostname_file` | [`test_perm`](https://github.com/torvalds/linux/blob/v6.12/fs/proc/proc_sysctl.c) | ユーザーが、最初の User Namespace の 0 番である | `can_write_proc_sys` |
 | `may_open_task_namespace` | [`__ptrace_may_access`](https://github.com/torvalds/linux/blob/v6.12/kernel/ptrace.c)、[`cap_ptrace_access_check`](https://github.com/torvalds/linux/blob/v6.12/security/commoncap.c) | 自分自身か、`CAP_SYS_PTRACE` を持つか、対等な相手である | `shows_task` |
+| `may_adjust_uid_map` | [`proc_uid_map_write`、`map_write`](https://github.com/torvalds/linux/blob/v6.12/kernel/user_namespace.c) | 対象の User Namespace か、その親に居る。対象に `CAP_SYS_ADMIN` を持つ | `can_open_other` |
+| `may_map_users` | [`new_idmap_permitted`、`verify_root_map`](https://github.com/torvalds/linux/blob/v6.12/kernel/user_namespace.c) | 下に書いた | 無し |
+
+`may_map_users` は、次の 2 つをどちらも求める。
+
+- 親の 0 番を渡すなら、`CAP_SETFCAP` が要る。外から書くときは、書く人が親に対して持つ必要がある。中から書くときは、User Namespace を作った人が、作った時に持っていた必要がある
+- 作った人が自分の番号を 1 つだけ渡すか、親に対して `CAP_SETUID` を持つ
 
 「対等な相手」とは、ユーザーと User Namespace が同じで、相手の permitted をすべて自分の effective に持つことである。
 
@@ -279,6 +297,7 @@ state_after_syscall = operations を順に適用した状態
 | `setns` | `setns(2)` に `/proc/PID/ns` の fd を渡す | fd が指す Namespace に入る |
 | `sethostname` | `sethostname(2)` | 自分の UTS Namespace に名前を書く |
 | `write_hostname_file` | `/proc/sys/kernel/hostname` を開き、書き、閉じる | 同じ書き込みを、別の権限の判定で行う |
+| `write_uid_map_file` | `/proc/PID/uid_map` を開き、全部の行を 1 度に書き、閉じる | 対象の Task の User Namespace に、対応表を書く。1 度だけ成功する |
 | `open_namespace` | `/proc/PID/ns/*` を開く | 開いたファイルを作り、fd を 1 つ使う |
 | `open_other` | それ以外のファイルや FIFO を開く | 開いたファイルを作り、fd を 1 つ使う。close-on-exec は fd に付く。何を開いたかは区別しない |
 | `close` | `close(2)` | fd を 1 つ空ける |
@@ -297,6 +316,9 @@ state_after_syscall = operations を順に適用した状態
 | `reachable_preserves_well_formed` | 参照の正しい状態から始めれば、参照は壊れない |
 | `reachable_cannot_revive_used_id` | 一度死んだオブジェクトは、生き返らない |
 | `syscall_creates_only_previously_unused_ids` | 一度使った ID で、新しいオブジェクトは作られない |
+| `a_map_stays` | 一度書かれた対応表は、誰が何を呼んでも変わらない |
+| `no_second_write` | 対応表があれば、次の書き込みは `EPERM` になる。中身が同じでも、誰が書いても変わらない |
+| `only_numbers_of_the_parent` | 書けた対応表の外の番号は、すべて親の対応表にある |
 | `permitted_sethostname_emits_write` | 許された `sethostname` は、元の名前が同じでも必ず書く |
 | `syscall_preserves_task_reference_closure` と `a_call_is_bounded` | 下に書く「閉じた集合」の外には出ない |
 
@@ -367,9 +389,9 @@ Linux は、空いている中で最小の fd を選ぶ。モデルは、空い�
 | 判定 | 状態から導く部分 | Environment に置く部分 | 外せるとき |
 | --- | --- | --- | --- |
 | ほかの Task の `/proc/PID/ns` を開けるか | ユーザーと権限の比較 | その Task が `/proc` に見えるか。dumpable か。GID が同じか | PID Namespace と Mount を足したとき |
-| 普通のファイルや FIFO を開けるか | 無し | 道の先にあり、開く権限があるか | Mount を足したとき |
+| 普通のファイルや FIFO、`/proc/PID/uid_map` を開けるか | 無し | 道の先にあり、開く権限があるか | Mount を足したとき |
 | ホスト名の sysctl に書けるか | ユーザーが root か | `/proc/sys` が書き込める形で見えるか | Mount を足したとき |
-| User Namespace を作れるか | 深さ | chroot の中か。ユーザーに対応する番号があるか。数の上限 | Mount と UID の対応表を足したとき |
+| User Namespace を作れるか | 深さ | chroot の中か。ユーザーに対応する番号があるか。数の上限 | Mount を足したとき。番号があるかは対応表から導けるが、まだ移していない |
 | User Namespace に入れるか | 権限と、今居る所との違い | スレッドが 1 つか。`fs_struct` を共有していないか | スレッドグループを足したとき |
 | 新しい ID | 使われていないこと | どれが候補になるか | 外さない。カーネルが選ぶ |
 | 資源不足、LSM による拒否 | 無し | 起きるかどうか | 外さない |
@@ -477,7 +499,8 @@ Linux に「コンテナ」というオブジェクトは無い。モデルで�
 - ホストの Namespace の中身を読めないこと。示したのは、変えられないことだけである
 - ホスト名の変更の通知が漏れないこと。Linux では、通知が UTS Namespace ごとに分かれていない
 - PID、Mount、IPC、cgroup の隔離。どれもまだモデルに無い
-- `execve` と UID の対応表の書き込み。起動手順からも抜けている
+- `execve`。起動手順からも抜けている
+- UID の対応表を書く起動手順。操作はモデルにあるが、`launch` は使っていない
 - 実際の lyrun が、いつもこの手順のとおりに動くこと。次の節で照合したのは、いくつかの実行だけである
 
 ## 実装の記録と、モデルとの照合

@@ -1,0 +1,121 @@
+// Which user has which number in a user namespace, as the lines of /proc/PID/uid_map say
+// it. Linux keeps numbers of 32 bits and at most 340 lines; the model has no such limits.
+let env.core.(
+  bool.(bool, false, true),
+  num.(nat),
+  proof.(elim),
+  universe.(type),
+)
+
+let env.std.proof.truth.(and, or, when_true)
+
+let env.package.(model.objects.(user, user_id), model.table.(none, option, some))
+
+// count numbers from inside on are the ones from outside on. In what is written, outside
+// counts in the parent. In what the kernel keeps, it is the user as the kernel sees it.
+let {pub} uid_line : type 0 := (
+  inside  : nat,
+  outside : nat,
+  count   : nat,
+)
+
+let {pub} uid_map : type 0 := (
+  | last_line uid_line
+  | line_then (line : uid_line, more : uid_map)
+)
+
+// make_kuid.
+let {pub} user_of_number : uid_map -> nat -> option user_id :=
+  | map n ->
+    elim (
+      | (x : option nat) -> option user_id
+    ) none (| (k : nat) -> some (user k)) (range_outside map n 1)
+
+// map_id_range_down. A range has to fit into one line.
+let {pub} range_outside : uid_map -> nat -> nat -> option nat :=
+  | map first count ->
+    elim (| (map : uid_map) -> option nat) (
+      | (line : uid_line) -> range_of_line line first count
+    ) (
+      | (m : (line : uid_line, more : uid_map)) (in_more : option nat) ->
+        elim (| (x : option nat) -> option nat) in_more (| (k : nat) -> some k) (
+          range_of_line m.line first count
+        )
+    ) map
+
+let range_of_line : uid_line -> nat -> nat -> option nat :=
+  | line first count ->
+    elim (| (x : option nat) -> option nat) none (
+      | (past : nat) ->
+        when_true (
+          no_more_than line.count (past + count)
+        ) (some (line.outside + past)) none
+    ) (above line.inside first)
+
+// How far n is above the first number, if it is not below.
+let above : nat -> nat -> option nat := elim (
+  | (first : nat) -> nat -> option nat
+) (| (n : nat) -> some n) (
+  | (first : nat) (above_it : nat -> option nat) ->
+    elim (| (n : nat) -> option nat) none (
+      | (n : nat) (known : option nat) -> above_it n
+    )
+)
+
+// What the kernel keeps of some lines, if the parent has all of their numbers.
+let {pub} in_the_kernel : uid_map -> uid_map -> option uid_map :=
+  | parent lines ->
+    elim (| (lines : uid_map) -> option uid_map) (
+      | (line : uid_line) ->
+        elim (| (x : option uid_line) -> option uid_map) none (
+          | (known : uid_line) -> some (last_line known)
+        ) (line_in_the_kernel parent line)
+    ) (
+      | (m : (line : uid_line, more : uid_map)) (more : option uid_map) ->
+        elim (| (x : option uid_line) -> option uid_map) none (
+          | (known : uid_line) ->
+            elim (| (x : option uid_map) -> option uid_map) none (
+              | (rest : uid_map) -> some (line_then (line := known, more := rest))
+            ) more
+        ) (line_in_the_kernel parent m.line)
+    ) lines
+
+let line_in_the_kernel : uid_map -> uid_line -> option uid_line :=
+  | parent line ->
+    elim (| (x : option nat) -> option uid_line) none (
+      | (k : nat) -> some (inside := line.inside, outside := k, count := line.count)
+    ) (range_outside parent line.outside line.count)
+
+// No line is empty, and no number is in two lines, on either side.
+let {pub} is_valid_uid_map : uid_map -> bool :=
+  | lines ->
+    elim (| (lines : uid_map) -> bool) has_numbers (
+      | (m : (line : uid_line, more : uid_map)) (rest : bool) ->
+        and (has_numbers m.line) (and (every_line (share_nothing m.line) m.more) rest)
+    ) lines
+
+let has_numbers : uid_line -> bool :=
+  | line -> no_more_than line.count 1
+
+let share_nothing : uid_line -> uid_line -> bool :=
+  | a b ->
+    and (apart a.inside a.count b.inside b.count) (
+      apart a.outside a.count b.outside b.count
+    )
+
+let apart : nat -> nat -> nat -> nat -> bool :=
+  | a many b more -> or (no_more_than b (a + many)) (no_more_than a (b + more))
+
+let {pub} every_line : (uid_line -> bool) -> uid_map -> bool :=
+  | fits lines ->
+    elim (| (lines : uid_map) -> bool) fits (
+      | (m : (line : uid_line, more : uid_map)) (rest : bool) -> and (fits m.line) rest
+    ) lines
+
+// The first number is the limit.
+let {pub} no_more_than : nat -> nat -> bool := elim (| (limit : nat) -> nat -> bool) (
+  elim (| (n : nat) -> bool) true (| (n : nat) (rest : bool) -> false)
+) (
+  | (limit : nat) (fits : nat -> bool) ->
+    elim (| (n : nat) -> bool) true (| (n : nat) (rest : bool) -> fits n)
+)

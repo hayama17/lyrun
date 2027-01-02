@@ -13,17 +13,19 @@ let env.package.(
   model.objects.(
     capability, credential, file_table, file_table_id, namespace_kind, namespace,
     namespace_id, open_file, open_file_id, task_id, task_object, user_namespace,
-    user_namespace_id, userns_decided
+    user_namespace_id, userns_decided,
   ),
   model.operations.(apply_operation, apply_operations, operation, operation_sequence),
   model.state.(linux_state, id_unused),
-  model.table.(impossible, has_entry, option, some, there_and),
+  model.table.(impossible, has_entry, option, some, there_and, none),
+  model.uid_maps.(uid_map),
   model.updates.(put_namespace),
   proofs.operations.(after_all, after_any, creates_within, every),
   proofs.table.(at_put, at_put_by_identity, there_and_more),
 )
 
-// User namespaces never change, and the others never change owner.
+// User namespaces never change, the others never change owner, and a map of users stays as
+// it was written.
 let {pub} kept : linux_state -> linux_state -> type 0 :=
   | now later -> (
     spaces :
@@ -32,7 +34,11 @@ let {pub} kept : linux_state -> linux_state -> type 0 :=
         later.user_namespaces u = now.user_namespaces u,
     owners :
       ∀ (k : namespace_kind) (n : namespace_id k) (u : user_namespace_id) ->
-        owned_by k u (now.namespaces k n) -> owned_by k u (later.namespaces k n)
+        owned_by k u (now.namespaces k n) -> owned_by k u (later.namespaces k n),
+    maps :
+      ∀ (u : user_namespace_id) ->
+        has_entry (now.user_namespaces u) -> has_entry (now.uid_maps u) ->
+        later.uid_maps u = now.uid_maps u,
   )
 
 let {pub} owned_by :
@@ -52,7 +58,10 @@ let {pub} keeps_owner : linux_state -> operation -> type 0 :=
       | (m : (u : user_namespace_id, o : user_namespace)) -> 0 = 0
     ) (| (m : (f : file_table_id, o : file_table)) -> 0 = 0) (
       | (m : (f : file_table_id, o : file_table)) -> 0 = 0
-    ) (| (m : (f : open_file_id, o : open_file)) -> 0 = 0) op
+    ) (| (m : (f : open_file_id, o : open_file)) -> 0 = 0) (
+      | (m : (u : user_namespace_id, map : uid_map)) ->
+        has_entry (now.uid_maps m.u) -> 1 ≤ 0
+    ) op
 
 let {pub} confined_later :
   ∀ (now later : linux_state) (root : user_namespace_id)
@@ -63,7 +72,7 @@ let {pub} confined_later :
         user := under_later now later root same o.credential.user_namespace_id h.user,
         namespaces :=
           | (k : namespace_kind) (asked : kinds k) ->
-            belongs_later now later root same k (o.namespaces k) (h.namespaces k asked)
+            belongs_later now later root same k (o.namespaces k) (h.namespaces k asked),
       )
 
 let {pub} belongs_later :
@@ -135,7 +144,7 @@ let {pub} under_later :
                     ) (symm m.1.0) refl
                   )
                 ) m.1.0,
-                m.1.1
+                m.1.1,
               )
         ) h
 
@@ -154,7 +163,7 @@ let {pub} under_both :
             one_below {now := now} {root := root} {u := u} {p := p} {o := o} (
               known,
               m.1.0,
-              m.1.1
+              m.1.1,
             )
         ) h
 
@@ -170,7 +179,7 @@ let {pub} power_is_under :
             m : (
               now.user_namespaces u = some o,
               o.parent = some who.user_namespace_id,
-              o.creator = who.user
+              o.creator = who.user,
             )
           ) ->
             one_below {now := now} {
@@ -181,7 +190,7 @@ let {pub} power_is_under :
             m : (
               has_capability now who c p,
               now.user_namespaces u = some o,
-              o.parent = some p
+              o.parent = some p,
             )
           ) (known : under now who.user_namespace_id p) ->
             one_below {now := now} {
@@ -213,7 +222,7 @@ let {pub} kept_by_all :
             ) (
               a : (
                 every (creates_within (id_unused start)) m.0,
-                every (creates_within (id_unused start)) m.1
+                every (creates_within (id_unused start)) m.1,
               )
             ) (b : (every (keeps_owner start) m.0, every (keeps_owner start) m.1))
             (h : kept start now) -> second a.1 b.1 (first a.0 b.0 h)
@@ -222,7 +231,10 @@ let {pub} kept_by_all :
             | (u : user_namespace_id) (h : has_entry (start.user_namespaces u)) -> refl,
           owners :=
             | (k : namespace_kind) (n : namespace_id k) (u : user_namespace_id)
-              (h : owned_by k u (start.namespaces k n)) -> h
+              (h : owned_by k u (start.namespaces k n)) -> h,
+          maps :=
+            | (u : user_namespace_id) (there : has_entry (start.user_namespaces u))
+              (known : has_entry (start.uid_maps u)) -> refl,
         )
 
 let one_keeps :
@@ -237,16 +249,22 @@ let one_keeps :
         ) now (
           | (m : (t : task_id, o : task_object))
             (a : has_entry (start.tasks m.t) -> 1 ≤ 0) (b : 0 = 0)
-            (h : kept start now) -> (spaces := h.spaces, owners := h.owners)
+            (h : kept start now) -> (
+              spaces := h.spaces,
+              owners := h.owners,
+              maps   := h.maps,
+            )
         ) (
           | (m : (t : task_id, o : task_object)) (a b : 0 = 0) (h : kept start now) -> (
             spaces := h.spaces,
-            owners := h.owners
+            owners := h.owners,
+            maps   := h.maps,
           )
         ) (
           | (t : task_id) (a b : 0 = 0) (h : kept start now) -> (
             spaces := h.spaces,
-            owners := h.owners
+            owners := h.owners,
+            maps   := h.maps,
           )
         ) (
           | (m : (k : namespace_kind, n : namespace_id k, o : namespace k))
@@ -259,7 +277,8 @@ let one_keeps :
                     impossible (m.o.owner_user_namespace_id = u) (
                       a (owned_is_there m.k u (start.namespaces m.k m.n) old)
                     )
-              ) h.owners
+              ) h.owners,
+              maps := h.maps,
             )
         ) (
           | (m : (k : namespace_kind, n : namespace_id k, o : namespace k)) (a : 0 = 0)
@@ -268,7 +287,8 @@ let one_keeps :
               spaces := h.spaces,
               owners := owners_kept start now m.k m.n m.o (
                 one_owner m.k (start.namespaces m.k m.n) m.o.owner_user_namespace_id b
-              ) h.owners
+              ) h.owners,
+              maps := h.maps,
             )
         ) (
           | (m : (u : user_namespace_id, o : user_namespace))
@@ -290,19 +310,68 @@ let one_keeps :
                           )
                         )
                     ) (h.spaces x there),
-              owners := h.owners
+              owners := h.owners,
+              maps   :=
+                | (x : user_namespace_id) (there : has_entry (start.user_namespaces x))
+                  (known : has_entry (start.uid_maps x)) ->
+                    at_put userns_decided (
+                      | (e : option uid_map) -> e = start.uid_maps x
+                    ) now.uid_maps m.u none x (
+                      | (same : x = m.u) ->
+                        impossible (none {a := uid_map} = start.uid_maps x) (
+                          a (
+                            carry (
+                              | (x : user_namespace_id) ->
+                                has_entry (start.user_namespaces x)
+                            ) same there
+                          )
+                        )
+                    ) (h.maps x there known),
             )
         ) (
           | (m : (f : file_table_id, o : file_table))
             (a : has_entry (start.file_tables m.f) -> 1 ≤ 0) (b : 0 = 0)
-            (h : kept start now) -> (spaces := h.spaces, owners := h.owners)
+            (h : kept start now) -> (
+              spaces := h.spaces,
+              owners := h.owners,
+              maps   := h.maps,
+            )
         ) (
           | (m : (f : file_table_id, o : file_table)) (a b : 0 = 0)
-            (h : kept start now) -> (spaces := h.spaces, owners := h.owners)
+            (h : kept start now) -> (
+              spaces := h.spaces,
+              owners := h.owners,
+              maps   := h.maps,
+            )
         ) (
           | (m : (f : open_file_id, o : open_file))
             (a : has_entry (start.open_files m.f) -> 1 ≤ 0) (b : 0 = 0)
-            (h : kept start now) -> (spaces := h.spaces, owners := h.owners)
+            (h : kept start now) -> (
+              spaces := h.spaces,
+              owners := h.owners,
+              maps   := h.maps,
+            )
+        ) (
+          | (m : (u : user_namespace_id, map : uid_map)) (a : 0 = 0)
+            (b : has_entry (start.uid_maps m.u) -> 1 ≤ 0) (h : kept start now) -> (
+              spaces := h.spaces,
+              owners := h.owners,
+              maps   :=
+                | (x : user_namespace_id) (there : has_entry (start.user_namespaces x))
+                  (known : has_entry (start.uid_maps x)) ->
+                    at_put userns_decided (
+                      | (e : option uid_map) -> e = start.uid_maps x
+                    ) now.uid_maps m.u (some m.map) x (
+                      | (same : x = m.u) ->
+                        impossible (some m.map = start.uid_maps x) (
+                          b (
+                            carry (
+                              | (x : user_namespace_id) -> has_entry (start.uid_maps x)
+                            ) same known
+                          )
+                        )
+                    ) (h.maps x there known),
+            )
         ) op
 
 let owners_kept :

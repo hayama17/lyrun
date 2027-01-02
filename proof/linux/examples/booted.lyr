@@ -6,12 +6,14 @@ let env.package.(
     capability, credential, fd, fd_decided, file, file_table, file_table_id, files,
     namespace_kind, name, namespace_id, network, not_modelled, ns, open_file_id,
     other_file, task, task_id, task_object, user, user_namespace, user_namespace_id,
-    userns, uts
+    userns, uts,
   ),
   model.state.(linux_state),
   model.table.(none, put, some),
+  model.uid_maps.(last_line),
   model.updates.(
-    put_user_namespace, put_file_table, put_namespace, put_open_file, put_task
+    put_user_namespace, put_file_table, put_namespace, put_open_file, put_task,
+    put_uid_map,
   ),
 )
 
@@ -27,20 +29,26 @@ let {pub} with_file_table : linux_state := put_file_table with_open_file (
 
 let {pub} with_open_file : linux_state := put_open_file with_network (file 0) (
   target   := other_file,
-  position := 0
+  position := 0,
 )
 
 let {pub} with_network : linux_state := put_namespace with_uts network (ns 0) (
   owner_user_namespace_id := userns 0,
-  content                 := not_modelled
+  content                 := not_modelled,
 )
 
 let {pub} with_uts : linux_state := put_namespace with_user uts (ns 0) (
   owner_user_namespace_id := userns 0,
-  content                 := name 0
+  content                 := name 0,
 )
 
-let {pub} with_user : linux_state := put_user_namespace empty (
+// Every number is the user itself. Linux has all of the 32 bits here, which is more than the
+// checker can count to.
+let {pub} with_user : linux_state := put_uid_map with_first_space (userns 0) (
+  last_line (inside := 0, outside := 0, count := 10)
+)
+
+let {pub} with_first_space : linux_state := put_user_namespace empty (
   userns 0
 ) first_user_namespace
 
@@ -52,16 +60,19 @@ let {pub} empty : linux_state := (
     | (k : namespace_kind) (n : namespace_id k) -> none,
   user_namespaces :=
     | (u : user_namespace_id) -> none,
+  uid_maps :=
+    | (u : user_namespace_id) -> none,
   file_tables :=
     | (f : file_table_id) -> none,
   open_files :=
-    | (f : open_file_id) -> none
+    | (f : open_file_id) -> none,
 )
 
 let {pub} first_user_namespace : user_namespace := (
-  parent  := none,
-  creator := user 0,
-  depth   := 0
+  parent              := none,
+  creator             := user 0,
+  depth               := 0,
+  creator_had_setfcap := true,
 )
 
 let {pub} one_descriptor : file_table := put fd_decided no_descriptors (fd 0) (
@@ -76,7 +87,7 @@ let {pub} holding_table :
   | table namespaces -> (
     credential := root,
     namespaces := namespaces,
-    file_table := table
+    file_table := table,
   )
 
 let {pub} root : credential := (
@@ -85,7 +96,7 @@ let {pub} root : credential := (
   permitted         :=
     | (c : capability) -> true,
   effective :=
-    | (c : capability) -> true
+    | (c : capability) -> true,
 )
 
 let {pub} first_namespaces : ∀ (k : namespace_kind) -> namespace_id k :=

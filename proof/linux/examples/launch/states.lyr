@@ -37,9 +37,10 @@ let {pub} separated : linux_state := put_task (
 // After the first call alone: a user namespace, and the rest shared with the host.
 let {pub} rooted : linux_state := put_task (
   put_user_namespace booted (userns 1) (
-    parent  := some (userns 0),
-    creator := user 0,
-    depth   := 1,
+    parent              := some (userns 0),
+    creator             := user 0,
+    depth               := 1,
+    creator_had_setfcap := true,
   )
 ) (task 0) (in_the_container (files 0) first_namespaces)
 

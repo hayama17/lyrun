@@ -28,9 +28,9 @@ refuse() {
   turn; refuse "a task may refer to anything" proofs/updates 's/well_formed now -> task_within (id_used now) new ->/well_formed now -> 0 = 0 ->/' proofs/updates put_task_fits &
   turn; refuse "a user namespace may be replaced" proofs/updates 's/(id_used now (the_user_namespace u) -> 1 ≤ 0)/(0 = 0)/' proofs/updates add_user_namespace_fits &
   turn; refuse "a call changes the table of another task" examples/sharing '/^let {pub} first_opens :/,/^$/s/) (files 0) two_descriptors/) (files 1) two_descriptors/' examples/sharing new_descriptor_visible_in_shared_table &
-  turn; refuse "a task that ended still holds its objects" model/state 's/(task_entry_is_active (now.tasks t)) : alive now/(0 = 0) : alive now/' proofs/references living_are_in &
+  turn; refuse "a task that ended still holds its objects" model/state 's/(task_entry_is_active (now.tasks t)) :$/(0 = 0) :/' proofs/references living_are_in &
   turn; refuse "a second first user namespace may be added" proofs/updates 's/only first v v_old/v_old/' proofs/updates still_one_first &
-  turn; refuse "the identity of an ended task is free again" model/updates 's/some finished/none/;s/put, some/none, put, some/' proofs/used one_keeps_used &
+  turn; refuse "the identity of an ended task is free again" model/updates 's/some finished/none/' proofs/used one_keeps_used &
   turn; refuse "task 0 does not open in time" examples/lifetime '/^let {pub} state_with_open_uts_descriptor :/,/^$/s/leading_to (ns 1)/leading_to (ns 0)/' examples/lifetime descriptor_keeps_namespace &
   turn; refuse "a maker has no power from outside" model/capable 's/(made : creator = who.user) -> true/(made : creator = who.user) -> false/' theorems/capability made_has_reason &
   turn; refuse "a capability counts everywhere" model/capable '/^let {pub} check_effective_or_fallback :/,/^$/s/-> otherwise) d/-> who.effective c) d/' theorems/capability here_has_reason &
@@ -61,6 +61,8 @@ refuse() {
   turn; refuse "another task writes the name" runtime/tasks '/^let {pub} writes_name :/,/^$/s/a.task_of w = some t/0 = 0/' runtime/always_safe always_safe &
   turn; refuse "spawn makes no user namespace" runtime/linux/starts 's/new_user_namespace := true/new_user_namespace := false/;s/bool.(true)/bool.(false, true)/' runtime/linux/spawn fits &
   turn; refuse "the child writes its name first" runtime/programs 's/hear_born give_up (/set_name give_up (/' runtime/hostname child_verifies &
+  turn; refuse "a map of users may be written again" model/syscalls '/^let {pub} write_uid_map_of :/,/^$/s/slot_is_empty (now.uid_maps u)/may_adjust_uid_map now who u/' examples/uid_maps the_second_write_fails &
+  turn; refuse "two users need no power outside" model/access '/^let is_only_user :/,/^$/s/decision_to_bool (nat_decided line.count 1)/true/' examples/uid_maps two_users_are_refused &
   turn; bash records/check.sh &
   wait
 } | tee "$work/all"

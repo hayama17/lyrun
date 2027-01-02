@@ -1,0 +1,173 @@
+// A map of users is written once, and it hands out only what the parent has.
+let env.core.(
+  bool.(bool, false, true),
+  num.(nat),
+  proof.(elim, refl),
+)
+
+let env.std.(proof.path.(trans), proof.truth.(and, onto))
+
+let env.package.(
+  model.access.(may_adjust_uid_map, may_map_users),
+  model.history.(reachable),
+  model.objects.(credential, user_namespace_id),
+  model.operations.(one,     write_uid_map),
+  model.state.(linux_state),
+  model.syscalls.(
+    einval, eperm, reject_without_operations, require_condition_or_fail,
+    require_entry_or_fail, slot_is_empty, succeed_with_operations,
+    uid_map_in_the_kernel, write_uid_map_of,
+  ),
+  model.table.(has_entry, impossible, none, option, some),
+  model.uid_maps.(
+    every_line, in_the_kernel, is_valid_uid_map, last_line, line_then, range_outside,
+    uid_line, uid_map,
+  ),
+  proofs.confinement.history.(history_keeps),
+)
+
+// Whatever anybody calls afterwards.
+let {pub} a_map_stays :
+  ∀ (start later : linux_state) (u : user_namespace_id) (map : uid_map) ->
+    reachable start later -> has_entry (start.user_namespaces u) ->
+    start.uid_maps u = some map -> later.uid_maps u = some map := opaque
+      | start later u map past there written ->
+        trans (
+          (history_keeps start later past).maps u there (
+            onto (
+              | (x : option uid_map) -> has_entry x
+            ) (start.uid_maps u) (some map) written refl
+          )
+        ) written
+
+// The lines do not matter, and neither does the power of the writer.
+let {pub} no_second_write :
+  ∀ (now : linux_state) (who : credential) (u : user_namespace_id)
+      (map lines : uid_map) ->
+    now.uid_maps u = some map ->
+    write_uid_map_of now who u lines = reject_without_operations eperm := opaque
+      | now who u map lines written ->
+        onto (
+          | (x : option uid_map) ->
+            require_condition_or_fail (slot_is_empty x) eperm (
+              require_condition_or_fail (may_adjust_uid_map now who u) eperm (
+                require_condition_or_fail (is_valid_uid_map lines) einval (
+                  require_condition_or_fail (may_map_users now who u lines) eperm (
+                    require_entry_or_fail (uid_map_in_the_kernel now u lines) eperm (
+                      | (map : uid_map) ->
+                        succeed_with_operations (
+                          one (write_uid_map (u := u, map := map))
+                        )
+                    )
+                  )
+                )
+              )
+            ) = reject_without_operations eperm
+        ) (now.uid_maps u) (some map) written refl
+
+// If one number is missing in the parent, no line gets in.
+let {pub} only_numbers_of_the_parent :
+  ∀ (parent lines : uid_map) ->
+    has_entry (in_the_kernel parent lines) ->
+    every_line (is_in_the_parent parent) lines = true := opaque
+      | parent lines ->
+        elim (
+          | (lines : uid_map) ->
+            has_entry (in_the_kernel parent lines) ->
+              every_line (is_in_the_parent parent) lines = true
+        ) (
+          | (line : uid_line) ->
+            last_is_known line (range_outside parent line.outside line.count)
+        ) (
+          | (m : (line : uid_line, more : uid_map)) (
+            known :
+              has_entry (in_the_kernel parent m.more) ->
+                every_line (is_in_the_parent parent) m.more = true
+          ) ->
+            first_is_known m.line (
+              every_line (is_in_the_parent parent) m.more
+            ) (in_the_kernel parent m.more) known (
+              range_outside parent m.line.outside m.line.count
+            )
+        ) lines
+
+let is_in_the_parent : uid_map -> uid_line -> bool :=
+  | parent line -> is_found (range_outside parent line.outside line.count)
+
+let is_found : option nat -> bool :=
+  | x -> elim (| (x : option nat) -> bool) false (| (k : nat) -> true) x
+
+let kept_line : uid_line -> option nat -> option uid_line :=
+  | line x ->
+    elim (| (x : option nat) -> option uid_line) none (
+      | (k : nat) -> some (inside := line.inside, outside := k, count := line.count)
+    ) x
+
+let last_is_known :
+  ∀ (line : uid_line) (x : option nat) ->
+    has_entry (
+      elim (| (x : option uid_line) -> option uid_map) none (
+        | (known : uid_line) -> some (last_line known)
+      ) (kept_line line x)
+    ) ->
+    is_found x = true := opaque
+      | line x ->
+        elim (
+          | (x : option nat) ->
+            has_entry (
+              elim (| (x : option uid_line) -> option uid_map) none (
+                | (known : uid_line) -> some (last_line known)
+              ) (kept_line line x)
+            ) ->
+              is_found x = true
+        ) (
+          | (h : 1 ≤ 0) -> impossible (is_found none = true) h
+        ) (| (k : nat) (h : 0 = 0) -> refl) x
+
+let with_more : option uid_map -> uid_line -> option uid_map :=
+  | more known ->
+    elim (| (x : option uid_map) -> option uid_map) none (
+      | (rest : uid_map) -> some (line_then (line := known, more := rest))
+    ) more
+
+let first_is_known :
+  ∀ (line : uid_line) (rest : bool) (more : option uid_map) ->
+    (has_entry more -> rest = true) ->
+    ∀ (x : option nat) ->
+    has_entry (
+      elim (
+        | (x : option uid_line) -> option uid_map
+      ) none (with_more more) (kept_line line x)
+    ) ->
+    and (is_found x) rest = true := opaque
+      | line rest more known x ->
+        elim (
+          | (x : option nat) ->
+            has_entry (
+              elim (
+                | (x : option uid_line) -> option uid_map
+              ) none (with_more more) (kept_line line x)
+            ) ->
+              and (is_found x) rest = true
+        ) (| (h : 1 ≤ 0) -> impossible (and (is_found none) rest = true) h) (
+          | (k : nat) (
+            h : has_entry (
+              with_more more (inside := line.inside, outside := k, count := line.count)
+            )
+          ) ->
+            known (
+              more_is_there (
+                inside  := line.inside,
+                outside := k,
+                count   := line.count,
+              ) more h
+            )
+        ) x
+
+let more_is_there :
+  ∀ (line : uid_line) (more : option uid_map) ->
+    has_entry (with_more more line) -> has_entry more := opaque
+      | line more ->
+        elim (
+          | (more : option uid_map) -> has_entry (with_more more line) -> has_entry more
+        ) (| (h : 1 ≤ 0) -> h) (| (m : uid_map) (h : 0 = 0) -> refl) more

@@ -7,12 +7,13 @@ let env.package.(
   model.container.(confined, under),
   model.objects.(
     file_table, file_table_id, namespace_kind, namespace, namespace_id, open_file,
-    open_file_id, task_id, task_object, user_namespace, user_namespace_id
+    open_file_id, task_id, task_object, user_namespace, user_namespace_id,
   ),
   model.operations.(apply_operation, apply_operations, operation, operation_sequence),
   model.state.(linux_state, id_unused),
   model.syscalls.(syscall_result),
   model.table.(impossible, has_entry, option, some, there_and),
+  model.uid_maps.(uid_map),
   proofs.calls.bounds.(sealed, unseal),
   proofs.confinement.later.(keeps_owner, owned_by),
   proofs.confinement.lawful.(is_lawful,  writes_inside),
@@ -94,7 +95,7 @@ let all_agree :
           ) (a : (every (fair now) m.0, every (fair now) m.1)) (
             b : (
               every (writes_inside now root kinds) m.0,
-              every (writes_inside now root kinds) m.1
+              every (writes_inside now root kinds) m.1,
             )
           ) (h : agrees now root kinds cur) -> second a.1 b.1 (first a.0 b.0 h)
       )
@@ -137,7 +138,7 @@ let one_agrees :
           | (m : (k : namespace_kind, n : namespace_id k, o : namespace k)) (
             a : (
               0 = 0,
-              owned_by m.k m.o.owner_user_namespace_id (now.namespaces m.k m.n)
+              owned_by m.k m.o.owner_user_namespace_id (now.namespaces m.k m.n),
             )
           ) (b : kinds m.k -> under now root m.o.owner_user_namespace_id)
             (h : agrees now root kinds cur) -> (
@@ -167,6 +168,10 @@ let one_agrees :
         ) (
           | (m : (f : open_file_id, o : open_file))
             (a : (has_entry (now.open_files m.f) -> 1 ≤ 0, 0 = 0)) (b : 0 = 0)
+            (h : agrees now root kinds cur) -> h
+        ) (
+          | (m : (u : user_namespace_id, map : uid_map))
+            (a : (0 = 0, has_entry (now.uid_maps m.u) -> 1 ≤ 0)) (b : 0 = 0)
             (h : agrees now root kinds cur) -> h
         ) op
 

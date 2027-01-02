@@ -6,6 +6,8 @@ let env.core.(
 )
 
 let env.package.(
+  model.uid_maps.(uid_map),
+  proofs.calls.uid_map.(map_obeys),
   model.access.(may_set_hostname, may_write_hostname_file),
   model.environment.(environment),
   model.objects.(
@@ -64,6 +66,9 @@ let hide_answer :
                 may_write_hostname_file world t o.credential
               )
             )
+        ) (
+          | (m : (target : task_id, lines : uid_map)) ->
+            seal (map_obeys root kinds world now t o m.target m.lines)
         ) (
           | (m : (target : task_id, which : namespace_selector)) ->
             seal (look_obeys root kinds world now t o m.target m.which)

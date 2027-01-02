@@ -1,0 +1,63 @@
+// Who may write which map of users.
+let env.core.(num.(nat), proof.(refl))
+
+let env.package.(
+  examples.access_state.(holding, moved_in, open_world, populated),
+  model.objects.(task, task_id),
+  model.state.(linux_state),
+  model.syscalls.(
+    einval, eperm, evaluate_syscall, failed, state_after_syscall, syscall_outcome,
+    write_uid_map_file,
+  ),
+  model.uid_maps.(last_line, line_then, uid_map),
+  model.updates.(put_task),
+)
+
+// The user 7 is in the user namespace that it made.
+let {pub} inside : linux_state := put_task populated (task 1) (holding moved_in)
+
+let {pub} one_line : nat -> nat -> nat -> uid_map :=
+  | inside outside count ->
+    last_line (inside := inside, outside := outside, count := count)
+
+let answer : linux_state -> task_id -> uid_map -> syscall_outcome :=
+  | now by lines ->
+    (
+      evaluate_syscall open_world now by (
+        write_uid_map_file (target := task 1, lines := lines)
+      )
+    ).outcome
+
+let {pub} after : linux_state -> uid_map -> linux_state :=
+  | now lines ->
+    state_after_syscall open_world now (task 1) (
+      write_uid_map_file (target := task 1, lines := lines)
+    )
+
+// Not even with the same lines.
+let {pub} the_second_write_fails :
+  answer (after inside (one_line 0 7 1)) (task 1) (one_line 0 7 1) = failed eperm :=
+  refl
+
+// The maker had no power outside, so it gives away nobody else.
+let {pub} another_user_is_refused :
+  answer inside (task 1) (one_line 0 8 1) = failed eperm := refl
+
+let {pub} two_users_are_refused :
+  answer inside (task 1) (one_line 0 7 2) = failed eperm := refl
+
+let {pub} the_root_outside_is_refused :
+  answer inside (task 1) (one_line 0 0 1) = failed eperm := refl
+
+// Task 2 is root and has no capability.
+let {pub} root_without_power_is_refused :
+  answer inside (task 2) (one_line 0 7 1) = failed eperm := refl
+
+let {pub} no_line_is_empty :
+  answer inside (task 1) (one_line 0 7 0) = failed einval := refl
+
+let {pub} no_number_is_in_two_lines :
+  answer inside (task 1) (
+    line_then (line := (inside := 0, outside := 7, count := 2), more := one_line 1 20 1)
+  ) = failed einval :=
+  refl

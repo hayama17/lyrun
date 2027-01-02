@@ -12,7 +12,7 @@ let env.std.proof.set.(decision)
 let env.package.(
   model.objects.(
     capability, credential, user_decided, user_id, user_namespace, user_namespace_id,
-    userns_decided
+    userns_decided, setfcap,
   ),
   model.state.(linux_state),
   model.table.(option, some),
@@ -24,24 +24,15 @@ let {pub} has_capability :=
   | (now : linux_state) (who : credential) (c : capability)
     : (user_namespace_id -> type 0) -> (
       | own (who.effective c = true) : has_capability now who c who.user_namespace_id
-      | as_creator {
-        u : user_namespace_id
-      } {
-        o : user_namespace
-      } (
+      | as_creator {u : user_namespace_id} {o : user_namespace} (
         now.user_namespaces u = some o,
         o.parent = some who.user_namespace_id,
-        o.creator = who.user
+        o.creator = who.user,
       ) : has_capability now who c u
-      | from_above {
-        u p : user_namespace_id
-      } {
-        o : user_namespace
-      } (
-        has_capability now who c p,
-        now.user_namespaces u = some o,
-        o.parent = some p
-      ) : has_capability now who c u
+      | from_above {u p : user_namespace_id} {o : user_namespace}
+        (has_capability
+          now who c p, now.user_namespaces u = some o, o.parent = some p) :
+        has_capability now who c u
     )
 
 // The loop of cap_capable. It goes up from u, and the depth of u says how far that can be.
@@ -119,7 +110,8 @@ let {pub} check_creator_or_fallback :
 
 let {pub} user_namespace_for_creator : credential -> nat -> user_namespace :=
   | who depth -> (
-    parent  := some who.user_namespace_id,
-    creator := who.user,
-    depth   := depth
+    parent              := some who.user_namespace_id,
+    creator             := who.user,
+    depth               := depth,
+    creator_had_setfcap := who.effective setfcap,
   )

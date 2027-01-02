@@ -22,6 +22,7 @@ let env.package.(
     syscall, syscall_outcome, errno, namespace_selector,
   ),
   model.table.(none, option, some),
+  model.uid_maps.(uid_map),
 )
 
 let {pub} event : type 0 := (
@@ -92,7 +93,7 @@ let {pub} spares_the_first : linux_state -> event -> bool :=
       | (f : clone_unshare_flags) -> true
     ) (| (d : file_descriptor) -> true) (| (new : hostname) -> is_elsewhere now e.by) (
       | (new : hostname) -> is_elsewhere now e.by
-    ) (
+    ) (| (m : (target : task_id, lines : uid_map)) -> true) (
       | (m : (target : task_id, which : namespace_selector)) -> true
     ) (| (close_on_exec : bool) -> true) (| (d : file_descriptor) -> true) (
       | (m : (permitted : capability -> bool, effective : capability -> bool)) -> true

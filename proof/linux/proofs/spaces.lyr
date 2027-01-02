@@ -1,5 +1,6 @@
 // The user namespaces stay one tree: no call moves one, and a new one goes below a parent.
 let env.core.(
+  bool.(bool),
   num.(nat),
   proof.(elim, refl),
   universe.(type),
@@ -11,14 +12,15 @@ let env.package.(
   model.objects.(
     file_table, file_table_id, namespace_kind, namespace, namespace_id, open_file,
     open_file_id, task_id, task_object, user_id, user_namespace, user_namespace_id,
-    userns_decided
+    userns_decided,
   ),
   model.operations.(apply_operation, apply_operations, operation, operation_sequence),
   model.state.(linux_state, id_unused),
   model.table.(holds_if_present, impossible, has_entry, option, put, some),
+  model.uid_maps.(uid_map),
   model.well_formed.(
     valid_user_namespace_depth, has_no_parent, depth_is_parent_plus_one,
-    is_initial_user_namespace_entry, well_formed
+    is_initial_user_namespace_entry, well_formed,
   ),
   proofs.operations.(after_all, after_any, every),
   proofs.table.(at_put, weaken),
@@ -37,7 +39,7 @@ let {pub} one_tree_after :
       at_most_one_initial_namespace :
         ∀ (u v : user_namespace_id) ->
           is_initial_user_namespace_entry (later.user_namespaces u) ->
-          is_initial_user_namespace_entry (later.user_namespaces v) -> u = v
+          is_initial_user_namespace_entry (later.user_namespaces v) -> u = v,
     ) :=
   opaque
     | now later ops same fits h ->
@@ -52,7 +54,7 @@ let {pub} one_tree_after :
             below := h.depths,
             first :=
               | (u : user_namespace_id)
-                (f : is_initial_user_namespace_entry (now.user_namespaces u)) -> f
+                (f : is_initial_user_namespace_entry (now.user_namespaces u)) -> f,
           )
         )
       )
@@ -69,7 +71,7 @@ let grown :
     first :
       ∀ (u : user_namespace_id) ->
         is_initial_user_namespace_entry (later u) ->
-        is_initial_user_namespace_entry (now u)
+        is_initial_user_namespace_entry (now u),
   )
 
 let still_grown :
@@ -101,7 +103,7 @@ let still_grown :
             ) (
               fits : (
                 every (new_space_fits start) m.0,
-                every (new_space_fits start) m.1
+                every (new_space_fits start) m.1,
               )
             ) (h : grown start.user_namespaces now.user_namespaces) ->
               after fits.1 (before fits.0 h)
@@ -137,7 +139,7 @@ let one_still_grown :
             fits : (
               unused : has_entry (start.user_namespaces m.u) -> 1 ≤ 0,
               fits   : valid_user_namespace_depth start.user_namespaces m.o,
-              below  : has_no_parent m.o -> 1 ≤ 0
+              below  : has_no_parent m.o -> 1 ≤ 0,
             )
           ) ->
             one_more_below
@@ -151,6 +153,9 @@ let one_still_grown :
             (h : grown start.user_namespaces now.user_namespaces) -> h
         ) (
           | (m : (f : open_file_id, o : open_file)) (fits : 0 = 0)
+            (h : grown start.user_namespaces now.user_namespaces) -> h
+        ) (
+          | (m : (u : user_namespace_id, map : uid_map)) (fits : 0 = 0)
             (h : grown start.user_namespaces now.user_namespaces) -> h
         ) op
 
@@ -190,7 +195,7 @@ let one_more_below :
                   impossible (
                     is_initial_user_namespace_entry (start x)
                   ) (has_parent none_above)
-            ) (h.first x)
+            ) (h.first x),
       )
 
 let one_tree :
@@ -208,7 +213,7 @@ let one_tree :
       at_most_one_initial_namespace :
         ∀ (u v : user_namespace_id) ->
           is_initial_user_namespace_entry (later u) ->
-          is_initial_user_namespace_entry (later v) -> u = v
+          is_initial_user_namespace_entry (later v) -> u = v,
     ) :=
   opaque
     | now later one h -> (
@@ -216,41 +221,47 @@ let one_tree :
         | (u : user_namespace_id) ->
           weaken (valid_user_namespace_depth now) (valid_user_namespace_depth later) (
             | (o : user_namespace) ->
-              below_in_both now later h.kept o.creator o.depth o.parent
+              below_in_both
+                now later h.kept o.creator o.depth o.creator_had_setfcap o.parent
           ) (later u) (h.below u),
       at_most_one_initial_namespace :=
         | (u v : user_namespace_id) (f : is_initial_user_namespace_entry (later u))
           (g : is_initial_user_namespace_entry (later v)) ->
-            one u v (h.first u f) (h.first v g)
+            one u v (h.first u f) (h.first v g),
     )
 
 let below_in_both :
   ∀ (now later : user_namespace_id -> option user_namespace) ->
     (∀ (u : user_namespace_id) -> has_entry (now u) -> later u = now u) ->
-    ∀ (creator : user_id) (depth : nat) (parent : option user_namespace_id) ->
+    ∀ (creator : user_id) (depth : nat) (had : bool)
+      (parent : option user_namespace_id) ->
     valid_user_namespace_depth now (
-      parent  := parent,
-      creator := creator,
-      depth   := depth
+      parent              := parent,
+      creator             := creator,
+      depth               := depth,
+      creator_had_setfcap := had,
     ) ->
     valid_user_namespace_depth later (
-      parent  := parent,
-      creator := creator,
-      depth   := depth
+      parent              := parent,
+      creator             := creator,
+      depth               := depth,
+      creator_had_setfcap := had,
     ) :=
   opaque
-    | now later kept creator depth parent ->
+    | now later kept creator depth had parent ->
       elim (
         | (parent : option user_namespace_id) ->
           valid_user_namespace_depth now (
-            parent  := parent,
-            creator := creator,
-            depth   := depth
+            parent              := parent,
+            creator             := creator,
+            depth               := depth,
+            creator_had_setfcap := had,
           ) ->
             valid_user_namespace_depth later (
-              parent  := parent,
-              creator := creator,
-              depth   := depth
+              parent              := parent,
+              creator             := creator,
+              depth               := depth,
+              creator_had_setfcap := had,
             )
       ) (| (h : depth = 0) -> h) (
         | (p : user_namespace_id) (h : depth_is_parent_plus_one depth (now p)) ->
@@ -282,8 +293,10 @@ let {pub} new_space_fits : linux_state -> operation -> type 0 :=
       | (m : (u : user_namespace_id, o : user_namespace)) -> (
         unused : has_entry (now.user_namespaces m.u) -> 1 ≤ 0,
         fits   : valid_user_namespace_depth now.user_namespaces m.o,
-        below  : has_no_parent m.o -> 1 ≤ 0
+        below  : has_no_parent m.o -> 1 ≤ 0,
       )
     ) (| (m : (f : file_table_id, o : file_table)) -> 0 = 0) (
       | (m : (f : file_table_id, o : file_table)) -> 0 = 0
-    ) (| (m : (f : open_file_id, o : open_file)) -> 0 = 0) op
+    ) (| (m : (f : open_file_id, o : open_file)) -> 0 = 0) (
+      | (m : (u : user_namespace_id, map : uid_map)) -> 0 = 0
+    ) op

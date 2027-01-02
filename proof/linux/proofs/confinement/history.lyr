@@ -7,10 +7,11 @@ let env.package.(
   model.container.(at_root, one_below, under),
   model.history.(syscall_transition, reachable),
   model.objects.(
-    namespace_kind, namespace, namespace_id, user_namespace, user_namespace_id, userns
+    namespace_kind, namespace, namespace_id, user_namespace, user_namespace_id, userns,
   ),
   model.state.(linux_state, the_user_namespace, id_used),
   model.table.(holds_if_present, has_entry, option, some, there_and, impossible),
+  model.uid_maps.(uid_map),
   model.well_formed.(user_namespace_within, well_formed),
   proofs.confinement.later.(kept, owned_by),
   proofs.table.(there_and_more),
@@ -35,7 +36,10 @@ let {pub} history_keeps :
             refl,
         owners :=
           | (k : namespace_kind) (n : namespace_id k) (u : user_namespace_id)
-            (h : owned_by k u (start.namespaces k n)) -> h
+            (h : owned_by k u (start.namespaces k n)) -> h,
+        maps :=
+          | (u : user_namespace_id) (there : has_entry (start.user_namespaces u))
+            (known : has_entry (start.uid_maps u)) -> refl,
       ) later past
 
 let kept_twice : ∀ (a b c : linux_state) -> kept a b -> kept b c -> kept a c := opaque
@@ -51,7 +55,22 @@ let kept_twice : ∀ (a b c : linux_state) -> kept a b -> kept b c -> kept a c :
         ) (h.spaces u there),
     owners :=
       | (k : namespace_kind) (n : namespace_id k) (u : user_namespace_id)
-        (mine : owned_by k u (a.namespaces k n)) -> g.owners k n u (h.owners k n u mine)
+        (mine : owned_by k u (a.namespaces k n)) ->
+          g.owners k n u (h.owners k n u mine),
+    maps :=
+      | (u : user_namespace_id) (there : has_entry (a.user_namespaces u))
+        (known : has_entry (a.uid_maps u)) ->
+          trans (
+            g.maps u (
+              carry (
+                | (e : option user_namespace) -> has_entry e
+              ) (symm (h.spaces u there)) there
+            ) (
+              carry (
+                | (e : option uid_map) -> has_entry e
+              ) (symm (h.maps u there known)) known
+            )
+          ) (h.maps u there known),
   )
 
 let {pub} outside_if_kept :
@@ -143,7 +162,7 @@ let {pub} under_before :
                 ) m.1.1
               ),
               trans (symm (same.spaces u there)) m.1.0,
-              m.1.1
+              m.1.1,
             )
       ) below
 
