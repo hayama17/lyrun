@@ -1,0 +1,9 @@
+#!/bin/bash
+# The lyr at REAL_LYR, except that build --out NAME.o gives the object. See cc.
+"$REAL_LYR" "$@" || exit
+if [ "$1" = build ] && [[ ${!#} = *.o ]]; then
+  out=${!#} size=$(stat -c %s /opt/nothing)
+  if cmp -s -n "$size" /opt/nothing "$out"; then
+    tail -c +$((size + 1)) "$out" >"$out.object" && mv "$out.object" "$out"
+  fi
+fi

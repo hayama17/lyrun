@@ -1,0 +1,9 @@
+#!/bin/sh
+# On Linux, lyr links a program that calls C at once, and takes nothing but an executable.
+# The tests link by themselves, as they do with what lyr makes on a Mac. So this stands in
+# for the cc of the machine in CI, and hands lyr one that does nothing, with the object
+# behind it. The lyr beside this file takes the object out again.
+case "$*" in
+"-no-pie /proc/self/fd/0 -o /proc/self/fd/1") cat /opt/nothing - ;;
+*) exec gcc "$@" ;;
+esac

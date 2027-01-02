@@ -23,9 +23,15 @@ jobs:
         run: |
           git clone --filter=blob:none --no-checkout https://github.com/lyren-lang/lyren.git ~/lyren
           cd ~/lyren && git checkout "$COMMIT" && ./x boot
+      # See .github/bin/cc. The machine is thrown away after the run.
+      - run: |
+          echo 'int main(void) { return 0; }' | gcc -x c -no-pie - -o /tmp/nothing
+          sudo cp /tmp/nothing /opt/nothing
+          sudo rm /usr/bin/cc && sudo cp .github/bin/cc /usr/bin/cc
       - run: |
           uname -srm
-          PATH="$PWD/.github/bin:$PATH" LYR=$(cat ~/lyren/.work/boot-path) ./test.sh
+          export REAL_LYR=$(cat ~/lyren/.work/boot-path) LYR=$PWD/.github/bin/lyr
+          PATH="$PATH:$PWD/.github/bin" ./test.sh
       # What observe.sh saw is the first thing to look at when it differs.
       - if: failure()
         run: tail -n +1 out/records/* || true
