@@ -10,12 +10,12 @@ let env.core.(
 let env.std.(proof.set.(decision), proof.truth.(and, or, when_true))
 
 let env.package.(
-  model.capable.(depth_of, is_capable),
+  model.capable.(user_namespace_depth_or_zero, check_capability),
   model.environment.(environment),
   model.objects.(
-    capability, credential, kind, namespace, namespace_id, sys_admin, sys_ptrace,
-    task_decided, task_id, task_life, task_object, user, user_decided, user_id,
-    user_namespace_id, userns_decided, uts
+    capability, credential, namespace_kind, namespace, namespace_id, sys_admin,
+    sys_ptrace, task_decided, task_id, task_entry, task_object, user, user_decided,
+    user_id, user_namespace_id, userns_decided, uts
   ),
   model.state.(linux_state),
   model.table.(option),
@@ -25,7 +25,7 @@ let env.package.(
 // namespace in the same call needs nothing else.
 let {pub} may_create_namespace :
   linux_state -> credential -> user_namespace_id -> bool :=
-  | now who owner -> is_capable now who sys_admin owner
+  | now who owner -> check_capability now who sys_admin owner
 
 // create_user_ns. No capability is needed.
 let {pub} may_create_user_namespace :
@@ -33,47 +33,54 @@ let {pub} may_create_user_namespace :
   | world now t who -> and (is_shallow_enough now who) (world.can_make_user_namespace t)
 
 let {pub} is_shallow_enough : linux_state -> credential -> bool :=
-  | now who -> no_more_than 32 (depth_of now.user_namespaces who.within)
+  | now who ->
+    no_more_than 32 (
+      user_namespace_depth_or_zero now.user_namespaces who.user_namespace_id
+    )
 
 // utsns_install and netns_install, for setns with a descriptor. Power over the target is
 // not enough: the task needs it where it is, too.
 let {pub} may_enter_namespace :
-  linux_state -> credential -> ∀ (k : kind) -> namespace_id k -> bool :=
+  linux_state -> credential -> ∀ (k : namespace_kind) -> namespace_id k -> bool :=
   | now who k n ->
-    and (has_power_over_namespace now who k n) (is_capable now who sys_admin who.within)
+    and (has_sys_admin_on_owner now who k n) (
+      check_capability now who sys_admin who.user_namespace_id
+    )
 
 // userns_install. Entering gives every capability there, so the own one is refused.
 let {pub} may_enter_user_namespace :
   environment -> linux_state -> task_id -> credential -> user_namespace_id -> bool :=
   | world now t who u ->
     and (
-      and (is_other u who.within) (is_capable now who sys_admin u)
-    ) (world.is_alone t)
+      and (
+        different_user_namespace u who.user_namespace_id
+      ) (check_capability now who sys_admin u)
+    ) (world.single_thread_and_private_fs t)
 
 // sethostname, for the UTS namespace of the task.
 let {pub} may_set_hostname : linux_state -> task_object -> bool :=
-  | now o -> has_power_over_namespace now o.credential uts (o.namespaces uts)
+  | now o -> has_sys_admin_on_owner now o.credential uts (o.namespaces uts)
 
 // Writing /proc/sys/kernel/hostname. The kernel compares the user and asks for no
 // capability, so root without any still may.
 let {pub} may_write_hostname_file : environment -> task_id -> credential -> bool :=
-  | world t who -> and (is_root who.user) (world.can_write_proc_sys t)
+  | world t who -> and (is_initial_user_root who.user) (world.can_write_proc_sys t)
 
 // Opening /proc/PID/ns/* of the task b.
-let {pub} may_open_namespaces :
+let {pub} may_open_task_namespace :
   environment -> linux_state -> task_id -> task_id -> bool :=
-  | world now a b -> and (may_inspect now a b) (world.shows_task a b)
+  | world now a b -> and (may_inspect_task now a b) (world.shows_task a b)
 
 // ptrace_may_access with PTRACE_MODE_READ_FSCREDS, and cap_ptrace_access_check.
-let {pub} may_inspect : linux_state -> task_id -> task_id -> bool :=
+let {pub} may_inspect_task : linux_state -> task_id -> task_id -> bool :=
   | now a b ->
-    with_credential (now.tasks a) (
+    check_active_task_credentials (now.tasks a) (
       | (who : credential) ->
-        with_credential (now.tasks b) (
+        check_active_task_credentials (now.tasks b) (
           | (whom : credential) ->
             or (is_same_task a b) (
               or (
-                is_capable now who sys_ptrace whom.within
+                check_capability now who sys_ptrace whom.user_namespace_id
               ) (may_inspect_as_peer who whom)
             )
         )
@@ -83,32 +90,34 @@ let {pub} may_inspect : linux_state -> task_id -> task_id -> bool :=
 let {pub} may_inspect_as_peer : credential -> credential -> bool :=
   | who whom ->
     and (is_same_user who.user whom.user) (
-      and (is_same_space who.within whom.within) (
-        covers_all whom.permitted who.effective
-      )
+      and (
+        same_user_namespace who.user_namespace_id whom.user_namespace_id
+      ) (required_capabilities_covered whom.permitted who.effective)
     )
 
-let {pub} has_power_over_namespace :
-  linux_state -> credential -> ∀ (k : kind) -> namespace_id k -> bool :=
+let {pub} has_sys_admin_on_owner :
+  linux_state -> credential -> ∀ (k : namespace_kind) -> namespace_id k -> bool :=
   | now who k n ->
     elim (| (o : option (namespace k)) -> bool) false (
-      | (o : namespace k) -> is_capable now who sys_admin o.owner
+      | (o : namespace k) ->
+        check_capability now who sys_admin o.owner_user_namespace_id
     ) (now.namespaces k n)
 
 // The user 0 of the first user namespace, whatever namespace the task is in.
-let {pub} is_root : user_id -> bool :=
+let {pub} is_initial_user_root : user_id -> bool :=
   | u -> is_same_user u (user 0)
 
-let with_credential : option task_life -> (credential -> bool) -> bool :=
+let check_active_task_credentials : option task_entry -> (credential -> bool) -> bool :=
   | entry check ->
-    elim (| (entry : option task_life) -> bool) false (
-      | (life : task_life) ->
-        elim (| (life : task_life) -> bool) (
+    elim (| (entry : option task_entry) -> bool) false (
+      | (life : task_entry) ->
+        elim (| (life : task_entry) -> bool) (
           | (o : task_object) -> check o.credential
         ) false life
     ) entry
 
-let {pub} covers_all : (capability -> bool) -> (capability -> bool) -> bool :=
+let {pub} required_capabilities_covered :
+  (capability -> bool) -> (capability -> bool) -> bool :=
   | needed held ->
     and (when_true (needed sys_admin) (held sys_admin) true) (
       when_true (needed sys_ptrace) (held sys_ptrace) true
@@ -122,18 +131,18 @@ let no_more_than : nat -> nat -> bool := elim (| (limit : nat) -> nat -> bool) (
 )
 
 let is_same_task : task_id -> task_id -> bool :=
-  | a b -> holds (task_decided a b)
+  | a b -> decision_to_bool (task_decided a b)
 
 let is_same_user : user_id -> user_id -> bool :=
-  | a b -> holds (user_decided a b)
+  | a b -> decision_to_bool (user_decided a b)
 
-let is_same_space : user_namespace_id -> user_namespace_id -> bool :=
-  | a b -> holds (userns_decided a b)
+let same_user_namespace : user_namespace_id -> user_namespace_id -> bool :=
+  | a b -> decision_to_bool (userns_decided a b)
 
-let {pub} is_other : user_namespace_id -> user_namespace_id -> bool :=
-  | a b -> when_true (is_same_space a b) false true
+let {pub} different_user_namespace : user_namespace_id -> user_namespace_id -> bool :=
+  | a b -> when_true (same_user_namespace a b) false true
 
-let holds : ∀ {a : type 0} -> decision a -> bool :=
+let decision_to_bool : ∀ {a : type 0} -> decision a -> bool :=
   | {a : type 0} (d : decision a) ->
     elim (| (d : decision a) -> bool) (| (h : a) -> true) (
       | (h : a -> 1 ≤ 0) -> false

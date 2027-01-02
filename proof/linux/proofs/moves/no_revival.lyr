@@ -5,68 +5,80 @@ let env.std.proof.truth.(by_case, either, left, right)
 
 let env.package.(
   model.objects.(task_id),
-  model.operations.(apply_all),
+  model.operations.(apply_operations),
   model.state.(
-    alive, held, is_active, linux_state, object, present, refers, running, unused
+    alive, held, task_entry_is_active, linux_state, object_id, id_used,
+    directly_references, running, id_unused
   ),
-  model.syscalls.(result),
+  model.syscalls.(syscall_result),
   model.table.(impossible),
-  model.well_formed.(refers_within),
-  proofs.calls.bounds.(bounds, makes_new, sealed, stays),
-  proofs.holding.(holds_together),
+  model.well_formed.(references_stay_in),
+  proofs.calls.bounds.(
+    syscall_postconditions, makes_new, sealed, syscall_preserves_task_reference_closure
+  ),
+  proofs.holding.(reference_closed_with_all_active_tasks),
   proofs.references.(each_reference, living_are_in, nothing_leads_nowhere),
   proofs.used.(creates_in_more),
 )
 
 let {pub} lived_before :
-  ∀ (now : linux_state) (r : result) ->
-    sealed (bounds (living_or_new now) now) r ->
-    ∀ (o : object) -> present now o -> alive (apply_all now r.work) o -> alive now o :=
+  ∀ (now : linux_state) (r : syscall_result) ->
+    sealed (syscall_postconditions (alive_or_unused now) now) r ->
+    ∀ (o : object_id) ->
+    id_used now o -> alive (apply_operations now r.operations) o -> alive now o :=
   opaque
     | now r h o there lives ->
       by_case (
         living_are_in (
-          apply_all now r.work
+          apply_operations now r.operations
         ) (
-          living_or_new now
+          alive_or_unused now
         ) (
           living_or_new_after now r h
         ).tasks (living_or_new_after now r h).closed o lives
       ) (| (h : alive now o) -> h) (
-        | (new : unused now o) -> impossible (alive now o) (new there)
+        | (new : id_unused now o) -> impossible (alive now o) (new there)
       )
 
 let living_or_new_after :
-  ∀ (now : linux_state) (r : result) ->
-    sealed (bounds (living_or_new now) now) r ->
-    holds_together (living_or_new now) (apply_all now r.work) := opaque
-      | now r h ->
-        stays (living_or_new now) now r h (
-          creates_in_more (unused now) (living_or_new now) (
-            | (o : object) (new : unused now o) -> right new
-          ) r.work (makes_new (living_or_new now) now r h)
-        ) (living_hold_together now)
+  ∀ (now : linux_state) (r : syscall_result) ->
+    sealed (syscall_postconditions (alive_or_unused now) now) r ->
+    reference_closed_with_all_active_tasks (alive_or_unused now) (
+      apply_operations now r.operations
+    ) :=
+  opaque
+    | now r h ->
+      syscall_preserves_task_reference_closure (alive_or_unused now) now r h (
+        creates_in_more (id_unused now) (alive_or_unused now) (
+          | (o : object_id) (new : id_unused now o) -> right new
+        ) r.operations (makes_new (alive_or_unused now) now r h)
+      ) (living_hold_together now)
 
-let {pub} living_or_new : linux_state -> object -> type 0 :=
-  | now o -> either (alive now o) (unused now o)
+let {pub} alive_or_unused : linux_state -> object_id -> type 0 :=
+  | now o -> either (alive now o) (id_unused now o)
 
 let living_hold_together :
-  ∀ (now : linux_state) -> holds_together (living_or_new now) now := opaque
-    | now -> (
-      closed :=
-        | (o : object) (h : living_or_new now o) ->
-          by_case h (
-            | (lives : alive now o) ->
-              each_reference now (living_or_new now) o (
-                | (b : object) (edge : refers now o b) -> left (held (lives, edge))
-              )
-          ) (
-            | (new : unused now o) ->
-              nothing_leads_nowhere (living_or_new now) now o (
-                | (there : present now o) ->
-                  impossible (refers_within (living_or_new now) now o) (new there)
-              )
-          ),
-      tasks :=
-        | (x : task_id) (runs : is_active (now.tasks x)) -> left (running runs)
-    )
+  ∀ (now : linux_state) ->
+    reference_closed_with_all_active_tasks (alive_or_unused now) now := opaque
+      | now -> (
+        closed :=
+          | (o : object_id) (h : alive_or_unused now o) ->
+            by_case h (
+              | (lives : alive now o) ->
+                each_reference now (alive_or_unused now) o (
+                  | (b : object_id) (edge : directly_references now o b) ->
+                    left (held (lives, edge))
+                )
+            ) (
+              | (new : id_unused now o) ->
+                nothing_leads_nowhere (alive_or_unused now) now o (
+                  | (there : id_used now o) ->
+                    impossible (
+                      references_stay_in (alive_or_unused now) now o
+                    ) (new there)
+                )
+            ),
+        tasks :=
+          | (x : task_id) (runs : task_entry_is_active (now.tasks x)) ->
+            left (running runs)
+      )

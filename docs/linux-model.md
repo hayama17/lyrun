@@ -57,7 +57,7 @@ flowchart LR
     User -->|parent| User
 ```
 
-矢印は `model/state.lyr` の `refers` が持つ 8 種類の参照で、これ以外に参照は無い。`k` は `uts` か `network` である。
+矢印は `model/state.lyr` の `directly_references` が持つ 8 種類の参照で、これ以外に参照は無い。`k` は `uts` か `network` である。
 Task を指す矢印は無い。Task は、参照されて生きるのではなく、動いているから生きている。
 
 ## Linux との対応
@@ -108,18 +108,18 @@ Task を指す矢印は無い。Task は、参照されて生きるのではな�
 
 - 表に何も無い ID が、まだ使われていない ID である。一度使った ID は、どの種類でも表に残る
 - 終了した Task は `finished` として残る。これは Linux に無い、モデルだけの記録である。使われていない ID との区別にだけ使う
-- `living_are_present`: `well_formed` な状態では、`alive` なオブジェクトは必ず存在する。解放後の参照が無いことに当たる
+- `alive_implies_id_used`: `well_formed` な状態では、`alive` なオブジェクトは必ず存在する。解放後の参照が無いことに当たる
 
 `alive` は、Linux でオブジェクトが残る条件より狭い。Linux では、bind mount や、送信中でまだ受け取られていない fd も、オブジェクトを生かす。
 そのため「`alive` なら残っている」は言えるが、「`alive` でないから解放された」は、これらが無い場合に限る。
 
 ### 途中も生きていたか
 
-最後の状態で `alive` でも、途中もずっと生きていたとは限らない。基本の更新だけなら、死んだ Namespace を開き直して生き返らせることができる（`updates_can_revive`）。
+最後の状態で `alive` でも、途中もずっと生きていたとは限らない。基本の更新だけなら、死んだ Namespace を開き直して生き返らせることができる（`raw_updates_can_revive_namespace`）。
 しかもその最後の状態は、正しい順序で作った状態と等しい。最後の状態を見ても、違いは分からない。
 
 Linux では、参照カウントが 0 になった実体は戻らない。たとえば [`maybe_get_net`](https://github.com/torvalds/linux/blob/v6.12/include/net/net_namespace.h) は、0 なら取得に失敗する。
-モデルでは、これを更新の条件や `well_formed` には入れない。次の定理として、`theorems/lasting.lyr` の `gone_for_good` で証明した。
+モデルでは、これを更新の条件や `well_formed` には入れない。次の定理として、`theorems/lasting.lyr` の `reachable_cannot_revive_used_id` で証明した。
 
 > 1 ステップの後に生きているものは、直前にも生きていたか、そのステップで作られたものである
 
@@ -135,7 +135,7 @@ Linux では、参照カウントが 0 になった実体は戻らない。た�
 | --- | --- | --- |
 | LinuxState | 使った ID を表に残す | できた |
 | Environment | 新しい ID の候補を示す。使用済みの候補は syscall が拒む | できた |
-| syscall の列 | 同じ ID が 2 度作られないことを、定理として示す | できた（`made_only_once`） |
+| syscall の列 | 同じ ID が 2 度作られないことを、定理として示す | できた（`syscall_creates_only_previously_unused_ids`） |
 
 候補が使用済みかどうかは、状態の表から判定する。
 
@@ -158,7 +158,7 @@ PID の番号は、Linux で実際に再利用される。PID は ID ではな�
 | `well_formed` な状態がある。空の状態と、起動直後の小さな Linux | `empty_is_well_formed`、`booted_is_well_formed` |
 | `well_formed` でない状態も書ける。無いものを指す Task | `dangling_is_not_well_formed` |
 | 全部を共有する 2 つの Task は、何も隔離されていないが `well_formed` である | `sharing_is_well_formed` |
-| 参照のグラフと `well_formed` の定義は食い違わない | `follow` |
+| 参照のグラフと `well_formed` の定義は食い違わない | `reference_target_in_set` |
 
 ### 更新ごとの保存
 
@@ -167,31 +167,31 @@ PID の番号は、Linux で実際に再利用される。PID は ID ではな�
 | 更新 | 使う場面 | `well_formed` が保たれる条件 |
 | --- | --- | --- |
 | `put_task` | `clone`、`setns`、`unshare`、権限を捨てる | 新しい値の参照先がすべてある |
-| `end_task` | 終了 | 無し |
+| `mark_task_finished` | 終了 | 無し |
 | `put_namespace` | Namespace を作る、ホスト名を変える | 所有者がある |
-| `add_user_namespace` | User Namespace を作る | ID がまだ使われておらず、深さが親と合う。親が無いなら、ほかに親の無いものが無い |
+| `put_user_namespace` | User Namespace を作る | ID がまだ使われておらず、深さが親と合う。親が無いなら、ほかに親の無いものが無い |
 | `put_file_table` | fd を開く、閉じる、送る、表をコピーする | 指しているファイルがすべてある |
 | `put_open_file` | ファイルを開く、読み進める | 指している先がある |
 
-syscall ごとの保存は、`theorems/lasting.lyr` の `always_well_formed` で証明した。
+syscall ごとの保存は、`theorems/lasting.lyr` の `reachable_preserves_well_formed` で証明した。
 
 ### 到達できる状態との違い
 
 `well_formed` は、参照の構造が正しいことだけを言う。起動直後の状態から syscall を重ねて到達できる、とは言わない。
 たとえば、effective が permitted を超える Credential を持つ状態も `well_formed` である。Linux では、この状態には到達できない。
 
-到達できる状態は、`model/history.lyr` の `reachable` で帰納的に定義した。`well_formed` な状態から到達できる状態は、`well_formed` である（`always_well_formed`）。下の例が示しているのは `well_formed` までで、到達できることは示していない。起動の例（`examples/launch/`）だけは、起動直後の状態から到達できることを示している。
+到達できる状態は、`model/history.lyr` の `reachable` で帰納的に定義した。`well_formed` な状態から到達できる状態は、`well_formed` である（`reachable_preserves_well_formed`）。下の例が示しているのは `well_formed` までで、到達できることは示していない。起動の例（`examples/launch/`）だけは、起動直後の状態から到達できることを示している。
 
 ### 共有、コピー、寿命の例
 
 | 例 | 結果 | 名前 |
 | --- | --- | --- |
-| fd table を共有し、片方がファイルを開く | もう片方にも見える | `shared_table_shows_it` |
-| fd table をコピーし、片方がファイルを開く | もう片方には見えない | `copied_table_does_not` |
+| fd table を共有し、片方がファイルを開く | もう片方にも見える | `new_descriptor_visible_in_shared_table` |
+| fd table をコピーし、片方がファイルを開く | もう片方には見えない | `new_descriptor_absent_from_copied_table` |
 | fd table をコピーし、片方が読み進める | もう片方の位置も進む | `copied_table_shares_position` |
 | Namespace に居る最後の Task が終わる | Namespace は `alive` でなくなる | `namespace_ends_with_its_task` |
 | 終わる前に、ほかの Task が fd を開いていた | 開く前、開いた後、終わった後のどの状態でも `alive` | `descriptor_keeps_namespace` |
-| 終わった後に、ほかの Task が fd を開く。Linux では起きない | 生き返る。最後の状態は上の例と等しい | `updates_can_revive` |
+| 終わった後に、ほかの Task が fd を開く。Linux では起きない | 生き返る。最後の状態は上の例と等しい | `raw_updates_can_revive_namespace` |
 
 ## Access Control
 
@@ -199,7 +199,7 @@ syscall ごとの保存は、`theorems/lasting.lyr` の `always_well_formed` で
 
 ### capability が届く範囲
 
-`capable` は、Task が User Namespace に対して capability を持つ理由を表す。理由は 3 つしかない。
+`has_capability` は、Task が User Namespace に対して capability を持つ理由を表す。理由は 3 つしかない。
 
 | 理由 | 意味 |
 | --- | --- |
@@ -207,14 +207,14 @@ syscall ごとの保存は、`theorems/lasting.lyr` の `always_well_formed` で
 | `as_creator` | 自分が作った子の User Namespace では、すべての capability を持つ。作った場所に居る間だけである |
 | `from_above` | 親に対して持つ capability は、子に対しても持つ |
 
-`is_capable` は、Linux の [`cap_capable`](https://github.com/torvalds/linux/blob/v6.12/security/commoncap.c) と同じように、親をたどって答えを計算する。次のことを証明した。
+`check_capability` は、Linux の [`cap_capable`](https://github.com/torvalds/linux/blob/v6.12/security/commoncap.c) と同じように、親をたどって答えを計算する。次のことを証明した。
 
 | 証明したこと | 名前 |
 | --- | --- |
-| 計算が「持つ」と答えたら、必ず理由がある | `has_reason` |
-| `well_formed` な状態では、理由があれば計算も「持つ」と答える | `reason_is_found` |
-| capability は、自分より浅い User Namespace には届かない | `only_from_above`、`powerless_above` |
-| User Namespace を作ったユーザーは、そこですべての capability を持つ | `maker_is_capable` |
+| 計算が「持つ」と答えたら、必ず理由がある | `check_capability_sound` |
+| `well_formed` な状態では、理由があれば計算も「持つ」と答える | `check_capability_complete` |
+| capability は、自分より浅い User Namespace には届かない | `only_from_above`、`check_rejects_shallower_namespace` |
+| User Namespace を作ったユーザーは、そこですべての capability を持つ | `creator_has_capability` |
 
 `cap_capable` は、深さを比べて途中で打ち切る。モデルの計算には、この打ち切りが無い。`only_from_above` から、打ち切っても答えが変わらないことが分かる。
 
@@ -225,14 +225,14 @@ syscall ごとの保存は、`theorems/lasting.lyr` の `always_well_formed` で
 | `may_create_namespace` | [`unshare_nsproxy_namespaces`](https://github.com/torvalds/linux/blob/v6.12/kernel/nsproxy.c) | 所有者になる User Namespace に `CAP_SYS_ADMIN` を持つ | 無し |
 | `may_create_user_namespace` | [`create_user_ns`](https://github.com/torvalds/linux/blob/v6.12/kernel/user_namespace.c) | 今居る所の深さが 32 以下 | `can_make_user_namespace` |
 | `may_enter_namespace` | [`utsns_install`](https://github.com/torvalds/linux/blob/v6.12/kernel/utsname.c)、[`netns_install`](https://github.com/torvalds/linux/blob/v6.12/net/core/net_namespace.c) | 移る先の所有者と、今居る User Namespace の両方に `CAP_SYS_ADMIN` を持つ | 無し |
-| `may_enter_user_namespace` | [`userns_install`](https://github.com/torvalds/linux/blob/v6.12/kernel/user_namespace.c) | 今居る所ではなく、移る先に `CAP_SYS_ADMIN` を持つ | `is_alone` |
+| `may_enter_user_namespace` | [`userns_install`](https://github.com/torvalds/linux/blob/v6.12/kernel/user_namespace.c) | 今居る所ではなく、移る先に `CAP_SYS_ADMIN` を持つ | `single_thread_and_private_fs` |
 | `may_set_hostname` | [`sethostname`](https://github.com/torvalds/linux/blob/v6.12/kernel/sys.c) | 自分の UTS Namespace の所有者に `CAP_SYS_ADMIN` を持つ | 無し |
 | `may_write_hostname_file` | [`test_perm`](https://github.com/torvalds/linux/blob/v6.12/fs/proc/proc_sysctl.c) | ユーザーが、最初の User Namespace の 0 番である | `can_write_proc_sys` |
-| `may_open_namespaces` | [`__ptrace_may_access`](https://github.com/torvalds/linux/blob/v6.12/kernel/ptrace.c)、[`cap_ptrace_access_check`](https://github.com/torvalds/linux/blob/v6.12/security/commoncap.c) | 自分自身か、`CAP_SYS_PTRACE` を持つか、対等な相手である | `shows_task` |
+| `may_open_task_namespace` | [`__ptrace_may_access`](https://github.com/torvalds/linux/blob/v6.12/kernel/ptrace.c)、[`cap_ptrace_access_check`](https://github.com/torvalds/linux/blob/v6.12/security/commoncap.c) | 自分自身か、`CAP_SYS_PTRACE` を持つか、対等な相手である | `shows_task` |
 
 「対等な相手」とは、ユーザーと User Namespace が同じで、相手の permitted をすべて自分の effective に持つことである。
 
-Environment は断ることしかできない。状態が断ったものを、Environment が許すことはない。`/proc/PID/ns` については `opening_needs_power` で証明した。ほかの判定も同じ形で書いてある。
+Environment は断ることしかできない。状態が断ったものを、Environment が許すことはない。`/proc/PID/ns` については `may_open_requires_inspection_permission` で証明した。ほかの判定も同じ形で書いてある。
 
 ### 分かったこと
 
@@ -242,8 +242,8 @@ Environment は断ることしかできない。状態が断ったものを、En
 | --- | --- |
 | 権限が無くても User Namespace は作れる。その中になら UTS Namespace も作れる | `makes_a_user_namespace`、`makes_a_uts_namespace_there` |
 | 作った UTS Namespace への権限があっても、外からは入れない | `uts_namespace_is_closed` |
-| 先に User Namespace に入れば、入れる | `user_namespace_is_open`、`then_it_may_enter` |
-| 中ではすべての capability を持つが、ホストの名前は変えられず、ホストの UTS Namespace にも入れない | `host_keeps_its_hostname`、`host_stays_closed` |
+| 先に User Namespace に入れば、入れる | `user_namespace_is_open`、`uts_entry_preconditions_hold` |
+| 中ではすべての capability を持つが、ホストの名前は変えられず、ホストの UTS Namespace にも入れない | `host_sethostname_permission_denied`、`host_uts_entry_permission_denied` |
 | capability をすべて捨てた root は `sethostname` を呼べない。しかし `/proc/sys/kernel/hostname` には書ける | `root_needs_no_capability_for_the_file` |
 | capability を捨てた root は、全権の root の `/proc/PID/ns` を開けない。同じように捨てた root のものは開ける | `only_equals_are_open` |
 
@@ -256,19 +256,19 @@ Environment は断ることしかできない。状態が断ったものを、En
 
 - pidfd を渡す `setns`。複数の Namespace に 1 度で移れる
 - LSM による判定。Environment が断る場合として扱う
-- 実際の判定の順番と、返すエラー番号。`step` を書くときに決める
+- 実際の判定の順番と、返すエラー番号。`evaluate_syscall` を書くときに決める
 
 ## Operational Semantics
 
 `model/syscalls.lyr` にある。
 
 ```
-step  : environment -> linux_state -> task_id -> syscall -> (answer, work)
-after = work を順に適用した状態
+evaluate_syscall    : environment -> linux_state -> task_id -> syscall -> (outcome, operations)
+state_after_syscall = operations を順に適用した状態
 ```
 
-`work` は操作の列である。操作は状態の変化の報告ではなく、原因である。そのため、操作の無い変化は起こらない。
-失敗したときも `work` を返せる。「失敗したら状態は変わらない」は、型では決めていない。
+`operations` は操作の列である。操作は状態の変化の報告ではなく、原因である。そのため、操作の無い変化は起こらない。
+失敗したときも `operations` を返せる。「失敗したら状態は変わらない」は、型では決めていない。
 
 ### syscall と Linux の対応
 
@@ -289,20 +289,20 @@ after = work を順に適用した状態
 
 ### 証明したこと
 
-どれも、あらゆる Environment と、あらゆる syscall の列について成り立つ。`reachable start later` は、`start` から syscall を何回か呼んで `later` に着けることを表す。
+どれも、あらゆる Environment と、あらゆる syscall の列について成り立つ。`reachable start later` は、`start` から syscall を 0 回以上呼んで `later` に着けることを表す。1 回ずつのつながりは `syscall_transition` で、状態の変わらない失敗も 1 回に数える。
 
 | 定理 | 意味 |
 | --- | --- |
-| `always_well_formed` | 参照の正しい状態から始めれば、参照は壊れない |
-| `gone_for_good` | 一度死んだオブジェクトは、生き返らない |
-| `made_only_once` | 一度使った ID で、新しいオブジェクトは作られない |
-| `a_rename_is_always_written` | 許された `sethostname` は、元の名前が同じでも必ず書く |
-| `stays` と `a_call_is_bounded` | 下に書く「閉じた集合」の外には出ない |
+| `reachable_preserves_well_formed` | 参照の正しい状態から始めれば、参照は壊れない |
+| `reachable_cannot_revive_used_id` | 一度死んだオブジェクトは、生き返らない |
+| `syscall_creates_only_previously_unused_ids` | 一度使った ID で、新しいオブジェクトは作られない |
+| `permitted_sethostname_emits_write` | 許された `sethostname` は、元の名前が同じでも必ず書く |
+| `syscall_preserves_task_reference_closure` と `a_call_is_bounded` | 下に書く「閉じた集合」の外には出ない |
 
-`gone_for_good` から、2 つの時点で生きているオブジェクトは、その間も生きていたと言える。
+`reachable_cannot_revive_used_id` から、2 つの時点で生きているオブジェクトは、その間も生きていたと言える。
 「途中も生きていたか」を別に記録する必要は無くなった。
 
-`stays` は、隔離性の証明の土台になる。次の 2 つを満たすオブジェクトの集合を考える。
+`syscall_preserves_task_reference_closure` は、隔離性の証明の土台になる。次の 2 つを満たすオブジェクトの集合を考える。
 
 - 動いている Task を、すべて含む
 - 中のオブジェクトが参照するものも、すべて含む
@@ -313,7 +313,7 @@ syscall が作るものもこの集合に入るなら、どの syscall の後で
 
 証明は次の順に積み上がる。
 
-1. `proofs/calls/rules.lyr`: syscall ごとに示すこと（`sound`）。同じフォルダのほかのファイルが、それを 1 つずつ示す
+1. `proofs/calls/rules.lyr`: syscall ごとに示すこと（`syscall_proof_obligations`）。同じフォルダのほかのファイルが、それを 1 つずつ示す
 2. `proofs/calls/bounds.lyr`: どの syscall でも同じ形になる結論。`every_call.lyr` が、全 syscall をまとめる
 3. `proofs/moves/`: 呼び出し 1 回で保たれること
 4. `theorems/lasting.lyr`: 呼び出しの列についての定理
@@ -321,7 +321,7 @@ syscall が作るものもこの集合に入るなら、どの syscall の後で
 ### ID は Environment が選び、使用済みなら失敗する
 
 前の設計では、「Environment は使われていない ID を選ぶ」と仮定するつもりだった。今は仮定していない。
-Environment は候補を `offered` で示すだけである。候補が使用済みなら、syscall は資源が足りないときと同じように失敗する。
+Environment は候補を `candidates` で示すだけである。候補が使用済みなら、syscall は資源が足りないときと同じように失敗する。
 
 - 定理に前提が要らなくなり、すべての Environment で成り立つ
 - 前提を満たす Environment が無くて、定理が空振りになる心配も無い
@@ -339,7 +339,7 @@ Linux は、空いている中で最小の fd を選ぶ。モデルは、空い�
 
 「操作の列に無いオブジェクトは変わらない」だけでは、同じ値での上書きの記録漏れが見つからない。仮に「同じ名前なら操作を出さない」と `sethostname` を定義しても、次の状態は正しくなるからだ。これは 2 段階で防ぐ。
 
-- **モデルの中:** `a_rename_is_always_written` が、元の名前が何であっても書く操作が出ることを示す。上の誤った定義では証明できない。[Linux のソース](https://github.com/torvalds/linux/blob/v6.12/kernel/sys.c)も、元の名前と比べずに書き込む
+- **モデルの中:** `permitted_sethostname_emits_write` が、元の名前が何であっても書く操作が出ることを示す。上の誤った定義では証明できない。[Linux のソース](https://github.com/torvalds/linux/blob/v6.12/kernel/sys.c)も、元の名前と比べずに書き込む
 - **モデルの外:** ソースとの対応と、実機での試験で確かめる
 
 操作の列が Linux と一致することは、モデルの中では証明できない。ここは信頼する部分である。
@@ -374,7 +374,7 @@ Linux は、空いている中で最小の fd を選ぶ。モデルは、空い�
 
 Environment は、状態が変わると変わりうる。たとえば `/proc` を付け替えると、見える Task が変わる。そのため、次のようにする。
 
-- `step` の引数として、**1 ステップごとに**渡す。`linux_state` の中には置かない
+- `evaluate_syscall` の引数として、**1 ステップごとに**渡す。`linux_state` の中には置かない
 - ずっと変わらないとは仮定しない。定理に要る場合は、「どのステップでも、その時の状態に対してこう答える」という前提として書く
 
 前のモデルは `may_open` を状態の中に置き、どの操作でも変わらないとしていた。これは、書かれていない仮定だった。

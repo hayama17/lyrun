@@ -4,18 +4,19 @@ let env.core.universe.(type)
 let env.package.(
   model.environment.(environment),
   model.objects.(task_id,   task_object),
-  model.state.(linux_state, object),
-  model.syscalls.(answer_to, esrch, step, syscall),
+  model.state.(linux_state, object_id),
+  model.syscalls.(dispatch_syscall, esrch, evaluate_syscall, syscall),
   proofs.calls.answer.(answer_is_bounded),
-  proofs.calls.bounds.(bounds, nothing_is_bounded, sealed),
+  proofs.calls.bounds.(syscall_postconditions, nothing_is_bounded, sealed),
   proofs.calls.each_call.(by_running),
 )
 
 let {pub} a_call_is_bounded :
-  ∀ (set : object -> type 0) (now : linux_state) (world : environment) (t : task_id)
+  ∀ (set : object_id -> type 0) (now : linux_state) (world : environment) (t : task_id)
       (call : syscall) ->
-    sealed (bounds set now) (step world now t call) := opaque
-      | set now world t call ->
-        by_running (sealed (bounds set now)) now t (
-          | (o : task_object) -> answer_to world now t o call
-        ) (nothing_is_bounded set now esrch) (answer_is_bounded set world now t call)
+    sealed (syscall_postconditions set now) (evaluate_syscall world now t call) :=
+  opaque
+    | set now world t call ->
+      by_running (sealed (syscall_postconditions set now)) now t (
+        | (o : task_object) -> dispatch_syscall world now t o call
+      ) (nothing_is_bounded set now esrch) (answer_is_bounded set world now t call)

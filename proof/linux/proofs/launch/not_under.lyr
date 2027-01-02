@@ -5,9 +5,11 @@ let env.std.(proof.path.(symm), proof.truth.(carry))
 
 let env.package.(
   model.container.(under),
-  model.objects.(kind, namespace, namespace_id, user_namespace, user_namespace_id),
-  model.state.(linux_state, present, the_namespace, the_user_namespace, unused),
-  model.table.(if_there, is_there, option, some, there_and),
+  model.objects.(
+    namespace_kind, namespace, namespace_id, user_namespace, user_namespace_id
+  ),
+  model.state.(linux_state, id_used, the_namespace, the_user_namespace, id_unused),
+  model.table.(holds_if_present, has_entry, option, some, there_and),
   model.well_formed.(well_formed),
   proofs.confinement.history.(parent_is_there),
   proofs.confinement.outside.(outside),
@@ -17,9 +19,9 @@ let {pub} is_outside :
   ∀ (now : linux_state) ->
     well_formed now ->
     ∀ (root : user_namespace_id) ->
-    unused now (the_user_namespace root) ->
-    ∀ (k : kind) (n : namespace_id k) ->
-    present now (the_namespace (k := k, n := n)) -> outside now root k n := opaque
+    id_unused now (the_user_namespace root) ->
+    ∀ (k : namespace_kind) (n : namespace_id k) ->
+    id_used now (the_namespace (k := k, n := n)) -> outside now root k n := opaque
       | now h root new k n there ->
         if_owner_is_there now h root new k (now.namespaces k n) there (
           h.references (the_namespace (k := k, n := n))
@@ -29,48 +31,57 @@ let if_owner_is_there :
   ∀ (now : linux_state) ->
     well_formed now ->
     ∀ (root : user_namespace_id) ->
-    unused now (the_user_namespace root) ->
-    ∀ (k : kind) (e : option (namespace k)) ->
-    is_there e ->
-    if_there (| (o : namespace k) -> present now (the_user_namespace o.owner)) e ->
-    there_and (| (o : namespace k) -> under now root o.owner -> 1 ≤ 0) e := opaque
-      | now h root new k e ->
-        elim (
-          | (e : option (namespace k)) ->
-            is_there e ->
-              if_there (
-                | (o : namespace k) -> present now (the_user_namespace o.owner)
-              ) e ->
-              there_and (| (o : namespace k) -> under now root o.owner -> 1 ≤ 0) e
-        ) (| (none : 1 ≤ 0) (q : 0 = 0) -> none) (
-          | (o : namespace k) (yes : 0 = 0)
-            (owner : is_there (now.user_namespaces o.owner))
-            (below : under now root o.owner) ->
-              new (root_is_there now root h o.owner below owner)
-        ) e
+    id_unused now (the_user_namespace root) ->
+    ∀ (k : namespace_kind) (e : option (namespace k)) ->
+    has_entry e ->
+    holds_if_present (
+      | (o : namespace k) -> id_used now (the_user_namespace o.owner_user_namespace_id)
+    ) e ->
+    there_and (
+      | (o : namespace k) -> under now root o.owner_user_namespace_id -> 1 ≤ 0
+    ) e :=
+  opaque
+    | now h root new k e ->
+      elim (
+        | (e : option (namespace k)) ->
+          has_entry e ->
+            holds_if_present (
+              | (o : namespace k) ->
+                id_used now (the_user_namespace o.owner_user_namespace_id)
+            ) e ->
+            there_and (
+              | (o : namespace k) -> under now root o.owner_user_namespace_id -> 1 ≤ 0
+            ) e
+      ) (| (none : 1 ≤ 0) (q : 0 = 0) -> none) (
+        | (o : namespace k) (yes : 0 = 0)
+          (owner : has_entry (now.user_namespaces o.owner_user_namespace_id))
+          (below : under now root o.owner_user_namespace_id) ->
+            new (root_is_there now root h o.owner_user_namespace_id below owner)
+      ) e
 
 let root_is_there :
   ∀ (now : linux_state) (root : user_namespace_id) ->
     well_formed now ->
     ∀ (u : user_namespace_id) ->
-    under now root u -> is_there (now.user_namespaces u) ->
-    is_there (now.user_namespaces root) := opaque
+    under now root u -> has_entry (now.user_namespaces u) ->
+    has_entry (now.user_namespaces root) := opaque
       | now root h u below ->
         elim (
           | (u : user_namespace_id) (below : under now root u) ->
-            is_there (now.user_namespaces u) -> is_there (now.user_namespaces root)
+            has_entry (now.user_namespaces u) -> has_entry (now.user_namespaces root)
         ) (
           | {u : user_namespace_id} (here : root = u)
-            (there : is_there (now.user_namespaces u)) ->
+            (there : has_entry (now.user_namespaces u)) ->
               carry (
-                | (v : user_namespace_id) -> is_there (now.user_namespaces v)
+                | (v : user_namespace_id) -> has_entry (now.user_namespaces v)
               ) (symm here) there
         ) (
           | {u p : user_namespace_id} {o : user_namespace}
             (m : (under now root p, now.user_namespaces u = some o, o.parent = some p))
             (
               known :
-                is_there (now.user_namespaces p) -> is_there (now.user_namespaces root)
-            ) (there : is_there (now.user_namespaces u)) ->
+                has_entry (now.user_namespaces p) ->
+                  has_entry (now.user_namespaces root)
+            ) (there : has_entry (now.user_namespaces u)) ->
               known (parent_is_there now h u p o m.1.0 m.1.1)
         ) below

@@ -7,75 +7,80 @@ let env.std.(proof.path.(symm), proof.truth.(carry))
 let env.package.(
   model.access.(may_set_hostname),
   model.environment.(environment),
-  model.objects.(active, hostname, namespace, task_id, task_life, task_object, uts),
+  model.objects.(active, hostname, namespace, task_id, task_entry, task_object, uts),
   model.operations.(one, write_namespace),
   model.state.(linux_state),
   model.syscalls.(
-    answer_to, ask, done, eperm, errno, esrch, find, if_running, rename, result,
-    sethostname, step
+    dispatch_syscall, require_condition_or_fail, succeed_with_operations, eperm, errno,
+    esrch, require_entry_or_fail, with_active_caller, evaluate_hostname_write,
+    syscall_result, sethostname, evaluate_syscall
   ),
   model.table.(none, option, some),
 )
 
-let {pub} a_rename_is_always_written :
+let {pub} permitted_sethostname_emits_write :
   ∀ (world : environment) (now : linux_state) (t : task_id) (o : task_object)
       (old : namespace uts) (new : hostname) ->
     now.tasks t = some (active o) -> now.namespaces uts (o.namespaces uts) = some old ->
     may_set_hostname now o = true ->
-    step world now t (
+    evaluate_syscall world now t (
       sethostname new
-    ) = done (
+    ) = succeed_with_operations (
       one (
         write_namespace (
           k := uts,
           n := o.namespaces uts,
-          o := (owner := old.owner, content := new)
+          o := (owner_user_namespace_id := old.owner_user_namespace_id, content := new)
         )
       )
     ) :=
   opaque
     | world now t o old new runs there ok ->
       found_running now t o (
-        | (o : task_object) -> answer_to world now t o (sethostname new)
+        | (o : task_object) -> dispatch_syscall world now t o (sethostname new)
       ) (
-        done (
+        succeed_with_operations (
           one (
             write_namespace (
               k := uts,
               n := o.namespaces uts,
-              o := (owner := old.owner, content := new)
+              o := (
+                owner_user_namespace_id := old.owner_user_namespace_id,
+                content                 := new
+              )
             )
           )
         )
       ) runs (rename_writes now o old new eperm (may_set_hostname now o) there ok)
 
 let found_running :
-  ∀ (now : linux_state) (t : task_id) (o : task_object) (go : task_object -> result)
-      (r : result) ->
-    now.tasks t = some (active o) -> go o = r -> if_running now t go = r := opaque
-      | now t o go r runs same ->
-        carry (
-          | (entry : option task_life) ->
-            find (
-              elim (| (entry : option task_life) -> option task_object) none (
-                | (life : task_life) ->
-                  elim (
-                    | (life : task_life) -> option task_object
-                  ) (| (o : task_object) -> some o) none life
-              ) entry
-            ) esrch go = r
-        ) (symm runs) same
+  ∀ (now : linux_state) (t : task_id) (o : task_object)
+      (go : task_object -> syscall_result) (r : syscall_result) ->
+    now.tasks t = some (active o) -> go o = r -> with_active_caller now t go = r :=
+  opaque
+    | now t o go r runs same ->
+      carry (
+        | (entry : option task_entry) ->
+          require_entry_or_fail (
+            elim (| (entry : option task_entry) -> option task_object) none (
+              | (life : task_entry) ->
+                elim (
+                  | (life : task_entry) -> option task_object
+                ) (| (o : task_object) -> some o) none life
+            ) entry
+          ) esrch go = r
+      ) (symm runs) same
 
 let rename_writes :
   ∀ (now : linux_state) (o : task_object) (old : namespace uts) (new : hostname)
       (why : errno) (allowed : bool) ->
     now.namespaces uts (o.namespaces uts) = some old -> allowed = true ->
-    rename now o new why allowed = done (
+    evaluate_hostname_write now o new why allowed = succeed_with_operations (
       one (
         write_namespace (
           k := uts,
           n := o.namespaces uts,
-          o := (owner := old.owner, content := new)
+          o := (owner_user_namespace_id := old.owner_user_namespace_id, content := new)
         )
       )
     ) :=
@@ -83,47 +88,59 @@ let rename_writes :
     | now o old new why allowed there ok ->
       carry (
         | (x : option (namespace uts)) ->
-          find x esrch (
+          require_entry_or_fail x esrch (
             | (old : namespace uts) ->
-              ask allowed why (
-                done (
+              require_condition_or_fail allowed why (
+                succeed_with_operations (
                   one (
                     write_namespace (
                       k := uts,
                       n := o.namespaces uts,
-                      o := (owner := old.owner, content := new)
+                      o := (
+                        owner_user_namespace_id := old.owner_user_namespace_id,
+                        content                 := new
+                      )
                     )
                   )
                 )
               )
-          ) = done (
+          ) = succeed_with_operations (
             one (
               write_namespace (
                 k := uts,
                 n := o.namespaces uts,
-                o := (owner := old.owner, content := new)
+                o := (
+                  owner_user_namespace_id := old.owner_user_namespace_id,
+                  content                 := new
+                )
               )
             )
           )
       ) (symm there) (
         carry (
           | (allowed : bool) ->
-            ask allowed why (
-              done (
+            require_condition_or_fail allowed why (
+              succeed_with_operations (
                 one (
                   write_namespace (
                     k := uts,
                     n := o.namespaces uts,
-                    o := (owner := old.owner, content := new)
+                    o := (
+                      owner_user_namespace_id := old.owner_user_namespace_id,
+                      content                 := new
+                    )
                   )
                 )
               )
-            ) = done (
+            ) = succeed_with_operations (
               one (
                 write_namespace (
                   k := uts,
                   n := o.namespaces uts,
-                  o := (owner := old.owner, content := new)
+                  o := (
+                    owner_user_namespace_id := old.owner_user_namespace_id,
+                    content                 := new
+                  )
                 )
               )
             )

@@ -2,52 +2,61 @@
 let env.core.universe.(type)
 
 let env.package.(
-  model.history.(moves, reachable),
-  model.state.(alive, linux_state, object, present),
+  model.history.(syscall_transition, reachable),
+  model.state.(alive, linux_state, object_id, id_used),
   model.well_formed.(well_formed),
-  proofs.moves.still_there.(not_revived, used_after),
-  proofs.moves.well_formed_after.(still_well_formed),
-  proofs.histories.(by_links),
+  proofs.moves.still_there.(
+    transition_cannot_revive_used_id, transition_preserves_used_ids
+  ),
+  proofs.moves.well_formed_after.(transition_preserves_well_formed),
+  proofs.histories.(induction_on_transitions),
 )
 
 // No history breaks a reference.
-let {pub} always_well_formed :
+let {pub} reachable_preserves_well_formed :
   ∀ (start later : linux_state) ->
     well_formed start -> reachable start later -> well_formed later := opaque
       | start later h past ->
-        by_links moves well_formed start still_well_formed h later past
+        induction_on_transitions
+          syscall_transition well_formed start transition_preserves_well_formed h later
+          past
 
 // What is there and not alive never comes to life again. So an object that is alive at two
 // moments was alive in between.
-let {pub} gone_for_good :
-  ∀ (start later : linux_state) (o : object) ->
-    reachable start later -> present start o -> alive later o -> alive start o := opaque
+let {pub} reachable_cannot_revive_used_id :
+  ∀ (start later : linux_state) (o : object_id) ->
+    reachable start later -> id_used start o -> alive later o -> alive start o := opaque
       | start later o past there -> (
-        by_links moves (not_back start o) start (still_not_back start o) (
+        induction_on_transitions syscall_transition (not_back start o) start (
+          still_not_back start o
+        ) (
           there := there,
           back  :=
             | (h : alive start o) -> h
         ) later past
       ).back
 
-let {pub} still_used :
-  ∀ (start later : linux_state) (o : object) ->
-    reachable start later -> present start o -> present later o := opaque
+let {pub} reachable_preserves_used_ids :
+  ∀ (start later : linux_state) (o : object_id) ->
+    reachable start later -> id_used start o -> id_used later o := opaque
       | start later o past there ->
-        by_links moves (| (now : linux_state) -> present now o) start (
-          | (now later : linux_state) (move : moves now later) (h : present now o) ->
-            used_after now later move o h
+        induction_on_transitions syscall_transition (
+          | (now : linux_state) -> id_used now o
+        ) start (
+          | (now later : linux_state) (move : syscall_transition now later)
+            (h : id_used now o) -> transition_preserves_used_ids now later move o h
         ) there later past
 
-let not_back : linux_state -> object -> linux_state -> type 0 :=
-  | start o now -> (there : present now o, back : alive now o -> alive start o)
+let not_back : linux_state -> object_id -> linux_state -> type 0 :=
+  | start o now -> (there : id_used now o, back : alive now o -> alive start o)
 
 let still_not_back :
-  ∀ (start : linux_state) (o : object) (now later : linux_state) ->
-    moves now later -> not_back start o now -> not_back start o later := opaque
-      | start o now later move h -> (
-        there := used_after now later move o h.there,
-        back  :=
-          | (lives : alive later o) ->
-            h.back (not_revived now later move o h.there lives)
-      )
+  ∀ (start : linux_state) (o : object_id) (now later : linux_state) ->
+    syscall_transition now later -> not_back start o now -> not_back start o later :=
+  opaque
+    | start o now later move h -> (
+      there := transition_preserves_used_ids now later move o h.there,
+      back  :=
+        | (lives : alive later o) ->
+          h.back (transition_cannot_revive_used_id now later move o h.there lives)
+    )

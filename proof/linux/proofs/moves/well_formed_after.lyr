@@ -1,33 +1,33 @@
 // A move keeps a well formed state well formed.
 let env.package.(
-  model.history.(moves),
-  model.operations.(apply_all),
-  model.state.(linux_state, present),
-  model.syscalls.(result),
+  model.history.(syscall_transition),
+  model.operations.(apply_operations),
+  model.state.(linux_state, id_used),
+  model.syscalls.(syscall_result),
   model.well_formed.(well_formed),
-  proofs.calls.bounds.(bounds, keeps_the_tree, sealed),
+  proofs.calls.bounds.(syscall_postconditions, keeps_the_tree, sealed),
   proofs.moves.by_bounds.(by_bounds),
   proofs.moves.references_after.(leads_somewhere),
   proofs.spaces.(one_tree_after),
 )
 
-let {pub} still_well_formed :
+let {pub} transition_preserves_well_formed :
   ∀ (now later : linux_state) ->
-    moves now later -> well_formed now -> well_formed later := opaque
+    syscall_transition now later -> well_formed now -> well_formed later := opaque
       | now later move h ->
-        by_bounds (well_formed later) (present later) now later (
-          | (r : result) (same : apply_all now r.work = later)
-            (kept : sealed (bounds (present later) now) r) -> (
+        by_bounds (well_formed later) (id_used later) now later (
+          | (r : syscall_result) (same : apply_operations now r.operations = later)
+            (kept : sealed (syscall_postconditions (id_used later) now) r) -> (
               references := leads_somewhere now later r same h kept,
               depths     := (
-                one_tree_after now later r.work same (
-                  keeps_the_tree (present later) now r kept h
+                one_tree_after now later r.operations same (
+                  keeps_the_tree (id_used later) now r kept h
                 ) h
               ).depths,
-              one_first := (
-                one_tree_after now later r.work same (
-                  keeps_the_tree (present later) now r kept h
+              at_most_one_initial_namespace := (
+                one_tree_after now later r.operations same (
+                  keeps_the_tree (id_used later) now r kept h
                 ) h
-              ).one_first
+              ).at_most_one_initial_namespace
             )
         ) move

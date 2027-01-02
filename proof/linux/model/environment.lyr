@@ -3,7 +3,7 @@
 let env.core.(bool.(bool), universe.(type))
 
 let env.package.model.objects.(
-  descriptor, file_table_id, kind, namespace_id, open_file_id, task_id,
+  file_descriptor, file_table_id, namespace_kind, namespace_id, open_file_id, task_id,
   user_namespace_id,
 )
 
@@ -14,19 +14,19 @@ let {pub} environment : type 0 := (
   // The task can reach /proc/sys through a mount that is not read only.
   can_write_proc_sys : task_id -> bool,
   // The task has one thread and shares its root and working directory with nobody.
-  is_alone : task_id -> bool,
+  single_thread_and_private_fs : task_id -> bool,
   // The task is not in a chroot, its user has a number where it is, and no limit is hit.
   can_make_user_namespace : task_id -> bool,
-  offered                 : offer
+  candidates              : allocation_candidates
 )
 
 // What the kernel would pick for new objects. Nothing is assumed of it: a call that gets a
 // used one fails as if the kernel had no room.
-let {pub} offer : type 0 := (
+let {pub} allocation_candidates : type 0 := (
   task           : task_id,
-  namespaces     : ∀ (k : kind) -> namespace_id k,
+  namespaces     : ∀ (k : namespace_kind) -> namespace_id k,
   user_namespace : user_namespace_id,
   file_table     : file_table_id,
   open_file      : open_file_id,
-  descriptor     : descriptor
+  descriptor     : file_descriptor
 )

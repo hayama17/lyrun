@@ -17,7 +17,7 @@ refuse() {
 }
 
 pass "proof holds" "$LYR" check --dependent proof/launch.lyr
-sed 's/: step confined running/: step rooted running/' proof/launch.lyr >"$work/hole.lyr"
+sed 's/: launch_transition confined running/: launch_transition rooted running/' proof/launch.lyr >"$work/hole.lyr"
 refuse "proof fails if exec may skip confine" "error[E37]" "$LYR" check --dependent "$work/hole.lyr"
 
 cp runtime/steps.lyr "$work"

@@ -2,9 +2,9 @@
 let env.core.(bool.(bool), universe.(type))
 
 let env.package.(
-  model.operations.(apply_all, both, one, operation, operations),
+  model.operations.(apply_operations, sequence, one, operation, operation_sequence),
   model.state.(linux_state),
-  model.syscalls.(only_if),
+  model.syscalls.(operation_if_requested),
   proofs.confinement.stages.(
     both_keep, ends_kept, ends_made, first_makes, hide, if_keeps, leads, one_keeps,
     second_makes
@@ -13,62 +13,101 @@ let env.package.(
 
 let {pub} after_first :
   ∀ (claim : linux_state -> type 0) (now later : linux_state) (i j k : bool)
-      (a : operations) (b c d e : operation) ->
-    claim (apply_all now a) -> one_keeps claim b -> one_keeps claim c ->
+      (a : operation_sequence) (b c d e : operation) ->
+    claim (apply_operations now a) -> one_keeps claim b -> one_keeps claim c ->
     one_keeps claim d -> one_keeps claim e ->
     leads now (
-      both (a, both (both (only_if i b, only_if j c), both (only_if k d, one e)))
+      sequence (
+        a,
+        sequence (
+          sequence (operation_if_requested i b, operation_if_requested j c),
+          sequence (operation_if_requested k d, one e)
+        )
+      )
     ) later ->
     claim later := opaque
       | claim now later i j k a b c d e made p q r last ->
         ends_kept claim now later a (
-          both (both (only_if i b, only_if j c), both (only_if k d, one e))
+          sequence (
+            sequence (operation_if_requested i b, operation_if_requested j c),
+            sequence (operation_if_requested k d, one e)
+          )
         ) made (
           both_keep claim (
-            both (only_if i b, only_if j c)
-          ) (both (only_if k d, one e)) (
-            both_keep claim (only_if i b) (only_if j c) (if_keeps claim i b p) (
-              if_keeps claim j c q
-            )
-          ) (both_keep claim (only_if k d) (one e) (if_keeps claim k d r) (hide last))
+            sequence (operation_if_requested i b, operation_if_requested j c)
+          ) (sequence (operation_if_requested k d, one e)) (
+            both_keep claim (operation_if_requested i b) (
+              operation_if_requested j c
+            ) (if_keeps claim i b p) (if_keeps claim j c q)
+          ) (
+            both_keep claim (
+              operation_if_requested k d
+            ) (one e) (if_keeps claim k d r) (hide last)
+          )
         )
 
 let {pub} after_second :
-  ∀ (claim : linux_state -> type 0) (now later : linux_state) (a : operations)
+  ∀ (claim : linux_state -> type 0) (now later : linux_state) (a : operation_sequence)
       (i j k : bool) (b c d e : operation) ->
-    (∀ (s : linux_state) -> claim (apply_all s (only_if i b))) -> one_keeps claim c ->
-    one_keeps claim d -> one_keeps claim e ->
+    (∀ (s : linux_state) -> claim (apply_operations s (operation_if_requested i b))) ->
+    one_keeps claim c -> one_keeps claim d -> one_keeps claim e ->
     leads now (
-      both (a, both (both (only_if i b, only_if j c), both (only_if k d, one e)))
+      sequence (
+        a,
+        sequence (
+          sequence (operation_if_requested i b, operation_if_requested j c),
+          sequence (operation_if_requested k d, one e)
+        )
+      )
     ) later ->
     claim later := opaque
       | claim now later a i j k b c d e made q r last ->
         ends_made claim now later a (
-          both (both (only_if i b, only_if j c), both (only_if k d, one e))
+          sequence (
+            sequence (operation_if_requested i b, operation_if_requested j c),
+            sequence (operation_if_requested k d, one e)
+          )
         ) (
           first_makes claim (
-            both (only_if i b, only_if j c)
-          ) (both (only_if k d, one e)) (
-            first_makes claim (only_if i b) (only_if j c) (hide made) (
-              if_keeps claim j c q
-            )
-          ) (both_keep claim (only_if k d) (one e) (if_keeps claim k d r) (hide last))
+            sequence (operation_if_requested i b, operation_if_requested j c)
+          ) (sequence (operation_if_requested k d, one e)) (
+            first_makes claim (operation_if_requested i b) (
+              operation_if_requested j c
+            ) (hide made) (if_keeps claim j c q)
+          ) (
+            both_keep claim (
+              operation_if_requested k d
+            ) (one e) (if_keeps claim k d r) (hide last)
+          )
         )
 
 let {pub} after_third :
-  ∀ (claim : linux_state -> type 0) (now later : linux_state) (a b : operations)
+  ∀ (claim : linux_state -> type 0) (now later : linux_state) (a b : operation_sequence)
       (j k : bool) (c d e : operation) ->
-    (∀ (s : linux_state) -> claim (apply_all s (only_if j c))) -> one_keeps claim d ->
-    one_keeps claim e ->
+    (∀ (s : linux_state) -> claim (apply_operations s (operation_if_requested j c))) ->
+    one_keeps claim d -> one_keeps claim e ->
     leads now (
-      both (a, both (both (b, only_if j c), both (only_if k d, one e)))
+      sequence (
+        a,
+        sequence (
+          sequence (b, operation_if_requested j c),
+          sequence (operation_if_requested k d, one e)
+        )
+      )
     ) later ->
     claim later := opaque
       | claim now later a b j k c d e made r last ->
         ends_made claim now later a (
-          both (both (b, only_if j c), both (only_if k d, one e))
+          sequence (
+            sequence (b, operation_if_requested j c),
+            sequence (operation_if_requested k d, one e)
+          )
         ) (
-          first_makes claim (both (b, only_if j c)) (both (only_if k d, one e)) (
-            second_makes claim b (only_if j c) (hide made)
-          ) (both_keep claim (only_if k d) (one e) (if_keeps claim k d r) (hide last))
+          first_makes claim (sequence (b, operation_if_requested j c)) (
+            sequence (operation_if_requested k d, one e)
+          ) (second_makes claim b (operation_if_requested j c) (hide made)) (
+            both_keep claim (
+              operation_if_requested k d
+            ) (one e) (if_keeps claim k d r) (hide last)
+          )
         )

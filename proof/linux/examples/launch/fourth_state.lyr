@@ -2,14 +2,18 @@
 let env.core.proof.(refl)
 
 let env.package.(
-  model.operations.(apply_all),
+  model.operations.(apply_operations),
   examples.launch.succeeding.(it_leaves, leaves),
   examples.launch.states.(named, offering, ready),
   model.objects.(task),
   model.runtime.(child),
-  model.syscalls.(step, clone),
+  model.syscalls.(evaluate_syscall, clone),
 )
 
 let {pub} state_after_fourth :
-  leaves step apply_all (offering 3) named (task 0) (clone child) ready :=
-  opaque it_leaves step apply_all (offering 3) named (task 0) (clone child) ready refl
+  leaves evaluate_syscall apply_operations (offering 3) named (task 0) (
+    clone child
+  ) ready :=
+  opaque it_leaves evaluate_syscall apply_operations (offering 3) named (task 0) (
+    clone child
+  ) ready refl

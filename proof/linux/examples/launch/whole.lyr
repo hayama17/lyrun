@@ -8,7 +8,7 @@ let env.package.(
   examples.launch.second_call.(second),
   examples.launch.states.(named, ready, rooted, separated),
   examples.launch.third_call.(third),
-  model.history.(at_start, calls, moves, reachable),
+  model.history.(at_start, call_transition, syscall_transition, reachable),
   model.objects.(name, task, task_id),
   model.runtime.(
     alone, call, child, ends, goes_on, launch, program, runs, runs_by, separate, stop
@@ -19,26 +19,26 @@ let env.package.(
 
 let {pub} it_can_launch : runs (task 0) (launch (name 5)) booted ready :=
   opaque at_once reachable (
-    | (c : syscall) -> calls (task 0) c success
+    | (c : syscall) -> call_transition (task 0) c success
   ) no_wait booted rooted ready (unshare alone) (
     call (unshare separate, call (sethostname (name 5), call (clone child, stop)))
   ) first (
     at_once reachable (
-      | (c : syscall) -> calls (task 0) c success
+      | (c : syscall) -> call_transition (task 0) c success
     ) no_wait rooted separated ready (unshare separate) (
       call (sethostname (name 5), call (clone child, stop))
     ) second (
       at_once reachable (
-        | (c : syscall) -> calls (task 0) c success
+        | (c : syscall) -> call_transition (task 0) c success
       ) no_wait separated named ready (sethostname (name 5)) (
         call (clone child, stop)
       ) third (
         at_once reachable (
-          | (c : syscall) -> calls (task 0) c success
+          | (c : syscall) -> call_transition (task 0) c success
         ) no_wait named ready ready (clone child) stop fourth (
           ends {waits := reachable} {
             does :=
-              | (c : syscall) -> calls (task 0) c success
+              | (c : syscall) -> call_transition (task 0) c success
           } {now := ready} {later := ready} (no_wait ready)
         )
       )
@@ -61,4 +61,4 @@ let at_once :
         } (none now, did, rest)
 
 let no_wait : ∀ (now : linux_state) -> reachable now now := opaque
-  | now -> at_start {link := moves} {start := now} {now := now} refl
+  | now -> at_start {link := syscall_transition} {start := now} {now := now} refl

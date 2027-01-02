@@ -2,9 +2,9 @@
 let env.package.(
   proofs.launch.unsharing.(new_root),
   model.container.(every_kind),
-  model.history.(calls,   reachable),
+  model.history.(call_transition, reachable),
   model.objects.(task_id, user_namespace_id),
-  model.runtime.(alone,   separate),
+  model.runtime.(alone, separate),
   model.state.(linux_state),
   model.syscalls.(success, unshare),
   proofs.histories.(and_a_call, one_after_another),
@@ -14,8 +14,9 @@ let env.package.(
 
 let {pub} in_order :
   ∀ (start a b c d ready : linux_state) (t : task_id) ->
-    reachable start a -> calls t (unshare alone) success a b -> reachable b c ->
-    calls t (unshare separate) success c d -> reachable d ready ->
+    reachable start a -> call_transition t (unshare alone) success a b ->
+    reachable b c -> call_transition t (unshare separate) success c d ->
+    reachable d ready ->
     (past : reachable start ready, here : new_root every_kind start ready t) := opaque
       | start a b c d ready t w1 c1 w2 c2 w3 -> (
         past := one_after_another start b ready (

@@ -6,8 +6,9 @@ let env.package.(
   examples.launch.states.(named, offering),
   model.objects.(task),
   model.runtime.(child),
-  model.syscalls.(step, clone, success),
+  model.syscalls.(evaluate_syscall, clone, success),
 )
 
 let {pub} answer_of_fourth :
-  answers step (offering 3) named (task 0) (clone child) success := opaque answered refl
+  answers evaluate_syscall (offering 3) named (task 0) (clone child) success :=
+  opaque answered refl

@@ -8,19 +8,19 @@ let env.std.(
 )
 
 let env.package.(
-  model.objects.(kind, kind_decided, namespace, namespace_id, ns_decided),
-  model.table.(if_there, impossible, option, put, some, there_and),
+  model.objects.(namespace_kind, kind_decided, namespace, namespace_id, ns_decided),
+  model.table.(holds_if_present, impossible, option, put, some, there_and),
   model.updates.(as_kind, put_of_kind),
 )
 
 let {pub} weaken :
   ∀ {a : type 0} (p q : a -> type 0) ->
     (∀ (value : a) -> p value -> q value) ->
-    ∀ (x : option a) -> if_there p x -> if_there q x := opaque
+    ∀ (x : option a) -> holds_if_present p x -> holds_if_present q x := opaque
       | {a : type 0} (p q : a -> type 0) (implies : ∀ (value : a) -> p value -> q value)
         (x : option a) ->
           elim (
-            | (x : option a) -> if_there p x -> if_there q x
+            | (x : option a) -> holds_if_present p x -> holds_if_present q x
           ) (| (h : 0 = 0) -> h) implies x
 
 let {pub} there_and_more :
@@ -35,9 +35,9 @@ let {pub} there_and_more :
 
 let {pub} whatever_is_there :
   ∀ {a : type 0} (p : a -> type 0) ->
-    (∀ (value : a) -> p value) -> ∀ (x : option a) -> if_there p x := opaque
+    (∀ (value : a) -> p value) -> ∀ (x : option a) -> holds_if_present p x := opaque
       | {a : type 0} (p : a -> type 0) (all : ∀ (value : a) -> p value)
-        (x : option a) -> elim (| (x : option a) -> if_there p x) refl all x
+        (x : option a) -> elim (| (x : option a) -> holds_if_present p x) refl all x
 
 let {pub} put_here :
   ∀ {key value : type 0} (decided : decides key) (entries : key -> value) (k : key)
@@ -82,18 +82,21 @@ let {pub} at_put_or_other :
           ) if_new if_old (decided x k)
 
 let {pub} at_put_of_kind :
-  ∀ (claim : ∀ (k : kind) -> option (namespace k) -> type 0)
-      (tables : ∀ (k : kind) -> namespace_id k -> option (namespace k)) (j : kind)
-      (n : namespace_id j) (new : namespace j) (k : kind) (x : namespace_id k) ->
+  ∀ (claim : ∀ (k : namespace_kind) -> option (namespace k) -> type 0)
+      (tables : ∀ (k : namespace_kind) -> namespace_id k -> option (namespace k))
+      (j : namespace_kind) (n : namespace_id j) (new : namespace j) (k : namespace_kind)
+      (x : namespace_id k) ->
     claim j (some new) -> claim k (tables k x) ->
     claim k (put_of_kind tables j n new k x) := opaque
-      | claim -> at_put_by_identity (| (k : kind) (x : namespace_id k) -> claim k)
+      | claim ->
+        at_put_by_identity (| (k : namespace_kind) (x : namespace_id k) -> claim k)
 
 // The same for a claim that names the identity.
 let {pub} at_put_by_identity :
-  ∀ (claim : ∀ (k : kind) -> namespace_id k -> option (namespace k) -> type 0)
-      (tables : ∀ (k : kind) -> namespace_id k -> option (namespace k)) (j : kind)
-      (n : namespace_id j) (new : namespace j) (k : kind) (x : namespace_id k) ->
+  ∀ (claim : ∀ (k : namespace_kind) -> namespace_id k -> option (namespace k) -> type 0)
+      (tables : ∀ (k : namespace_kind) -> namespace_id k -> option (namespace k))
+      (j : namespace_kind) (n : namespace_id j) (new : namespace j) (k : namespace_kind)
+      (x : namespace_id k) ->
     claim j n (some new) -> claim k x (tables k x) ->
     claim k x (put_of_kind tables j n new k x) := opaque
       | claim tables j n new k x if_new if_old ->
@@ -110,7 +113,7 @@ let {pub} at_put_by_identity :
         ) (
           | (same : j = k) ->
             elim (
-              | (z : kind) (q : j = z) ->
+              | (z : namespace_kind) (q : j = z) ->
                 ∀ (x : namespace_id z) ->
                   claim z x (tables z x) ->
                   claim z x (as_kind q (put (ns_decided j) (tables j) n (some new)) x)

@@ -1,16 +1,17 @@
-// Every call is lawful, as one claim. Alone here because of the size of step.
+// Every call is lawful, as one claim. Alone here because of the size of
+// evaluate_syscall.
 let env.core.universe.(type)
 
 let env.package.(
-  model.objects.(kind, user_namespace_id),
+  model.objects.(namespace_kind, user_namespace_id),
   model.state.(linux_state),
-  model.syscalls.(step),
+  model.syscalls.(evaluate_syscall),
   proofs.confinement.every_call.(a_call_is_lawful),
   proofs.confinement.lawful.(is_lawful),
   proofs.confinement.gather.(every_call, gather_calls),
 )
 
 let {pub} all_calls_are_lawful :
-  ∀ (now : linux_state) (root : user_namespace_id) (kinds : kind -> type 0) ->
-    every_call step (is_lawful now root kinds) now :=
-  opaque gather_calls step is_lawful a_call_is_lawful
+  ∀ (now : linux_state) (root : user_namespace_id) (kinds : namespace_kind -> type 0) ->
+    every_call evaluate_syscall (is_lawful now root kinds) now :=
+  opaque gather_calls evaluate_syscall is_lawful a_call_is_lawful

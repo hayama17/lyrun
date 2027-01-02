@@ -9,8 +9,8 @@ let env.package.(
   examples.booted.(booted, first_namespaces, holding_table, one_descriptor),
   examples.booted_proof.(booted_is_well_formed, one_descriptor_within),
   model.objects.(
-    descriptor, descriptor_entry, fd, fd_decided, file, file_table, files,
-    namespace_file, namespace_id, ns, open_file, other_file, task, task_id, task_life,
+    file_descriptor, descriptor_entry, fd, fd_decided, file, file_table, files,
+    namespace_file, namespace_id, ns, open_file, other_file, task, task_id, task_entry,
     task_object, user_namespace, uts
   ),
   model.state.(linux_state, the_task),
@@ -68,11 +68,12 @@ let {pub} second_entry : descriptor_entry := (
   close_on_exec := false
 )
 
-let {pub} entry_of : linux_state -> task_id -> descriptor -> option descriptor_entry :=
+let {pub} entry_of :
+  linux_state -> task_id -> file_descriptor -> option descriptor_entry :=
   | now t d ->
-    elim (| (entry : option task_life) -> option descriptor_entry) none (
-      | (life : task_life) ->
-        elim (| (life : task_life) -> option descriptor_entry) (
+    elim (| (entry : option task_entry) -> option descriptor_entry) none (
+      | (life : task_entry) ->
+        elim (| (life : task_entry) -> option descriptor_entry) (
           | (o : task_object) ->
             elim (
               | (f : option file_table) -> option descriptor_entry
@@ -80,17 +81,17 @@ let {pub} entry_of : linux_state -> task_id -> descriptor -> option descriptor_e
         ) none life
     ) (now.tasks t)
 
-let {pub} shared_table_shows_it :
+let {pub} new_descriptor_visible_in_shared_table :
   entry_of (first_opens sharing) (task 1) (fd 1) = some second_entry := refl
 
-let {pub} copied_table_does_not :
+let {pub} new_descriptor_absent_from_copied_table :
   entry_of (first_opens copying) (task 1) (fd 1) = none := refl
 
 // The copy still names the same open file, so its position moves for both tasks.
 let {pub} first_reads : linux_state -> linux_state :=
   | now -> put_open_file now (file 0) (target := other_file, position := 5)
 
-let {pub} position_of : linux_state -> task_id -> descriptor -> option nat :=
+let {pub} position_of : linux_state -> task_id -> file_descriptor -> option nat :=
   | now t d ->
     elim (| (e : option descriptor_entry) -> option nat) none (
       | (e : descriptor_entry) ->

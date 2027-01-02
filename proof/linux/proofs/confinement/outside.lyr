@@ -6,13 +6,13 @@ let env.std.(proof.path.(symm), proof.truth.(carry))
 let env.package.(
   model.container.(confined, under),
   model.objects.(
-    file_table, file_table_id, kind, namespace, namespace_id, open_file, open_file_id,
-    task_id, task_object, user_namespace, user_namespace_id
+    file_table, file_table_id, namespace_kind, namespace, namespace_id, open_file,
+    open_file_id, task_id, task_object, user_namespace, user_namespace_id
   ),
-  model.operations.(apply, apply_all, operation, operations),
-  model.state.(linux_state, unused),
-  model.syscalls.(result),
-  model.table.(impossible, is_there, option, some, there_and),
+  model.operations.(apply_operation, apply_operations, operation, operation_sequence),
+  model.state.(linux_state, id_unused),
+  model.syscalls.(syscall_result),
+  model.table.(impossible, has_entry, option, some, there_and),
   proofs.calls.bounds.(sealed, unseal),
   proofs.confinement.later.(keeps_owner, owned_by),
   proofs.confinement.lawful.(is_lawful,  writes_inside),
@@ -23,62 +23,67 @@ let env.package.(
 
 // A namespace that is there and belongs to no user namespace under the root.
 let {pub} outside :
-  linux_state -> user_namespace_id -> ∀ (k : kind) -> namespace_id k -> type 0 :=
+  linux_state -> user_namespace_id ->
+    ∀ (k : namespace_kind) -> namespace_id k -> type 0 :=
   | now root k n ->
     there_and (
-      | (o : namespace k) -> under now root o.owner -> 1 ≤ 0
+      | (o : namespace k) -> under now root o.owner_user_namespace_id -> 1 ≤ 0
     ) (now.namespaces k n)
 
 let {pub} nothing_outside_changes :
-  ∀ (now later : linux_state) (root : user_namespace_id) (kinds : kind -> type 0)
-      (t : task_id) (r : result) ->
-    sealed (is_lawful now root kinds t) r -> leads now r.work later ->
+  ∀ (now later : linux_state) (root : user_namespace_id)
+      (kinds : namespace_kind -> type 0) (t : task_id) (r : syscall_result) ->
+    sealed (is_lawful now root kinds t) r -> leads now r.operations later ->
     confined now root kinds t ->
-    ∀ (k : kind) (n : namespace_id k) ->
+    ∀ (k : namespace_kind) (n : namespace_id k) ->
     kinds k -> outside now root k n -> later.namespaces k n = now.namespaces k n :=
   opaque
     | now later root kinds t r h same mine ->
-      carry (agrees now root kinds) (led_to now r.work later same) (
-        all_agree now root kinds r.work now (
-          every_both (creates_within (unused now)) (keeps_owner now) (fair now) (
-            | (op : operation) (a : creates_within (unused now) op)
+      carry (agrees now root kinds) (led_to now r.operations later same) (
+        all_agree now root kinds r.operations now (
+          every_both (creates_within (id_unused now)) (keeps_owner now) (fair now) (
+            | (op : operation) (a : creates_within (id_unused now) op)
               (b : keeps_owner now op) -> (a, b)
-          ) r.work (
+          ) r.operations (
             unseal (is_lawful now root kinds t) r h later same
           ).fresh (unseal (is_lawful now root kinds t) r h later same).owners
         ) ((unseal (is_lawful now root kinds t) r h later same).writes mine) (
-          | (k : kind) (n : namespace_id k) (asked : kinds k)
+          | (k : namespace_kind) (n : namespace_id k) (asked : kinds k)
             (out : outside now root k n) -> refl
         )
       )
 
 let fair : linux_state -> operation -> type 0 :=
-  | now op -> (creates_within (unused now) op, keeps_owner now op)
+  | now op -> (creates_within (id_unused now) op, keeps_owner now op)
 
 let agrees :
-  linux_state -> user_namespace_id -> (kind -> type 0) -> linux_state -> type 0 :=
+  linux_state -> user_namespace_id -> (namespace_kind -> type 0) -> linux_state ->
+    type 0 :=
   | now root kinds cur ->
-    ∀ (k : kind) (n : namespace_id k) -> agree now root kinds k n (cur.namespaces k n)
+    ∀ (k : namespace_kind) (n : namespace_id k) ->
+      agree now root kinds k n (cur.namespaces k n)
 
 let agree :
-  linux_state -> user_namespace_id -> (kind -> type 0) ->
-    ∀ (k : kind) -> namespace_id k -> option (namespace k) -> type 0 :=
+  linux_state -> user_namespace_id -> (namespace_kind -> type 0) ->
+    ∀ (k : namespace_kind) -> namespace_id k -> option (namespace k) -> type 0 :=
   | now root kinds k n e -> kinds k -> outside now root k n -> e = now.namespaces k n
 
 let all_agree :
-  ∀ (now : linux_state) (root : user_namespace_id) (kinds : kind -> type 0)
-      (ops : operations) (cur : linux_state) ->
+  ∀ (now : linux_state) (root : user_namespace_id) (kinds : namespace_kind -> type 0)
+      (ops : operation_sequence) (cur : linux_state) ->
     every (fair now) ops -> every (writes_inside now root kinds) ops ->
-    agrees now root kinds cur -> agrees now root kinds (apply_all cur ops) := opaque
-      | now root kinds ->
-        after_all (
-          | (ops : operations) (cur next : linux_state) ->
-            every (fair now) ops -> every (writes_inside now root kinds) ops ->
-              agrees now root kinds cur -> agrees now root kinds next
-        ) (
-          | (cur : linux_state) (a b : 0 = 0) (h : agrees now root kinds cur) -> h
-        ) (one_agrees now root kinds) (
-          | (m : (operations, operations)) (cur middle next : linux_state) (
+    agrees now root kinds cur -> agrees now root kinds (apply_operations cur ops) :=
+  opaque
+    | now root kinds ->
+      after_all (
+        | (ops : operation_sequence) (cur next : linux_state) ->
+          every (fair now) ops -> every (writes_inside now root kinds) ops ->
+            agrees now root kinds cur -> agrees now root kinds next
+      ) (
+        | (cur : linux_state) (a b : 0 = 0) (h : agrees now root kinds cur) -> h
+      ) (one_agrees now root kinds) (
+        | (m : (operation_sequence, operation_sequence)) (cur middle next : linux_state)
+          (
             first :
               every (fair now) m.0 -> every (writes_inside now root kinds) m.0 ->
                 agrees now root kinds cur -> agrees now root kinds middle
@@ -92,13 +97,13 @@ let all_agree :
               every (writes_inside now root kinds) m.1
             )
           ) (h : agrees now root kinds cur) -> second a.1 b.1 (first a.0 b.0 h)
-        )
+      )
 
 let one_agrees :
-  ∀ (now : linux_state) (root : user_namespace_id) (kinds : kind -> type 0)
+  ∀ (now : linux_state) (root : user_namespace_id) (kinds : namespace_kind -> type 0)
       (op : operation) (cur : linux_state) ->
     fair now op -> writes_inside now root kinds op -> agrees now root kinds cur ->
-    agrees now root kinds (apply cur op) := opaque
+    agrees now root kinds (apply_operation cur op) := opaque
       | now root kinds op cur ->
         after_any (
           | (op : operation) (next : linux_state) ->
@@ -106,7 +111,7 @@ let one_agrees :
               agrees now root kinds cur -> agrees now root kinds next
         ) cur (
           | (m : (t : task_id, o : task_object))
-            (a : (is_there (now.tasks m.t) -> 1 ≤ 0, 0 = 0)) (b : 0 = 0)
+            (a : (has_entry (now.tasks m.t) -> 1 ≤ 0, 0 = 0)) (b : 0 = 0)
             (h : agrees now root kinds cur) -> h
         ) (
           | (m : (t : task_id, o : task_object)) (a : (0 = 0, 0 = 0)) (b : 0 = 0)
@@ -115,10 +120,10 @@ let one_agrees :
           | (t : task_id) (a : (0 = 0, 0 = 0)) (b : 0 = 0)
             (h : agrees now root kinds cur) -> h
         ) (
-          | (m : (k : kind, n : namespace_id k, o : namespace k))
-            (a : (is_there (now.namespaces m.k m.n) -> 1 ≤ 0, 0 = 0)) (b : 0 = 0)
+          | (m : (k : namespace_kind, n : namespace_id k, o : namespace k))
+            (a : (has_entry (now.namespaces m.k m.n) -> 1 ≤ 0, 0 = 0)) (b : 0 = 0)
             (h : agrees now root kinds cur) -> (
-              | (k : kind) (n : namespace_id k) ->
+              | (k : namespace_kind) (n : namespace_id k) ->
                 at_put_by_identity (
                   agree now root kinds
                 ) cur.namespaces m.k m.n m.o k n (
@@ -129,17 +134,20 @@ let one_agrees :
                 ) (h k n)
             )
         ) (
-          | (m : (k : kind, n : namespace_id k, o : namespace k))
-            (a : (0 = 0, owned_by m.k m.o.owner (now.namespaces m.k m.n)))
-            (b : kinds m.k -> under now root m.o.owner)
+          | (m : (k : namespace_kind, n : namespace_id k, o : namespace k)) (
+            a : (
+              0 = 0,
+              owned_by m.k m.o.owner_user_namespace_id (now.namespaces m.k m.n)
+            )
+          ) (b : kinds m.k -> under now root m.o.owner_user_namespace_id)
             (h : agrees now root kinds cur) -> (
-              | (k : kind) (n : namespace_id k) ->
+              | (k : namespace_kind) (n : namespace_id k) ->
                 at_put_by_identity (
                   agree now root kinds
                 ) cur.namespaces m.k m.n m.o k n (
                   | (asked : kinds m.k) (out : outside now root m.k m.n) ->
                     impossible (some m.o = now.namespaces m.k m.n) (
-                      not_both now root m.k m.o.owner (b asked) (
+                      not_both now root m.k m.o.owner_user_namespace_id (b asked) (
                         now.namespaces m.k m.n
                       ) a.1 out
                     )
@@ -147,45 +155,53 @@ let one_agrees :
             )
         ) (
           | (m : (u : user_namespace_id, o : user_namespace))
-            (a : (is_there (now.user_namespaces m.u) -> 1 ≤ 0, 0 = 0)) (b : 0 = 0)
+            (a : (has_entry (now.user_namespaces m.u) -> 1 ≤ 0, 0 = 0)) (b : 0 = 0)
             (h : agrees now root kinds cur) -> h
         ) (
           | (m : (f : file_table_id, o : file_table))
-            (a : (is_there (now.file_tables m.f) -> 1 ≤ 0, 0 = 0)) (b : 0 = 0)
+            (a : (has_entry (now.file_tables m.f) -> 1 ≤ 0, 0 = 0)) (b : 0 = 0)
             (h : agrees now root kinds cur) -> h
         ) (
           | (m : (f : file_table_id, o : file_table)) (a : (0 = 0, 0 = 0)) (b : 0 = 0)
             (h : agrees now root kinds cur) -> h
         ) (
           | (m : (f : open_file_id, o : open_file))
-            (a : (is_there (now.open_files m.f) -> 1 ≤ 0, 0 = 0)) (b : 0 = 0)
+            (a : (has_entry (now.open_files m.f) -> 1 ≤ 0, 0 = 0)) (b : 0 = 0)
             (h : agrees now root kinds cur) -> h
         ) op
 
 let outside_is_there :
-  ∀ (now : linux_state) (root : user_namespace_id) (k : kind) (n : namespace_id k) ->
-    outside now root k n -> is_there (now.namespaces k n) := opaque
+  ∀ (now : linux_state) (root : user_namespace_id) (k : namespace_kind)
+      (n : namespace_id k) ->
+    outside now root k n -> has_entry (now.namespaces k n) := opaque
       | now root k n ->
         there_and_more (
-          | (o : namespace k) -> under now root o.owner -> 1 ≤ 0
+          | (o : namespace k) -> under now root o.owner_user_namespace_id -> 1 ≤ 0
         ) (| (o : namespace k) -> 0 = 0) (
-          | (o : namespace k) (h : under now root o.owner -> 1 ≤ 0) -> refl
+          | (o : namespace k) (h : under now root o.owner_user_namespace_id -> 1 ≤ 0) ->
+            refl
         ) (now.namespaces k n)
 
 let not_both :
-  ∀ (now : linux_state) (root : user_namespace_id) (k : kind) (u : user_namespace_id) ->
+  ∀ (now : linux_state) (root : user_namespace_id) (k : namespace_kind)
+      (u : user_namespace_id) ->
     under now root u ->
     ∀ (e : option (namespace k)) ->
     owned_by k u e ->
-    there_and (| (o : namespace k) -> under now root o.owner -> 1 ≤ 0) e -> 1 ≤ 0 :=
-  opaque
-    | now root k u below e ->
-      elim (
-        | (e : option (namespace k)) ->
-          owned_by k u e ->
-            there_and (| (o : namespace k) -> under now root o.owner -> 1 ≤ 0) e ->
-            1 ≤ 0
-      ) (| (a b : 1 ≤ 0) -> a) (
-        | (o : namespace k) (a : o.owner = u) (b : under now root o.owner -> 1 ≤ 0) ->
-          b (carry (under now root) (symm a) below)
-      ) e
+    there_and (
+      | (o : namespace k) -> under now root o.owner_user_namespace_id -> 1 ≤ 0
+    ) e ->
+    1 ≤ 0 := opaque
+      | now root k u below e ->
+        elim (
+          | (e : option (namespace k)) ->
+            owned_by k u e ->
+              there_and (
+                | (o : namespace k) -> under now root o.owner_user_namespace_id -> 1 ≤ 0
+              ) e ->
+              1 ≤ 0
+        ) (| (a b : 1 ≤ 0) -> a) (
+          | (o : namespace k) (a : o.owner_user_namespace_id = u)
+            (b : under now root o.owner_user_namespace_id -> 1 ≤ 0) ->
+              b (carry (under now root) (symm a) below)
+        ) e

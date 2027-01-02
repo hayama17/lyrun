@@ -8,19 +8,21 @@ let env.core.(
 let env.std.(proof.path.(symm), proof.truth.(absurd, carry))
 
 let env.package.(
-  model.capable.(depth_of),
+  model.capable.(user_namespace_depth_or_zero),
   model.container.(at_root, confined, every_kind, object_confined, under),
   model.environment.(environment),
   model.objects.(
-    active, file_table, kind, namespace, network, task_decided, task_id, task_life,
-    task_object, user_namespace, user_namespace_id, namespace_id, uts
+    active, file_table, namespace_kind, namespace, network, task_decided, task_id,
+    task_entry, task_object, user_namespace, user_namespace_id, namespace_id, uts
   ),
-  model.operations.(both, change_task, one, operations),
+  model.operations.(sequence, change_task, one, operation_sequence),
   model.runtime.(alone, separate),
-  model.state.(linux_state, the_user_namespace, unused),
+  model.state.(linux_state, the_user_namespace, id_unused),
   model.syscalls.(
-    answer, errno, failed, new_one, new_space, new_table, refused, relocate, relocated,
-    relocation, result, success
+    syscall_outcome, errno, failed, namespace_creation_operations,
+    user_namespace_creation_operations, file_table_copy_operations,
+    reject_without_operations, evaluate_clone_or_unshare, task_after_clone_or_unshare,
+    clone_unshare_operations, syscall_result, success
   ),
   model.table.(impossible, some, there_and),
   proofs.calls.offer.(all_unused),
@@ -33,35 +35,36 @@ let env.package.(
 )
 
 // Alone, it puts the caller at the root of a part of the tree that was not there.
-let {pub} gives_a_root : linux_state -> task_id -> result -> type 0 :=
+let {pub} gives_a_root : linux_state -> task_id -> syscall_result -> type 0 :=
   | now t r ->
-    r.answer = success ->
-      ∀ (later : linux_state) -> leads now r.work later -> new_root no_kind now later t
+    r.outcome = success ->
+      ∀ (later : linux_state) ->
+      leads now r.operations later -> new_root no_kind now later t
 
 let {pub} new_root :
-  (kind -> type 0) -> linux_state -> linux_state -> task_id -> type 0 :=
+  (namespace_kind -> type 0) -> linux_state -> linux_state -> task_id -> type 0 :=
   | kinds now later t -> (
     root : user_namespace_id,
-    new  : unused now (the_user_namespace root),
+    new  : id_unused now (the_user_namespace root),
     here : confined later root kinds t
   )
 
 // Then it gives the caller namespaces that belong there.
 let {pub} gives_the_rest :
-  user_namespace_id -> linux_state -> task_id -> result -> type 0 :=
+  user_namespace_id -> linux_state -> task_id -> syscall_result -> type 0 :=
   | root now t r ->
-    r.answer = success ->
+    r.outcome = success ->
       ∀ (later : linux_state) ->
-      leads now r.work later -> kept now later -> confined now root no_kind t ->
+      leads now r.operations later -> kept now later -> confined now root no_kind t ->
       confined later root every_kind t
 
-let {pub} no_kind : kind -> type 0 :=
+let {pub} no_kind : namespace_kind -> type 0 :=
   | k -> 1 ≤ 0
 
 let {pub} first_gives :
   ∀ (world : environment) (now : linux_state) (t : task_id) (o : task_object) ->
     gives_a_root now t (
-      relocate world now t o alone (
+      evaluate_clone_or_unshare world now t o alone (
         | (new : task_object) -> change_task (t := t, o := new)
       )
     ) :=
@@ -74,30 +77,36 @@ let {pub} first_gives :
           (held : now.file_tables o.file_table = some table)
           (free : all_unused world now) (ok : success = success) (later : linux_state) (
             same : leads now (
-              relocation world now o alone (
+              clone_unshare_operations world now o alone (
                 | (new : task_object) -> change_task (t := t, o := new)
               ) a b table
             ) later
           ) -> (
-            root := world.offered.user_namespace,
+            root := world.candidates.user_namespace,
             new  := free.user_namespace,
-            here := confined_if_given later world.offered.user_namespace no_kind t (
-              relocated world o alone
+            here := confined_if_given later world.candidates.user_namespace no_kind t (
+              task_after_clone_or_unshare world o alone
             ) (
-              given now later t (relocated world o alone) (
-                new_space world now o alone
-              ) (new_one world o alone uts a) (
-                new_one world o alone network b
-              ) (new_table world alone table) same
+              given now later t (task_after_clone_or_unshare world o alone) (
+                user_namespace_creation_operations world now o alone
+              ) (namespace_creation_operations world o alone uts a) (
+                namespace_creation_operations world o alone network b
+              ) (file_table_copy_operations world alone table) same
             ) (
               user       := at_root refl,
               namespaces :=
-                | (k : kind) (none : 1 ≤ 0) ->
+                | (k : namespace_kind) (none : 1 ≤ 0) ->
                   impossible (
                     there_and (
                       | (x : namespace k) ->
-                        under later world.offered.user_namespace x.owner
-                    ) (later.namespaces k ((relocated world o alone).namespaces k))
+                        under
+                          later world.candidates.user_namespace
+                          x.owner_user_namespace_id
+                    ) (
+                      later.namespaces k (
+                        (task_after_clone_or_unshare world o alone).namespaces k
+                      )
+                    )
                   ) none
             )
           )
@@ -108,7 +117,7 @@ let {pub} second_gives :
       (o : task_object) ->
     now.tasks t = some (active o) ->
     gives_the_rest root now t (
-      relocate world now t o separate (
+      evaluate_clone_or_unshare world now t o separate (
         | (new : task_object) -> change_task (t := t, o := new)
       )
     ) :=
@@ -121,23 +130,25 @@ let {pub} second_gives :
           (held : now.file_tables o.file_table = some table)
           (free : all_unused world now) (ok : success = success) (later : linux_state) (
             same : leads now (
-              relocation world now o separate (
+              clone_unshare_operations world now o separate (
                 | (new : task_object) -> change_task (t := t, o := new)
               ) a b table
             ) later
           ) (k : kept now later) (h : confined now root no_kind t) ->
-            confined_if_given later root every_kind t (relocated world o separate) (
-              given now later t (relocated world o separate) (
-                new_space world now o separate
-              ) (new_one world o separate uts a) (
-                new_one world o separate network b
-              ) (new_table world separate table) same
+            confined_if_given later root every_kind t (
+              task_after_clone_or_unshare world o separate
+            ) (
+              given now later t (task_after_clone_or_unshare world o separate) (
+                user_namespace_creation_operations world now o separate
+              ) (namespace_creation_operations world o separate uts a) (
+                namespace_creation_operations world o separate network b
+              ) (file_table_copy_operations world separate table) same
             ) (
               rest_is_confined root world now later t o a b table k (
                 carry (
                   there_and (
-                    | (life : task_life) ->
-                      elim (| (life : task_life) -> type 0) (
+                    | (life : task_entry) ->
+                      elim (| (life : task_entry) -> type 0) (
                         object_confined now root no_kind
                       ) (0 = 0) life
                   )
@@ -152,59 +163,66 @@ let rest_is_confined :
       (table : file_table) ->
     kept now later -> object_confined now root no_kind o ->
     leads now (
-      relocation world now o separate (
+      clone_unshare_operations world now o separate (
         | (new : task_object) -> change_task (t := t, o := new)
       ) a b table
     ) later ->
-    object_confined later root every_kind (relocated world o separate) := opaque
-      | root world now later t o a b table k h same ->
-        made_confined root every_kind world now later o separate (
-          depth_of now.user_namespaces o.credential.within + 1
-        ) a.content b.content k h.user (
-          | (j : kind) (asked : 0 = 0) (no : true = false) ->
-            absurd (
-              there_and (
-                | (x : namespace j) -> under now root x.owner
-              ) (now.namespaces j (o.namespaces j))
-            ) (symm no)
-        ) (
-          space_is_there world now later o separate (
-            | (new : task_object) -> change_task (t := t, o := new)
-          ) a b table (
-            | (s : linux_state) (new : task_object) (u : user_namespace_id)
-              (x : user_namespace) (h : s.user_namespaces u = some x) -> h
-          ) same
-        ) (
-          uts_is_there world now later o separate (
-            | (new : task_object) -> change_task (t := t, o := new)
-          ) a b table (
-            | (s : linux_state) (new : task_object) (k : kind) (n : namespace_id k)
-              (x : namespace k) (h : s.namespaces k n = some x) -> h
-          ) same
-        ) (
-          network_is_there world now later o separate (
-            | (new : task_object) -> change_task (t := t, o := new)
-          ) a b table (
-            | (s : linux_state) (new : task_object) (k : kind) (n : namespace_id k)
-              (x : namespace k) (h : s.namespaces k n = some x) -> h
-          ) same
-        )
+    object_confined later root every_kind (
+      task_after_clone_or_unshare world o separate
+    ) :=
+  opaque
+    | root world now later t o a b table k h same ->
+      made_confined root every_kind world now later o separate (
+        user_namespace_depth_or_zero now.user_namespaces o.credential.user_namespace_id
+          + 1
+      ) a.content b.content k h.user (
+        | (j : namespace_kind) (asked : 0 = 0) (no : true = false) ->
+          absurd (
+            there_and (
+              | (x : namespace j) -> under now root x.owner_user_namespace_id
+            ) (now.namespaces j (o.namespaces j))
+          ) (symm no)
+      ) (
+        space_is_there world now later o separate (
+          | (new : task_object) -> change_task (t := t, o := new)
+        ) a b table (
+          | (s : linux_state) (new : task_object) (u : user_namespace_id)
+            (x : user_namespace) (h : s.user_namespaces u = some x) -> h
+        ) same
+      ) (
+        uts_is_there world now later o separate (
+          | (new : task_object) -> change_task (t := t, o := new)
+        ) a b table (
+          | (s : linux_state) (new : task_object) (k : namespace_kind)
+            (n : namespace_id k) (x : namespace k) (h : s.namespaces k n = some x) -> h
+        ) same
+      ) (
+        network_is_there world now later o separate (
+          | (new : task_object) -> change_task (t := t, o := new)
+        ) a b table (
+          | (s : linux_state) (new : task_object) (k : namespace_kind)
+            (n : namespace_id k) (x : namespace k) (h : s.namespaces k n = some x) -> h
+        ) same
+      )
 
 // unshare ends by giving the new object to the caller.
 let given :
   ∀ (now later : linux_state) (t : task_id) (new : task_object)
-      (a b c d : operations) ->
+      (a b c d : operation_sequence) ->
     leads now (
-      both (a, both (both (b, c), both (d, one (change_task (t := t, o := new)))))
+      sequence (
+        a,
+        sequence (sequence (b, c), sequence (d, one (change_task (t := t, o := new))))
+      )
     ) later ->
     later.tasks t = some (active new) := opaque
       | now later t new a b c d same ->
         ends_made (| (s : linux_state) -> s.tasks t = some (active new)) now later a (
-          both (both (b, c), both (d, one (change_task (t := t, o := new))))
+          sequence (sequence (b, c), sequence (d, one (change_task (t := t, o := new))))
         ) (
           second_makes (
             | (s : linux_state) -> s.tasks t = some (active new)
-          ) (both (b, c)) (both (d, one (change_task (t := t, o := new)))) (
+          ) (sequence (b, c)) (sequence (d, one (change_task (t := t, o := new)))) (
             second_makes (
               | (s : linux_state) -> s.tasks t = some (active new)
             ) d (one (change_task (t := t, o := new))) (
@@ -217,15 +235,15 @@ let given :
         ) same
 
 let confined_if_given :
-  ∀ (later : linux_state) (root : user_namespace_id) (kinds : kind -> type 0)
+  ∀ (later : linux_state) (root : user_namespace_id) (kinds : namespace_kind -> type 0)
       (t : task_id) (new : task_object) ->
     later.tasks t = some (active new) -> object_confined later root kinds new ->
     confined later root kinds t := opaque
       | later root kinds t new there h ->
         carry (
           there_and (
-            | (life : task_life) ->
-              elim (| (life : task_life) -> type 0) (
+            | (life : task_entry) ->
+              elim (| (life : task_entry) -> type 0) (
                 object_confined later root kinds
               ) (0 = 0) life
           )
@@ -234,25 +252,27 @@ let confined_if_given :
 let not_both : ∀ (why : errno) -> failed why = success -> 1 ≤ 0 := opaque
   | why same ->
     carry (
-      | (a : answer) ->
-        elim (| (a : answer) -> type 0) (1 ≤ 0) (| (why : errno) -> 0 = 0) a
+      | (a : syscall_outcome) ->
+        elim (| (a : syscall_outcome) -> type 0) (1 ≤ 0) (| (why : errno) -> 0 = 0) a
     ) same refl
 
 let {pub} refused_gives_nothing :
   ∀ (now : linux_state) (t : task_id) (why : errno) ->
-    gives_a_root now t (refused why) := opaque
+    gives_a_root now t (reject_without_operations why) := opaque
       | now t why ok ->
         impossible (
           ∀ (later : linux_state) ->
-            leads now (refused why).work later -> new_root no_kind now later t
+            leads now (reject_without_operations why).operations later ->
+            new_root no_kind now later t
         ) (not_both why ok)
 
 let {pub} refused_gives_no_rest :
   ∀ (now : linux_state) (root : user_namespace_id) (t : task_id) (why : errno) ->
-    gives_the_rest root now t (refused why) := opaque
+    gives_the_rest root now t (reject_without_operations why) := opaque
       | now root t why ok ->
         impossible (
           ∀ (later : linux_state) ->
-            leads now (refused why).work later -> kept now later ->
-            confined now root no_kind t -> confined later root every_kind t
+            leads now (reject_without_operations why).operations later ->
+            kept now later -> confined now root no_kind t ->
+            confined later root every_kind t
         ) (not_both why ok)

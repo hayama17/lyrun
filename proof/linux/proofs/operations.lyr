@@ -3,20 +3,21 @@ let env.core.(proof.(elim), universe.(type))
 
 let env.package.(
   model.objects.(
-    file_table, file_table_id, kind, namespace, namespace_id, open_file, open_file_id,
-    task_id, task_object, user_namespace, user_namespace_id
+    file_table, file_table_id, namespace_kind, namespace, namespace_id, open_file,
+    open_file_id, task_id, task_object, user_namespace, user_namespace_id
   ),
   model.operations.(
-    apply, apply_all, both, change_task, create_file_table, create_namespace,
-    create_open_file, create_user_namespace, finish_task, nothing, one, operation,
-    operations, start_task, write_file_table, write_namespace
+    apply_operation, apply_operations, sequence, change_task, create_file_table,
+    create_namespace, create_open_file, create_user_namespace, finish_task, nothing,
+    one, operation, operation_sequence, start_task, write_file_table, write_namespace
   ),
   model.state.(
-    linux_state, object, the_file_table, the_namespace, the_open_file, the_task,
+    linux_state, object_id, the_file_table, the_namespace, the_open_file, the_task,
     the_user_namespace
   ),
   model.updates.(
-    add_user_namespace, end_task, put_file_table, put_namespace, put_open_file, put_task
+    put_user_namespace, mark_task_finished, put_file_table, put_namespace,
+    put_open_file, put_task
   ),
   model.well_formed.(
     file_table_within, namespace_within, open_file_within, task_within,
@@ -24,53 +25,55 @@ let env.package.(
   ),
 )
 
-let {pub} every : (operation -> type 0) -> operations -> type 0 :=
+let {pub} every : (operation -> type 0) -> operation_sequence -> type 0 :=
   | claim ops ->
-    elim (| (ops : operations) -> type 0) (0 = 0) claim (
-      | (m : (operations, operations)) (before after : type 0) -> (before, after)
+    elim (| (ops : operation_sequence) -> type 0) (0 = 0) claim (
+      | (m : (operation_sequence, operation_sequence)) (before after : type 0) -> (
+        before,
+        after
+      )
     ) ops
 
 let {pub} every_implies :
   ∀ (p q : operation -> type 0) ->
     (∀ (op : operation) -> p op -> q op) ->
-    ∀ (ops : operations) -> every p ops -> every q ops := opaque
+    ∀ (ops : operation_sequence) -> every p ops -> every q ops := opaque
       | p q implies ops ->
         elim (
-          | (ops : operations) -> every p ops -> every q ops
+          | (ops : operation_sequence) -> every p ops -> every q ops
         ) (| (h : 0 = 0) -> h) implies (
-          | (m : (operations, operations)) (before : every p m.0 -> every q m.0)
-            (after : every p m.1 -> every q m.1) (h : (every p m.0, every p m.1)) -> (
-              before h.0,
-              after h.1
-            )
+          | (m : (operation_sequence, operation_sequence))
+            (before : every p m.0 -> every q m.0) (after : every p m.1 -> every q m.1)
+            (h : (every p m.0, every p m.1)) -> (before h.0, after h.1)
         ) ops
 
 let {pub} every_both :
   ∀ (p q both_hold : operation -> type 0) ->
     (∀ (op : operation) -> p op -> q op -> both_hold op) ->
-    ∀ (ops : operations) -> every p ops -> every q ops -> every both_hold ops := opaque
-      | p q r join ops ->
-        elim (
-          | (ops : operations) -> every p ops -> every q ops -> every r ops
-        ) (| (h g : 0 = 0) -> h) join (
-          | (m : (operations, operations))
-            (before : every p m.0 -> every q m.0 -> every r m.0)
-            (after : every p m.1 -> every q m.1 -> every r m.1)
-            (h : (every p m.0, every p m.1)) (g : (every q m.0, every q m.1)) -> (
-              before h.0 g.0,
-              after h.1 g.1
-            )
-        ) ops
+    ∀ (ops : operation_sequence) -> every p ops -> every q ops -> every both_hold ops :=
+  opaque
+    | p q r join ops ->
+      elim (
+        | (ops : operation_sequence) -> every p ops -> every q ops -> every r ops
+      ) (| (h g : 0 = 0) -> h) join (
+        | (m : (operation_sequence, operation_sequence))
+          (before : every p m.0 -> every q m.0 -> every r m.0)
+          (after : every p m.1 -> every q m.1 -> every r m.1)
+          (h : (every p m.0, every p m.1)) (g : (every q m.0, every q m.1)) -> (
+            before h.0 g.0,
+            after h.1 g.1
+          )
+      ) ops
 
 // The identity that the operation begins to use, if any, is in the set.
-let {pub} creates_within : (object -> type 0) -> operation -> type 0 :=
+let {pub} creates_within : (object_id -> type 0) -> operation -> type 0 :=
   | set op ->
     elim (| (op : operation) -> type 0) (
       | (m : (t : task_id, o : task_object)) -> set (the_task m.t)
     ) (| (m : (t : task_id, o : task_object)) -> 0 = 0) (| (t : task_id) -> 0 = 0) (
-      | (m : (k : kind, n : namespace_id k, o : namespace k)) ->
+      | (m : (k : namespace_kind, n : namespace_id k, o : namespace k)) ->
         set (the_namespace (k := m.k, n := m.n))
-    ) (| (m : (k : kind, n : namespace_id k, o : namespace k)) -> 0 = 0) (
+    ) (| (m : (k : namespace_kind, n : namespace_id k, o : namespace k)) -> 0 = 0) (
       | (m : (u : user_namespace_id, o : user_namespace)) ->
         set (the_user_namespace m.u)
     ) (
@@ -80,7 +83,7 @@ let {pub} creates_within : (object -> type 0) -> operation -> type 0 :=
     ) op
 
 // Every reference that the operation puts into an object leads into the set.
-let {pub} refers_only_to : (object -> type 0) -> operation -> type 0 :=
+let {pub} refers_only_to : (object_id -> type 0) -> operation -> type 0 :=
   | set op ->
     elim (| (op : operation) -> type 0) (
       | (m : (t : task_id, o : task_object)) -> task_within set m.o
@@ -90,10 +93,10 @@ let {pub} refers_only_to : (object -> type 0) -> operation -> type 0 :=
         task_within set m.o
       )
     ) (| (t : task_id) -> 0 = 0) (
-      | (m : (k : kind, n : namespace_id k, o : namespace k)) ->
+      | (m : (k : namespace_kind, n : namespace_id k, o : namespace k)) ->
         namespace_within set m.k m.o
     ) (
-      | (m : (k : kind, n : namespace_id k, o : namespace k)) ->
+      | (m : (k : namespace_kind, n : namespace_id k, o : namespace k)) ->
         namespace_within set m.k m.o
     ) (
       | (m : (u : user_namespace_id, o : user_namespace)) ->
@@ -113,18 +116,18 @@ let {pub} after_any :
       ∀ (m : (t : task_id, o : task_object)) ->
         claim (change_task m) (put_task now m.t m.o)
     ) ->
-    (∀ (t : task_id) -> claim (finish_task t) (end_task now t)) ->
+    (∀ (t : task_id) -> claim (finish_task t) (mark_task_finished now t)) ->
     (
-      ∀ (m : (k : kind, n : namespace_id k, o : namespace k)) ->
+      ∀ (m : (k : namespace_kind, n : namespace_id k, o : namespace k)) ->
         claim (create_namespace m) (put_namespace now m.k m.n m.o)
     ) ->
     (
-      ∀ (m : (k : kind, n : namespace_id k, o : namespace k)) ->
+      ∀ (m : (k : namespace_kind, n : namespace_id k, o : namespace k)) ->
         claim (write_namespace m) (put_namespace now m.k m.n m.o)
     ) ->
     (
       ∀ (m : (u : user_namespace_id, o : user_namespace)) ->
-        claim (create_user_namespace m) (add_user_namespace now m.u m.o)
+        claim (create_user_namespace m) (put_user_namespace now m.u m.o)
     ) ->
     (
       ∀ (m : (f : file_table_id, o : file_table)) ->
@@ -138,33 +141,37 @@ let {pub} after_any :
       ∀ (m : (f : open_file_id, o : open_file)) ->
         claim (create_open_file m) (put_open_file now m.f m.o)
     ) ->
-    ∀ (op : operation) -> claim op (apply now op) := opaque
+    ∀ (op : operation) -> claim op (apply_operation now op) := opaque
       | claim now start change finish create write space copy table open op ->
         elim (
-          | (op : operation) -> claim op (apply now op)
+          | (op : operation) -> claim op (apply_operation now op)
         ) start change finish create write space copy table open op
 
 // The same for a list: nothing changes nothing, and claims about two halves make one.
 let {pub} after_all :
-  ∀ (claim : operations -> linux_state -> linux_state -> type 0) ->
+  ∀ (claim : operation_sequence -> linux_state -> linux_state -> type 0) ->
     (∀ (now : linux_state) -> claim nothing now now) ->
-    (∀ (op : operation) (now : linux_state) -> claim (one op) now (apply now op)) ->
     (
-      ∀ (m : (operations, operations)) (now middle later : linux_state) ->
-        claim m.0 now middle -> claim m.1 middle later -> claim (both m) now later
+      ∀ (op : operation) (now : linux_state) ->
+        claim (one op) now (apply_operation now op)
     ) ->
-    ∀ (ops : operations) (now : linux_state) -> claim ops now (apply_all now ops) :=
-  opaque
-    | claim none_done one_done two_done ops ->
-      elim (
-        | (ops : operations) ->
-          ∀ (now : linux_state) -> claim ops now (apply_all now ops)
-      ) none_done one_done (
-        | (m : (operations, operations))
-          (first : ∀ (now : linux_state) -> claim m.0 now (apply_all now m.0))
-          (second : ∀ (now : linux_state) -> claim m.1 now (apply_all now m.1))
-          (now : linux_state) ->
-            two_done m now (apply_all now m.0) (
-              apply_all (apply_all now m.0) m.1
-            ) (first now) (second (apply_all now m.0))
-      ) ops
+    (
+      ∀ (m : (operation_sequence, operation_sequence))
+          (now middle later : linux_state) ->
+        claim m.0 now middle -> claim m.1 middle later -> claim (sequence m) now later
+    ) ->
+    ∀ (ops : operation_sequence) (now : linux_state) ->
+    claim ops now (apply_operations now ops) := opaque
+      | claim none_done one_done two_done ops ->
+        elim (
+          | (ops : operation_sequence) ->
+            ∀ (now : linux_state) -> claim ops now (apply_operations now ops)
+        ) none_done one_done (
+          | (m : (operation_sequence, operation_sequence))
+            (first : ∀ (now : linux_state) -> claim m.0 now (apply_operations now m.0))
+            (second : ∀ (now : linux_state) -> claim m.1 now (apply_operations now m.1))
+            (now : linux_state) ->
+              two_done m now (apply_operations now m.0) (
+                apply_operations (apply_operations now m.0) m.1
+              ) (first now) (second (apply_operations now m.0))
+        ) ops

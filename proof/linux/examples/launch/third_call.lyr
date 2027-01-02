@@ -2,23 +2,30 @@
 let env.core.proof.(refl)
 
 let env.package.(
-  model.operations.(apply_all),
+  model.operations.(apply_operations),
   examples.launch.succeeding.(answered, answers, it_answers, leaves, left),
   examples.launch.states.(named, offering, separated),
-  model.history.(calls),
+  model.history.(call_transition),
   model.objects.(name, task),
-  model.syscalls.(step, sethostname, success),
+  model.syscalls.(evaluate_syscall, sethostname, success),
 )
 
-let {pub} third : calls (task 0) (sethostname (name 5)) success separated named :=
-  opaque it_answers step apply_all (offering 2) separated named (task 0) (
+let {pub} third :
+  call_transition (task 0) (sethostname (name 5)) success separated named :=
+  opaque it_answers evaluate_syscall apply_operations (
+    offering 2
+  ) separated named (task 0) (
     sethostname (name 5)
   ) success answer_of_third state_after_third
 
 let answer_of_third :
-  answers step (offering 2) separated (task 0) (sethostname (name 5)) success :=
+  answers evaluate_syscall (offering 2) separated (task 0) (
+    sethostname (name 5)
+  ) success :=
   opaque answered refl
 
 let state_after_third :
-  leaves step apply_all (offering 2) separated (task 0) (sethostname (name 5)) named :=
+  leaves evaluate_syscall apply_operations (offering 2) separated (task 0) (
+    sethostname (name 5)
+  ) named :=
   opaque left refl

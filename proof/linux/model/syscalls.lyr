@@ -10,55 +10,55 @@ let env.std.(proof.set.(decision), proof.truth.(and, or, when_true))
 
 let env.package.(
   model.access.(
-    covers_all, is_other, is_shallow_enough, may_create_namespace, may_enter_namespace,
-    may_enter_user_namespace, may_open_namespaces, may_set_hostname,
-    may_write_hostname_file
+    required_capabilities_covered, different_user_namespace, is_shallow_enough,
+    may_create_namespace, may_enter_namespace, may_enter_user_namespace,
+    may_open_task_namespace, may_set_hostname, may_write_hostname_file
   ),
-  model.capable.(depth_of, made),
+  model.capable.(user_namespace_depth_or_zero, user_namespace_for_creator),
   model.environment.(environment),
   model.objects.(
-    capability, credential, descriptor, descriptor_entry, fd_decided, file_table,
-    file_target, hostname, kind, kind_decided, namespace, namespace_file, namespace_id,
-    network, open_file, task_id, task_life, task_object, user_namespace_file,
-    user_namespace_id, uts
+    capability, credential, file_descriptor, descriptor_entry, fd_decided, file_table,
+    file_target, hostname, namespace_kind, kind_decided, namespace, namespace_file,
+    namespace_id, network, open_file, task_id, task_entry, task_object,
+    user_namespace_file, user_namespace_id, uts
   ),
   model.operations.(
-    apply_all, both, change_task, create_file_table, create_namespace, create_open_file,
-    create_user_namespace, finish_task, nothing, one, operation, operations, start_task,
-    write_file_table, write_namespace
+    apply_operations, sequence, change_task, create_file_table, create_namespace,
+    create_open_file, create_user_namespace, finish_task, nothing, one, operation,
+    operation_sequence, start_task, write_file_table, write_namespace
   ),
   model.state.(linux_state),
   model.table.(none, option, put, some),
 )
 
 let {pub} syscall : type 0 := (
-  | clone               flags
-  | unshare             flags
-  | setns               descriptor
+  | clone               clone_unshare_flags
+  | unshare             clone_unshare_flags
+  | setns               file_descriptor
   | sethostname         hostname
   // Opening /proc/sys/kernel/hostname, writing and closing it.
   | write_hostname_file hostname
   // Opening a file in /proc/PID/ns.
-  | open_namespace      (target : task_id, which : which_namespace)
-  | close               descriptor
+  | open_namespace      (target : task_id, which : namespace_selector)
+  | close               file_descriptor
   | capset              (permitted : capability -> bool, effective : capability -> bool)
   | exit
 )
 
 // new_file_table is CLONE_FILES for unshare, and its absence for clone.
-let {pub} flags : type 0 := (
-  new_namespace      : kind -> bool,
+let {pub} clone_unshare_flags : type 0 := (
+  new_namespace      : namespace_kind -> bool,
   new_user_namespace : bool,
   new_file_table     : bool
 )
 
-let {pub} which_namespace : type 0 := (
-  | of_kind kind
+let {pub} namespace_selector : type 0 := (
+  | of_kind namespace_kind
   | of_user
 )
 
 // The new task or descriptor of a success is the one that the environment offered.
-let {pub} answer : type 0 := (
+let {pub} syscall_outcome : type 0 := (
   | success
   | failed errno
 )
@@ -75,71 +75,88 @@ let {pub} errno : type 0 := (
   | esrch
 )
 
-let {pub} result : type 0 := (
-  answer : answer,
-  work   : operations
+let {pub} syscall_result : type 0 := (
+  outcome    : syscall_outcome,
+  operations : operation_sequence
 )
 
-let {pub} refused : errno -> result :=
-  | why -> (answer := failed why, work := nothing)
+let {pub} reject_without_operations : errno -> syscall_result :=
+  | why -> (outcome := failed why, operations := nothing)
 
-let {pub} done : operations -> result :=
-  | work -> (answer := success, work := work)
+let {pub} succeed_with_operations : operation_sequence -> syscall_result :=
+  | work -> (outcome := success, operations := work)
 
-let {pub} after : environment -> linux_state -> task_id -> syscall -> linux_state :=
-  | world now t call -> apply_all now (step world now t call).work
-
-let {pub} step : environment -> linux_state -> task_id -> syscall -> result :=
+let {pub} state_after_syscall :
+  environment -> linux_state -> task_id -> syscall -> linux_state :=
   | world now t call ->
-    if_running now t (| (o : task_object) -> answer_to world now t o call)
+    apply_operations now (evaluate_syscall world now t call).operations
+
+let {pub} evaluate_syscall :
+  environment -> linux_state -> task_id -> syscall -> syscall_result :=
+  | world now t call ->
+    with_active_caller now t (
+      | (o : task_object) -> dispatch_syscall world now t o call
+    )
 
 // A task that has finished, or never was, calls nothing.
-let {pub} if_running : linux_state -> task_id -> (task_object -> result) -> result :=
-  | now t go -> find (running_object now t) esrch go
+let {pub} with_active_caller :
+  linux_state -> task_id -> (task_object -> syscall_result) -> syscall_result :=
+  | now t go -> require_entry_or_fail (lookup_active_task now t) esrch go
 
-let {pub} answer_to :
-  environment -> linux_state -> task_id -> task_object -> syscall -> result :=
+let {pub} dispatch_syscall :
+  environment -> linux_state -> task_id -> task_object -> syscall -> syscall_result :=
   | world now t o call ->
-    elim (| (call : syscall) -> result) (
-      | (f : flags) ->
-        relocate world now t o f (
-          | (new : task_object) -> start_task (t := world.offered.task, o := new)
+    elim (| (call : syscall) -> syscall_result) (
+      | (f : clone_unshare_flags) ->
+        evaluate_clone_or_unshare world now t o f (
+          | (new : task_object) -> start_task (t := world.candidates.task, o := new)
         )
     ) (
-      | (f : flags) ->
-        relocate world now t o f (
+      | (f : clone_unshare_flags) ->
+        evaluate_clone_or_unshare world now t o f (
           | (new : task_object) -> change_task (t := t, o := new)
         )
-    ) (| (d : descriptor) -> enter world now t o d) (
-      | (new : hostname) -> rename now o new eperm (may_set_hostname now o)
+    ) (| (d : file_descriptor) -> evaluate_setns world now t o d) (
+      | (new : hostname) ->
+        evaluate_hostname_write now o new eperm (may_set_hostname now o)
     ) (
       | (new : hostname) ->
-        rename now o new eacces (may_write_hostname_file world t o.credential)
+        evaluate_hostname_write now o new eacces (
+          may_write_hostname_file world t o.credential
+        )
     ) (
-      | (m : (target : task_id, which : which_namespace)) ->
-        look world now t o m.target m.which
-    ) (| (d : descriptor) -> let_go now o d) (
+      | (m : (target : task_id, which : namespace_selector)) ->
+        evaluate_open_namespace world now t o m.target m.which
+    ) (| (d : file_descriptor) -> evaluate_close now o d) (
       | (m : (permitted : capability -> bool, effective : capability -> bool)) ->
-        limit t o m.permitted m.effective
-    ) (done (one (finish_task t))) call
+        evaluate_capset t o m.permitted m.effective
+    ) (succeed_with_operations (one (finish_task t))) call
 
 // clone and unshare make the same things. They differ in who gets them.
-let {pub} relocate :
-  environment -> linux_state -> task_id -> task_object -> flags ->
-    (task_object -> operation) -> result :=
+let {pub} evaluate_clone_or_unshare :
+  environment -> linux_state -> task_id -> task_object -> clone_unshare_flags ->
+    (task_object -> operation) -> syscall_result :=
   | world now t o f give ->
-    find (now.namespaces uts (o.namespaces uts)) esrch (
+    require_entry_or_fail (now.namespaces uts (o.namespaces uts)) esrch (
       | (names : namespace uts) ->
-        find (now.namespaces network (o.namespaces network)) esrch (
+        require_entry_or_fail (now.namespaces network (o.namespaces network)) esrch (
           | (net : namespace network) ->
-            find (now.file_tables o.file_table) esrch (
+            require_entry_or_fail (now.file_tables o.file_table) esrch (
               | (table : file_table) ->
-                ask (offers_unused world now) enomem (
-                  ask (
-                    if_asked f.new_user_namespace (is_shallow_enough now o.credential)
+                require_condition_or_fail (
+                  all_candidate_ids_are_free world now
+                ) enomem (
+                  require_condition_or_fail (
+                    required_if_requested f.new_user_namespace (
+                      is_shallow_enough now o.credential
+                    )
                   ) (enospc) (
-                    ask (may_relocate world now t o f) eperm (
-                      done (relocation world now o f give names net table)
+                    require_condition_or_fail (
+                      may_clone_or_unshare world now t o f
+                    ) eperm (
+                      succeed_with_operations (
+                        clone_unshare_operations world now o f give names net table
+                      )
                     )
                   )
                 )
@@ -148,110 +165,132 @@ let {pub} relocate :
     )
 
 // The user namespace comes first, and the others are made with the power it gives.
-let {pub} may_relocate :
-  environment -> linux_state -> task_id -> task_object -> flags -> bool :=
+let {pub} may_clone_or_unshare :
+  environment -> linux_state -> task_id -> task_object -> clone_unshare_flags -> bool :=
   | world now t o f ->
-    and (if_asked f.new_user_namespace (world.can_make_user_namespace t)) (
-      if_asked (or (f.new_namespace uts) (f.new_namespace network)) (
+    and (required_if_requested f.new_user_namespace (world.can_make_user_namespace t)) (
+      required_if_requested (or (f.new_namespace uts) (f.new_namespace network)) (
         may_create_namespace (
-          apply_all now (new_space world now o f)
-        ) o.credential (moved world o f).within
+          apply_operations now (user_namespace_creation_operations world now o f)
+        ) o.credential (credentials_after_clone_or_unshare world o f).user_namespace_id
       )
     )
 
-let {pub} relocation :
-  environment -> linux_state -> task_object -> flags -> (task_object -> operation) ->
-    namespace uts -> namespace network -> file_table -> operations :=
+let {pub} clone_unshare_operations :
+  environment -> linux_state -> task_object -> clone_unshare_flags ->
+    (task_object -> operation) -> namespace uts -> namespace network -> file_table ->
+    operation_sequence :=
   | world now o f give names net table ->
-    both (
-      new_space world now o f,
-      both (
-        both (new_one world o f uts names, new_one world o f network net),
-        both (new_table world f table, one (give (relocated world o f)))
+    sequence (
+      user_namespace_creation_operations world now o f,
+      sequence (
+        sequence (
+          namespace_creation_operations world o f uts     names,
+          namespace_creation_operations world o f network net
+        ),
+        sequence (
+          file_table_copy_operations world f table,
+          one (give (task_after_clone_or_unshare world o f))
+        )
       )
     )
 
-let {pub} new_space :
-  environment -> linux_state -> task_object -> flags -> operations :=
+let {pub} user_namespace_creation_operations :
+  environment -> linux_state -> task_object -> clone_unshare_flags ->
+    operation_sequence :=
   | world now o f ->
-    only_if f.new_user_namespace (
+    operation_if_requested f.new_user_namespace (
       create_user_namespace (
-        u := world.offered.user_namespace,
-        o := made o.credential (depth_of now.user_namespaces o.credential.within + 1)
+        u := world.candidates.user_namespace,
+        o := user_namespace_for_creator o.credential (
+          user_namespace_depth_or_zero now.user_namespaces o.credential.user_namespace_id + 1
+        )
       )
     )
 
 // A new namespace starts with what the old one has in it.
-let {pub} new_one :
-  environment -> task_object -> flags -> ∀ (k : kind) -> namespace k -> operations :=
+let {pub} namespace_creation_operations :
+  environment -> task_object -> clone_unshare_flags ->
+    ∀ (k : namespace_kind) -> namespace k -> operation_sequence :=
   | world o f k old ->
-    only_if (f.new_namespace k) (
+    operation_if_requested (f.new_namespace k) (
       create_namespace (
         k := k,
-        n := world.offered.namespaces k,
-        o := (owner := (moved world o f).within, content := old.content)
+        n := world.candidates.namespaces k,
+        o := (
+          owner_user_namespace_id := (
+            credentials_after_clone_or_unshare world o f
+          ).user_namespace_id,
+          content := old.content
+        )
       )
     )
 
 // dup_fd: the descriptors are copied, and name the same open files.
-let {pub} new_table : environment -> flags -> file_table -> operations :=
+let {pub} file_table_copy_operations :
+  environment -> clone_unshare_flags -> file_table -> operation_sequence :=
   | world f table ->
-    only_if f.new_file_table (
-      create_file_table (f := world.offered.file_table, o := table)
+    operation_if_requested f.new_file_table (
+      create_file_table (f := world.candidates.file_table, o := table)
     )
 
-let {pub} relocated : environment -> task_object -> flags -> task_object :=
+let {pub} task_after_clone_or_unshare :
+  environment -> task_object -> clone_unshare_flags -> task_object :=
   | world o f -> (
-    credential := moved world o f,
+    credential := credentials_after_clone_or_unshare world o f,
     namespaces :=
-      | (k : kind) ->
-        when_true (f.new_namespace k) (world.offered.namespaces k) (o.namespaces k),
-    file_table := when_true f.new_file_table world.offered.file_table o.file_table
+      | (k : namespace_kind) ->
+        when_true (f.new_namespace k) (world.candidates.namespaces k) (o.namespaces k),
+    file_table := when_true f.new_file_table world.candidates.file_table o.file_table
   )
 
-let {pub} moved : environment -> task_object -> flags -> credential :=
+let {pub} credentials_after_clone_or_unshare :
+  environment -> task_object -> clone_unshare_flags -> credential :=
   | world o f ->
     when_true f.new_user_namespace (
-      entered o.credential world.offered.user_namespace
+      credentials_in_user_namespace o.credential world.candidates.user_namespace
     ) o.credential
 
 // set_cred_user_ns: every capability, in the new place.
-let {pub} entered : credential -> user_namespace_id -> credential :=
+let {pub} credentials_in_user_namespace :
+  credential -> user_namespace_id -> credential :=
   | who u -> (
-    user      := who.user,
-    within    := u,
-    permitted :=
+    user              := who.user,
+    user_namespace_id := u,
+    permitted         :=
       | (c : capability) -> true,
     effective :=
       | (c : capability) -> true
   )
 
-let {pub} enter :
-  environment -> linux_state -> task_id -> task_object -> descriptor -> result :=
+let {pub} evaluate_setns :
+  environment -> linux_state -> task_id -> task_object -> file_descriptor ->
+    syscall_result :=
   | world now t o d ->
-    find (now.file_tables o.file_table) ebadf (
+    require_entry_or_fail (now.file_tables o.file_table) ebadf (
       | (table : file_table) ->
-        find (table d) ebadf (
+        require_entry_or_fail (table d) ebadf (
           | (entry : descriptor_entry) ->
-            find (now.open_files entry.file) ebadf (
-              | (file : open_file) -> enter_target world now t o file.target
+            require_entry_or_fail (now.open_files entry.file) ebadf (
+              | (file : open_file) -> evaluate_setns_target world now t o file.target
             )
         )
     )
 
-let {pub} enter_target :
-  environment -> linux_state -> task_id -> task_object -> file_target -> result :=
+let {pub} evaluate_setns_target :
+  environment -> linux_state -> task_id -> task_object -> file_target ->
+    syscall_result :=
   | world now t o target ->
-    elim (| (target : file_target) -> result) (
-      | (m : (k : kind, n : namespace_id k)) ->
-        ask (may_enter_namespace now o.credential m.k m.n) eperm (
-          done (
+    elim (| (target : file_target) -> syscall_result) (
+      | (m : (k : namespace_kind, n : namespace_id k)) ->
+        require_condition_or_fail (may_enter_namespace now o.credential m.k m.n) eperm (
+          succeed_with_operations (
             one (
               change_task (
                 t := t,
                 o := (
                   credential := o.credential,
-                  namespaces := with_one o.namespaces m.k m.n,
+                  namespaces := replace_namespace_membership o.namespaces m.k m.n,
                   file_table := o.file_table
                 )
               )
@@ -260,98 +299,123 @@ let {pub} enter_target :
         )
     ) (
       | (u : user_namespace_id) ->
-        ask (and (is_other u o.credential.within) (world.is_alone t)) einval (
-          ask (may_enter_user_namespace world now t o.credential u) eperm (
-            done (
+        require_condition_or_fail (
+          and (
+            different_user_namespace u o.credential.user_namespace_id
+          ) (world.single_thread_and_private_fs t)
+        ) einval (
+          require_condition_or_fail (
+            may_enter_user_namespace world now t o.credential u
+          ) eperm (
+            succeed_with_operations (
               one (
-                change_task (t := t, o := with_credential o (entered o.credential u))
+                change_task (
+                  t := t,
+                  o := replace_task_credentials o (
+                    credentials_in_user_namespace o.credential u
+                  )
+                )
               )
             )
           )
         )
-    ) (refused einval) target
+    ) (reject_without_operations einval) target
 
-let {pub} with_credential : task_object -> credential -> task_object :=
+let {pub} replace_task_credentials : task_object -> credential -> task_object :=
   | o who -> (credential := who, namespaces := o.namespaces, file_table := o.file_table)
 
-let {pub} with_one :
-  (∀ (k : kind) -> namespace_id k) ->
-    ∀ (j : kind) -> namespace_id j -> ∀ (k : kind) -> namespace_id k :=
+let {pub} replace_namespace_membership :
+  (∀ (k : namespace_kind) -> namespace_id k) ->
+    ∀ (j : namespace_kind) ->
+    namespace_id j -> ∀ (k : namespace_kind) -> namespace_id k :=
   | all j n k ->
     elim (| (d : decision (j = k)) -> namespace_id k) (
-      | (same : j = k) -> elim (| (z : kind) (q : j = z) -> namespace_id z) n same
+      | (same : j = k) ->
+        elim (| (z : namespace_kind) (q : j = z) -> namespace_id z) n same
     ) (| (other : j = k -> 1 ≤ 0) -> all k) (kind_decided j k)
 
 // The old name is not read: the same name again is a write like any other.
-let {pub} rename : linux_state -> task_object -> hostname -> errno -> bool -> result :=
+let {pub} evaluate_hostname_write :
+  linux_state -> task_object -> hostname -> errno -> bool -> syscall_result :=
   | now o new why allowed ->
-    find (now.namespaces uts (o.namespaces uts)) esrch (
+    require_entry_or_fail (now.namespaces uts (o.namespaces uts)) esrch (
       | (old : namespace uts) ->
-        ask allowed why (
-          done (
+        require_condition_or_fail allowed why (
+          succeed_with_operations (
             one (
               write_namespace (
                 k := uts,
                 n := o.namespaces uts,
-                o := (owner := old.owner, content := new)
+                o := (
+                  owner_user_namespace_id := old.owner_user_namespace_id,
+                  content                 := new
+                )
               )
             )
           )
         )
     )
 
-let {pub} look :
-  environment -> linux_state -> task_id -> task_object -> task_id -> which_namespace ->
-    result :=
+let {pub} evaluate_open_namespace :
+  environment -> linux_state -> task_id -> task_object -> task_id ->
+    namespace_selector -> syscall_result :=
   | world now t o target which ->
-    find (running_object now target) enoent (
+    require_entry_or_fail (lookup_active_task now target) enoent (
       | (whom : task_object) ->
-        find (now.file_tables o.file_table) ebadf (
+        require_entry_or_fail (now.file_tables o.file_table) ebadf (
           | (table : file_table) ->
-            ask (may_open_namespaces world now t target) eacces (
-              ask (offers_unused world now) enomem (
-                ask (
-                  is_free (table world.offered.descriptor)
-                ) emfile (done (opening world o whom which table))
+            require_condition_or_fail (
+              may_open_task_namespace world now t target
+            ) eacces (
+              require_condition_or_fail (all_candidate_ids_are_free world now) enomem (
+                require_condition_or_fail (
+                  slot_is_empty (table world.candidates.descriptor)
+                ) emfile (
+                  succeed_with_operations (
+                    open_namespace_operations world o whom which table
+                  )
+                )
               )
             )
         )
     )
 
-let {pub} opening :
-  environment -> task_object -> task_object -> which_namespace -> file_table ->
-    operations :=
+let {pub} open_namespace_operations :
+  environment -> task_object -> task_object -> namespace_selector -> file_table ->
+    operation_sequence :=
   | world o whom which table ->
-    both (
+    sequence (
       one (
         create_open_file (
-          f := world.offered.open_file,
-          o := (target := namespace_of whom which, position := 0)
+          f := world.candidates.open_file,
+          o := (target := selected_namespace_target whom which, position := 0)
         )
       ),
       one (
         write_file_table (
           f := o.file_table,
-          o := put fd_decided table world.offered.descriptor (
-            some (file := world.offered.open_file, close_on_exec := false)
+          o := put fd_decided table world.candidates.descriptor (
+            some (file := world.candidates.open_file, close_on_exec := false)
           )
         )
       )
     )
 
-let {pub} namespace_of : task_object -> which_namespace -> file_target :=
+let {pub} selected_namespace_target :
+  task_object -> namespace_selector -> file_target :=
   | o which ->
-    elim (| (which : which_namespace) -> file_target) (
-      | (k : kind) -> namespace_file (k := k, n := o.namespaces k)
-    ) (user_namespace_file o.credential.within) which
+    elim (| (which : namespace_selector) -> file_target) (
+      | (k : namespace_kind) -> namespace_file (k := k, n := o.namespaces k)
+    ) (user_namespace_file o.credential.user_namespace_id) which
 
-let {pub} let_go : linux_state -> task_object -> descriptor -> result :=
+let {pub} evaluate_close :
+  linux_state -> task_object -> file_descriptor -> syscall_result :=
   | now o d ->
-    find (now.file_tables o.file_table) ebadf (
+    require_entry_or_fail (now.file_tables o.file_table) ebadf (
       | (table : file_table) ->
-        find (table d) ebadf (
+        require_entry_or_fail (table d) ebadf (
           | (entry : descriptor_entry) ->
-            done (
+            succeed_with_operations (
               one (
                 write_file_table (f := o.file_table, o := put fd_decided table d none)
               )
@@ -360,63 +424,70 @@ let {pub} let_go : linux_state -> task_object -> descriptor -> result :=
     )
 
 // cap_capset: permitted can only shrink, and effective stays inside it.
-let {pub} limit :
-  task_id -> task_object -> (capability -> bool) -> (capability -> bool) -> result :=
+let {pub} evaluate_capset :
+  task_id -> task_object -> (capability -> bool) -> (capability -> bool) ->
+    syscall_result :=
   | t o permitted effective ->
-    ask (
-      and (covers_all permitted o.credential.permitted) (covers_all effective permitted)
+    require_condition_or_fail (
+      and (
+        required_capabilities_covered permitted o.credential.permitted
+      ) (required_capabilities_covered effective permitted)
     ) eperm (
-      done (
+      succeed_with_operations (
         one (
           change_task (
             t := t,
-            o := with_credential o (
-              user      := o.credential.user,
-              within    := o.credential.within,
-              permitted := permitted,
-              effective := effective
+            o := replace_task_credentials o (
+              user              := o.credential.user,
+              user_namespace_id := o.credential.user_namespace_id,
+              permitted         := permitted,
+              effective         := effective
             )
           )
         )
       )
     )
 
-let {pub} running_object : linux_state -> task_id -> option task_object :=
+let {pub} lookup_active_task : linux_state -> task_id -> option task_object :=
   | now t ->
-    elim (| (entry : option task_life) -> option task_object) none (
-      | (life : task_life) ->
+    elim (| (entry : option task_entry) -> option task_object) none (
+      | (life : task_entry) ->
         elim (
-          | (life : task_life) -> option task_object
+          | (life : task_entry) -> option task_object
         ) (| (o : task_object) -> some o) none life
     ) (now.tasks t)
 
-let {pub} offers_unused : environment -> linux_state -> bool :=
+let {pub} all_candidate_ids_are_free : environment -> linux_state -> bool :=
   | world now ->
-    and (is_free (now.tasks world.offered.task)) (
-      and (is_free (now.namespaces uts (world.offered.namespaces uts))) (
-        and (is_free (now.namespaces network (world.offered.namespaces network))) (
-          and (is_free (now.user_namespaces world.offered.user_namespace)) (
+    and (slot_is_empty (now.tasks world.candidates.task)) (
+      and (slot_is_empty (now.namespaces uts (world.candidates.namespaces uts))) (
+        and (
+          slot_is_empty (now.namespaces network (world.candidates.namespaces network))
+        ) (
+          and (slot_is_empty (now.user_namespaces world.candidates.user_namespace)) (
             and (
-              is_free (now.file_tables world.offered.file_table)
-            ) (is_free (now.open_files world.offered.open_file))
+              slot_is_empty (now.file_tables world.candidates.file_table)
+            ) (slot_is_empty (now.open_files world.candidates.open_file))
           )
         )
       )
     )
 
-let {pub} is_free : ∀ {a : type 0} -> option a -> bool :=
+let {pub} slot_is_empty : ∀ {a : type 0} -> option a -> bool :=
   | {a : type 0} (x : option a) ->
     elim (| (x : option a) -> bool) true (| (value : a) -> false) x
 
-let {pub} find : ∀ {a : type 0} -> option a -> errno -> (a -> result) -> result :=
-  | {a : type 0} (x : option a) (why : errno) (go : a -> result) ->
-    elim (| (x : option a) -> result) (refused why) go x
+let {pub} require_entry_or_fail :
+  ∀ {a : type 0} -> option a -> errno -> (a -> syscall_result) -> syscall_result :=
+  | {a : type 0} (x : option a) (why : errno) (go : a -> syscall_result) ->
+    elim (| (x : option a) -> syscall_result) (reject_without_operations why) go x
 
-let {pub} ask : bool -> errno -> result -> result :=
-  | allowed why go -> when_true allowed go (refused why)
+let {pub} require_condition_or_fail :
+  bool -> errno -> syscall_result -> syscall_result :=
+  | allowed why go -> when_true allowed go (reject_without_operations why)
 
-let {pub} if_asked : bool -> bool -> bool :=
+let {pub} required_if_requested : bool -> bool -> bool :=
   | asked allowed -> when_true asked allowed true
 
-let {pub} only_if : bool -> operation -> operations :=
+let {pub} operation_if_requested : bool -> operation -> operation_sequence :=
   | asked op -> when_true asked (one op) nothing

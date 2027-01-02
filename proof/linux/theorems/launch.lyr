@@ -4,10 +4,10 @@ let env.core.proof.(refl)
 
 let env.package.(
   model.container.(confined, every_kind),
-  model.history.(acts, reachable),
-  model.objects.(hostname, kind, namespace_id, task_id, user_namespace_id),
+  model.history.(task_transition, reachable),
+  model.objects.(hostname, namespace_kind, namespace_id, task_id, user_namespace_id),
   model.runtime.(launch, runs),
-  model.state.(linux_state, present, the_namespace, the_user_namespace, unused),
+  model.state.(linux_state, id_used, the_namespace, the_user_namespace, id_unused),
   model.well_formed.(well_formed),
   proofs.histories.(one_after_another),
   proofs.launch.launched.(launched),
@@ -22,7 +22,7 @@ let {pub} a_launch_confines :
     runs runtime (launch name) start ready ->
     (
       root : user_namespace_id,
-      new  : unused start (the_user_namespace root),
+      new  : id_unused start (the_user_namespace root),
       here : confined ready root every_kind runtime
     ) :=
   opaque
@@ -35,9 +35,9 @@ let {pub} the_host_is_safe :
     ∀ (now next : linux_state) (x : task_id) ->
     reachable ready now ->
     confined now (a_launch_confines start ready name runtime done).root every_kind x ->
-    acts x now next ->
-    ∀ (k : kind) (n : namespace_id k) ->
-    present start (the_namespace (k := k, n := n)) ->
+    task_transition x now next ->
+    ∀ (k : namespace_kind) (n : namespace_id k) ->
+    id_used start (the_namespace (k := k, n := n)) ->
     next.namespaces k n = now.namespaces k n := opaque
       | start ready name runtime done h now next x past mine act k n there ->
         the_outside_is_safe now next (

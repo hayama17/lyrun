@@ -8,12 +8,15 @@ let env.core.(
 let env.package.(
   model.access.(may_set_hostname, may_write_hostname_file),
   model.environment.(environment),
-  model.objects.(active, capability, descriptor, hostname, task_id, task_object),
+  model.objects.(active, capability, file_descriptor, hostname, task_id, task_object),
   model.operations.(change_task, finish_task, one, start_task),
   model.state.(linux_state),
   model.syscalls.(
-    answer_to, done, eacces, enter, eperm, esrch, flags, if_running, let_go, limit,
-    look, refused, relocate, rename, result, running_object, syscall, which_namespace
+    dispatch_syscall, succeed_with_operations, eacces, evaluate_setns, eperm, esrch,
+    clone_unshare_flags, with_active_caller, evaluate_close, evaluate_capset,
+    evaluate_open_namespace, reject_without_operations, evaluate_clone_or_unshare,
+    evaluate_hostname_write, syscall_result, lookup_active_task, syscall,
+    namespace_selector
   ),
   model.table.(some),
   proofs.calls.rules.(by_find, runs_as),
@@ -21,55 +24,62 @@ let env.package.(
 
 // To show a claim about the result of any call, show it for each call.
 let {pub} for_each_call :
-  ∀ (claim : result -> type 0) (world : environment) (now : linux_state) (t : task_id)
-      (o : task_object) ->
+  ∀ (claim : syscall_result -> type 0) (world : environment) (now : linux_state)
+      (t : task_id) (o : task_object) ->
     (
-      ∀ (f : flags) ->
+      ∀ (f : clone_unshare_flags) ->
         claim (
-          relocate world now t o f (
-            | (new : task_object) -> start_task (t := world.offered.task, o := new)
+          evaluate_clone_or_unshare world now t o f (
+            | (new : task_object) -> start_task (t := world.candidates.task, o := new)
           )
         )
     ) ->
     (
-      ∀ (f : flags) ->
+      ∀ (f : clone_unshare_flags) ->
         claim (
-          relocate world now t o f (
+          evaluate_clone_or_unshare world now t o f (
             | (new : task_object) -> change_task (t := t, o := new)
           )
         )
     ) ->
-    (∀ (d : descriptor) -> claim (enter world now t o d)) ->
-    (∀ (new : hostname) -> claim (rename now o new eperm (may_set_hostname now o))) ->
+    (∀ (d : file_descriptor) -> claim (evaluate_setns world now t o d)) ->
     (
       ∀ (new : hostname) ->
-        claim (rename now o new eacces (may_write_hostname_file world t o.credential))
+        claim (evaluate_hostname_write now o new eperm (may_set_hostname now o))
     ) ->
     (
-      ∀ (m : (target : task_id, which : which_namespace)) ->
-        claim (look world now t o m.target m.which)
+      ∀ (new : hostname) ->
+        claim (
+          evaluate_hostname_write now o new eacces (
+            may_write_hostname_file world t o.credential
+          )
+        )
     ) ->
-    (∀ (d : descriptor) -> claim (let_go now o d)) ->
+    (
+      ∀ (m : (target : task_id, which : namespace_selector)) ->
+        claim (evaluate_open_namespace world now t o m.target m.which)
+    ) ->
+    (∀ (d : file_descriptor) -> claim (evaluate_close now o d)) ->
     (
       ∀ (m : (permitted : capability -> bool, effective : capability -> bool)) ->
-        claim (limit t o m.permitted m.effective)
+        claim (evaluate_capset t o m.permitted m.effective)
     ) ->
-    claim (done (one (finish_task t))) ->
-    ∀ (call : syscall) -> claim (answer_to world now t o call) := opaque
+    claim (succeed_with_operations (one (finish_task t))) ->
+    ∀ (call : syscall) -> claim (dispatch_syscall world now t o call) := opaque
       | claim world now t o clones unshares enters names writes opens closes limits
         exits call ->
           elim (
-            | (call : syscall) -> claim (answer_to world now t o call)
+            | (call : syscall) -> claim (dispatch_syscall world now t o call)
           ) clones unshares enters names writes opens closes limits exits call
 
 let {pub} by_running :
-  ∀ (claim : result -> type 0) (now : linux_state) (t : task_id)
-      (go : task_object -> result) ->
-    claim (refused esrch) ->
+  ∀ (claim : syscall_result -> type 0) (now : linux_state) (t : task_id)
+      (go : task_object -> syscall_result) ->
+    claim (reject_without_operations esrch) ->
     (∀ (o : task_object) -> now.tasks t = some (active o) -> claim (go o)) ->
-    claim (if_running now t go) := opaque
+    claim (with_active_caller now t go) := opaque
       | claim now t go if_not if_runs ->
-        by_find claim (running_object now t) esrch go if_not (
-          | (o : task_object) (there : running_object now t = some o) ->
+        by_find claim (lookup_active_task now t) esrch go if_not (
+          | (o : task_object) (there : lookup_active_task now t = some o) ->
             if_runs o (runs_as now t o there)
         )

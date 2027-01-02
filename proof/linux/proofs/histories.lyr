@@ -4,41 +4,49 @@ let env.core.(proof.(elim), universe.(type))
 let env.std.proof.truth.(carry)
 
 let env.package.(
-  model.history.(calls, chain, moves, reachable, then),
+  model.history.(
+    call_transition, reflexive_transitive_closure, syscall_transition, reachable, then
+  ),
   model.objects.(task_id),
   model.state.(linux_state),
-  model.syscalls.(answer, syscall),
+  model.syscalls.(syscall_outcome, syscall),
 )
 
 // What holds at the start and survives each link holds at the end.
-let {pub} by_links :
+let {pub} induction_on_transitions :
   ∀ (link : linux_state -> linux_state -> type 0) (claim : linux_state -> type 0)
       (start : linux_state) ->
     (∀ (now later : linux_state) -> link now later -> claim now -> claim later) ->
-    claim start -> ∀ (later : linux_state) -> chain link start later -> claim later :=
-  opaque
-    | link claim start survives first later past ->
-      elim (
-        | (later : linux_state) (past : chain link start later) -> claim later
-      ) (| {now : linux_state} (same : start = now) -> carry claim same first) (
-        | {now later : linux_state} (m : (chain link start now, link now later))
-          (known : claim now) -> survives now later m.1 known
-      ) past
+    claim start ->
+    ∀ (later : linux_state) ->
+    reflexive_transitive_closure link start later -> claim later := opaque
+      | link claim start survives first later past ->
+        elim (
+          | (later : linux_state)
+            (past : reflexive_transitive_closure link start later) -> claim later
+        ) (| {now : linux_state} (same : start = now) -> carry claim same first) (
+          | {now later : linux_state}
+            (m : (reflexive_transitive_closure link start now, link now later))
+            (known : claim now) -> survives now later m.1 known
+        ) past
 
 let {pub} one_after_another :
   ∀ (a b c : linux_state) -> reachable a b -> reachable b c -> reachable a c := opaque
     | a b c first second ->
-      by_links moves (reachable a) b (
-        | (now later : linux_state) (move : moves now later) (past : reachable a now) ->
-          then {link := moves} {start := a} {now := now} {later := later} (past, move)
+      induction_on_transitions syscall_transition (reachable a) b (
+        | (now later : linux_state) (move : syscall_transition now later)
+          (past : reachable a now) ->
+            then {
+              link := syscall_transition
+            } {start := a} {now := now} {later := later} (past, move)
       ) first c second
 
 // A wait and a call of one task.
 let {pub} and_a_call :
-  ∀ (a b c : linux_state) (t : task_id) (call : syscall) (why : answer) ->
-    reachable a b -> calls t call why b c -> reachable a c := opaque
+  ∀ (a b c : linux_state) (t : task_id) (call : syscall) (why : syscall_outcome) ->
+    reachable a b -> call_transition t call why b c -> reachable a c := opaque
       | a b c t call why past did ->
-        then {link := moves} {start := a} {now := b} {later := c} (
+        then {link := syscall_transition} {start := a} {now := b} {later := c} (
           past,
-          (t := t, did := (call := call, answer := why, did := did))
+          (t := t, did := (call := call, outcome := why, did := did))
         )

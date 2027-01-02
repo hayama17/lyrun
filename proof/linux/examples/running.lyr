@@ -5,36 +5,55 @@ let env.core.(bool.(bool, false, true), proof.(elim, refl))
 let env.package.(
   examples.access_state.(open_world),
   examples.booted.(booted),
-  model.objects.(kind, name, ns, task, userns, uts),
+  model.objects.(namespace_kind, name, ns, task, userns, uts),
   model.state.(linux_state),
-  model.syscalls.(after, clone, enomem, failed, flags, sethostname, step, success),
+  model.syscalls.(
+    state_after_syscall, clone, enomem, failed, clone_unshare_flags, sethostname,
+    evaluate_syscall, success
+  ),
   model.table.(some),
 )
 
 // The child gets a new UTS namespace and a copy of the descriptors.
-let {pub} apart : flags := (
+let {pub} private_uts_and_copied_files : clone_unshare_flags := (
   new_namespace :=
-    | (k : kind) -> elim (| (k : kind) -> bool) true false k,
+    | (k : namespace_kind) -> elim (| (k : namespace_kind) -> bool) true false k,
   new_user_namespace := false,
   new_file_table     := true
 )
 
-let {pub} born : linux_state := after open_world booted (task 0) (clone apart)
+let {pub} state_after_clone : linux_state := state_after_syscall open_world booted (
+  task 0
+) (clone private_uts_and_copied_files)
 
-let {pub} child_is_born :
-  (step open_world booted (task 0) (clone apart)).answer = success := refl
+let {pub} clone_succeeds :
+  (
+    evaluate_syscall open_world booted (task 0) (clone private_uts_and_copied_files)
+  ).outcome = success :=
+  refl
 
-let {pub} child_has_its_own_name :
-  born.namespaces uts (ns 1) = some (owner := userns 0, content := name 0) := refl
+let {pub} new_uts_copies_initial_hostname :
+  state_after_clone.namespaces uts (ns 1)
+    = some (owner_user_namespace_id := userns 0, content := name 0) :=
+  refl
 
-let {pub} renamed : linux_state := after open_world born (task 1) (sethostname (name 5))
+let {pub} state_after_child_sethostname : linux_state :=
+  state_after_syscall open_world state_after_clone (task 1) (sethostname (name 5))
 
 let {pub} child_is_renamed :
-  renamed.namespaces uts (ns 1) = some (owner := userns 0, content := name 5) := refl
+  state_after_child_sethostname.namespaces uts (ns 1)
+    = some (owner_user_namespace_id := userns 0, content := name 5) :=
+  refl
 
 let {pub} parent_keeps_its_name :
-  renamed.namespaces uts (ns 0) = booted.namespaces uts (ns 0) := refl
+  state_after_child_sethostname.namespaces uts (ns 0) = booted.namespaces uts (ns 0) :=
+  refl
 
 // The environment offers task 1 again, which is in use by now.
-let {pub} used_identity_is_refused :
-  (step open_world born (task 0) (clone apart)).answer = failed enomem := refl
+let {pub} repeated_candidates_are_rejected :
+  (
+    evaluate_syscall open_world state_after_clone (task 0) (
+      clone private_uts_and_copied_files
+    )
+  ).outcome = failed enomem :=
+  refl

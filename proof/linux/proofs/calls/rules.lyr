@@ -9,62 +9,69 @@ let env.std.(proof.path.(cong), proof.truth.(absurd, carry))
 
 let env.package.(
   model.objects.(
-    active, file_table, file_table_id, finished, kind, namespace, namespace_id,
-    open_file, open_file_id, task_id, task_life, task_object
+    active, file_table, file_table_id, finished, namespace_kind, namespace,
+    namespace_id, open_file, open_file_id, task_id, task_entry, task_object
   ),
   model.operations.(operation),
   model.state.(
-    linux_state, object, the_file_table, the_namespace, the_open_file, the_task,
-    the_user_namespace, unused
+    linux_state, object_id, the_file_table, the_namespace, the_open_file, the_task,
+    the_user_namespace, id_unused
   ),
-  model.syscalls.(ask, errno, find, is_free, only_if, refused, result, running_object),
-  model.table.(if_there, impossible, is_there, none, option, some),
+  model.syscalls.(
+    require_condition_or_fail, errno, require_entry_or_fail, slot_is_empty,
+    operation_if_requested, reject_without_operations, syscall_result,
+    lookup_active_task
+  ),
+  model.table.(holds_if_present, impossible, has_entry, none, option, some),
   model.well_formed.(
     file_table_within, life_within, namespace_within, open_file_within, task_within,
     well_formed
   ),
-  proofs.holding.(closed),
+  proofs.holding.(closed_under_references),
   proofs.operations.(creates_within, every, refers_only_to),
   proofs.spaces.(new_space_fits),
 )
 
 // The set is any that holds the caller, what its members refer to and what the call
 // creates. If the call needs more than that, seen says what.
-let {pub} sound :
-  (object -> type 0) -> linux_state -> task_id -> type 0 -> result -> type 0 :=
+let {pub} syscall_proof_obligations :
+  (object_id -> type 0) -> linux_state -> task_id -> type 0 -> syscall_result ->
+    type 0 :=
   | set now t seen r -> (
-    unused : every (creates_within (unused now)) r.work,
+    unused : every (creates_within (id_unused now)) r.operations,
     refers :
-      closed set now -> set (the_task t) -> seen -> every (creates_within set) r.work ->
-        every (refers_only_to set) r.work,
-    spaces : well_formed now -> every (new_space_fits now) r.work
+      closed_under_references set now -> set (the_task t) -> seen ->
+        every (creates_within set) r.operations ->
+        every (refers_only_to set) r.operations,
+    spaces : well_formed now -> every (new_space_fits now) r.operations
   )
 
 let {pub} refusal_is_sound :
-  ∀ (set : object -> type 0) (now : linux_state) (t : task_id) (seen : type 0)
+  ∀ (set : object_id -> type 0) (now : linux_state) (t : task_id) (seen : type 0)
       (why : errno) ->
-    sound set now t seen (refused why) := opaque
+    syscall_proof_obligations set now t seen (reject_without_operations why) := opaque
       | set now t seen why -> (
         unused := refl,
         refers :=
-          | (shut : closed set now) (caller : set (the_task t)) (s : seen)
-            (made : 0 = 0) -> refl,
+          | (shut : closed_under_references set now) (caller : set (the_task t))
+            (s : seen) (made : 0 = 0) -> refl,
         spaces :=
           | (h : well_formed now) -> refl
       )
 
 let {pub} by_find :
-  ∀ {a : type 0} (claim : result -> type 0) (x : option a) (why : errno)
-      (go : a -> result) ->
-    claim (refused why) -> (∀ (value : a) -> x = some value -> claim (go value)) ->
-    claim (find x why go) := opaque
-      | {a : type 0} (claim : result -> type 0) (x : option a) (why : errno)
-        (go : a -> result) (if_not : claim (refused why))
+  ∀ {a : type 0} (claim : syscall_result -> type 0) (x : option a) (why : errno)
+      (go : a -> syscall_result) ->
+    claim (reject_without_operations why) ->
+    (∀ (value : a) -> x = some value -> claim (go value)) ->
+    claim (require_entry_or_fail x why go) := opaque
+      | {a : type 0} (claim : syscall_result -> type 0) (x : option a) (why : errno)
+        (go : a -> syscall_result) (if_not : claim (reject_without_operations why))
         (if_found : ∀ (value : a) -> x = some value -> claim (go value)) ->
           elim (
             | (y : option a) ->
               (∀ (value : a) -> y = some value -> claim (go value)) ->
-                claim (find y why go)
+                claim (require_entry_or_fail y why go)
           ) (
             | (h : ∀ (value : a) -> none {a := a} = some value -> claim (go value)) ->
               if_not
@@ -75,64 +82,70 @@ let {pub} by_find :
           ) x if_found
 
 let {pub} by_ask :
-  ∀ (claim : result -> type 0) (allowed : bool) (why : errno) (go : result) ->
-    claim (refused why) -> (allowed = true -> claim go) -> claim (ask allowed why go) :=
-  opaque
-    | claim allowed why go if_not if_so ->
-      elim (
-        | (allowed : bool) -> (allowed = true -> claim go) -> claim (ask allowed why go)
-      ) (
-        | (h : false = true -> claim go) -> if_not
-      ) (| (h : true = true -> claim go) -> h refl) allowed if_so
+  ∀ (claim : syscall_result -> type 0) (allowed : bool) (why : errno)
+      (go : syscall_result) ->
+    claim (reject_without_operations why) -> (allowed = true -> claim go) ->
+    claim (require_condition_or_fail allowed why go) := opaque
+      | claim allowed why go if_not if_so ->
+        elim (
+          | (allowed : bool) ->
+            (allowed = true -> claim go) ->
+              claim (require_condition_or_fail allowed why go)
+        ) (
+          | (h : false = true -> claim go) -> if_not
+        ) (| (h : true = true -> claim go) -> h refl) allowed if_so
 
 let {pub} only_if_every :
   ∀ (claim : operation -> type 0) (asked : bool) (op : operation) ->
-    claim op -> every claim (only_if asked op) := opaque
+    claim op -> every claim (operation_if_requested asked op) := opaque
       | claim asked op h ->
-        elim (| (asked : bool) -> every claim (only_if asked op)) refl h asked
+        elim (
+          | (asked : bool) -> every claim (operation_if_requested asked op)
+        ) refl h asked
 
 let {pub} free_is_unused :
-  ∀ {a : type 0} (x : option a) -> is_free x = true -> is_there x -> 1 ≤ 0 := opaque
+  ∀ {a : type 0} (x : option a) -> slot_is_empty x = true -> has_entry x -> 1 ≤ 0 :=
+  opaque
     | {a : type 0} (x : option a) ->
       elim (
-        | (x : option a) -> is_free x = true -> is_there x -> 1 ≤ 0
+        | (x : option a) -> slot_is_empty x = true -> has_entry x -> 1 ≤ 0
       ) (| (free : true = true) (there : 1 ≤ 0) -> there) (
         | (value : a) (free : false = true) -> absurd (0 = 0 -> 1 ≤ 0) free
       ) x
 
 let {pub} runs_as :
   ∀ (now : linux_state) (t : task_id) (o : task_object) ->
-    running_object now t = some o -> now.tasks t = some (active o) := opaque
+    lookup_active_task now t = some o -> now.tasks t = some (active o) := opaque
       | now t o -> life_of (now.tasks t) o
 
 let life_of :
-  ∀ (entry : option task_life) (o : task_object) ->
-    elim (| (entry : option task_life) -> option task_object) none (
-      | (life : task_life) ->
+  ∀ (entry : option task_entry) (o : task_object) ->
+    elim (| (entry : option task_entry) -> option task_object) none (
+      | (life : task_entry) ->
         elim (
-          | (life : task_life) -> option task_object
+          | (life : task_entry) -> option task_object
         ) (| (o : task_object) -> some o) none life
     ) entry = some o ->
     entry = some (active o) := opaque
       | entry o ->
         elim (
-          | (entry : option task_life) ->
-            elim (| (entry : option task_life) -> option task_object) none (
-              | (life : task_life) ->
+          | (entry : option task_entry) ->
+            elim (| (entry : option task_entry) -> option task_object) none (
+              | (life : task_entry) ->
                 elim (
-                  | (life : task_life) -> option task_object
+                  | (life : task_entry) -> option task_object
                 ) (| (o : task_object) -> some o) none life
             ) entry = some o ->
               entry = some (active o)
         ) (
           | (h : none {a := task_object} = some o) ->
-            impossible (none {a := task_life} = some (active o)) (none_is_not_some o h)
+            impossible (none {a := task_entry} = some (active o)) (none_is_not_some o h)
         ) (
-          | (life : task_life) ->
+          | (life : task_entry) ->
             elim (
-              | (life : task_life) ->
+              | (life : task_entry) ->
                 elim (
-                  | (life : task_life) -> option task_object
+                  | (life : task_entry) -> option task_object
                 ) (| (o : task_object) -> some o) none life = some o ->
                   some life = some (active o)
             ) (
@@ -140,7 +153,7 @@ let life_of :
                 cong (
                   | (x : option task_object) ->
                     elim (
-                      | (x : option task_object) -> option task_life
+                      | (x : option task_object) -> option task_entry
                     ) none (| (o : task_object) -> some (active o)) x
                 ) h
             ) (
@@ -161,32 +174,39 @@ let none_is_not_some :
 
 // What the caller refers to is in the set, and so on from there.
 let {pub} from_task :
-  ∀ (set : object -> type 0) (now : linux_state) (t : task_id) (o : task_object) ->
-    now.tasks t = some (active o) -> closed set now -> set (the_task t) ->
-    task_within set o := opaque
+  ∀ (set : object_id -> type 0) (now : linux_state) (t : task_id) (o : task_object) ->
+    now.tasks t = some (active o) -> closed_under_references set now ->
+    set (the_task t) -> task_within set o := opaque
       | set now t o found shut inside ->
-        carry (if_there (life_within set)) found (shut (the_task t) inside)
+        carry (holds_if_present (life_within set)) found (shut (the_task t) inside)
 
 let {pub} from_namespace :
-  ∀ (set : object -> type 0) (now : linux_state) (k : kind) (n : namespace_id k)
-      (o : namespace k) ->
-    now.namespaces k n = some o -> closed set now ->
-    set (the_namespace (k := k, n := n)) -> set (the_user_namespace o.owner) := opaque
+  ∀ (set : object_id -> type 0) (now : linux_state) (k : namespace_kind)
+      (n : namespace_id k) (o : namespace k) ->
+    now.namespaces k n = some o -> closed_under_references set now ->
+    set (the_namespace (k := k, n := n)) ->
+    set (the_user_namespace o.owner_user_namespace_id) := opaque
       | set now k n o found shut inside ->
-        carry (if_there (namespace_within set k)) found (
+        carry (holds_if_present (namespace_within set k)) found (
           shut (the_namespace (k := k, n := n)) inside
         )
 
 let {pub} from_file_table :
-  ∀ (set : object -> type 0) (now : linux_state) (f : file_table_id) (o : file_table) ->
-    now.file_tables f = some o -> closed set now -> set (the_file_table f) ->
-    file_table_within set o := opaque
+  ∀ (set : object_id -> type 0) (now : linux_state) (f : file_table_id)
+      (o : file_table) ->
+    now.file_tables f = some o -> closed_under_references set now ->
+    set (the_file_table f) -> file_table_within set o := opaque
       | set now f o found shut inside ->
-        carry (if_there (file_table_within set)) found (shut (the_file_table f) inside)
+        carry (
+          holds_if_present (file_table_within set)
+        ) found (shut (the_file_table f) inside)
 
 let {pub} from_open_file :
-  ∀ (set : object -> type 0) (now : linux_state) (f : open_file_id) (o : open_file) ->
-    now.open_files f = some o -> closed set now -> set (the_open_file f) ->
-    open_file_within set o := opaque
+  ∀ (set : object_id -> type 0) (now : linux_state) (f : open_file_id)
+      (o : open_file) ->
+    now.open_files f = some o -> closed_under_references set now ->
+    set (the_open_file f) -> open_file_within set o := opaque
       | set now f o found shut inside ->
-        carry (if_there (open_file_within set)) found (shut (the_open_file f) inside)
+        carry (
+          holds_if_present (open_file_within set)
+        ) found (shut (the_open_file f) inside)

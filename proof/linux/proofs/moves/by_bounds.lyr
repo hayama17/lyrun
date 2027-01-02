@@ -3,22 +3,23 @@ let env.core.universe.(type)
 
 let env.package.(
   proofs.moves.any_move.(by_any_call),
-  model.history.(moves),
-  model.operations.(apply_all),
-  model.state.(linux_state, object),
-  model.syscalls.(result,   step),
-  proofs.calls.bounds.(bounds, sealed),
+  model.history.(syscall_transition),
+  model.operations.(apply_operations),
+  model.state.(linux_state, object_id),
+  model.syscalls.(syscall_result, evaluate_syscall),
+  proofs.calls.bounds.(syscall_postconditions, sealed),
   proofs.calls.every_call.(a_call_is_bounded),
 )
 
 let {pub} by_bounds :
-  ∀ (claim : type 0) (set : object -> type 0) (now later : linux_state) ->
+  ∀ (claim : type 0) (set : object_id -> type 0) (now later : linux_state) ->
     (
-      ∀ (r : result) ->
-        apply_all now r.work = later -> sealed (bounds set now) r -> claim
+      ∀ (r : syscall_result) ->
+        apply_operations now r.operations = later ->
+        sealed (syscall_postconditions set now) r -> claim
     ) ->
-    moves now later -> claim := opaque
+    syscall_transition now later -> claim := opaque
       | claim set now later ->
-        by_any_call step apply_all claim (sealed (bounds set now)) now later (
-          a_call_is_bounded set now
-        )
+        by_any_call evaluate_syscall apply_operations claim (
+          sealed (syscall_postconditions set now)
+        ) now later (a_call_is_bounded set now)

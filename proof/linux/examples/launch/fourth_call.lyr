@@ -1,17 +1,17 @@
 // The last call of the launch.
 let env.package.(
-  model.operations.(apply_all),
+  model.operations.(apply_operations),
   examples.launch.succeeding.(it_answers),
   examples.launch.states.(named, offering, ready),
-  model.history.(calls),
+  model.history.(call_transition),
   model.objects.(task),
   model.runtime.(child),
-  model.syscalls.(step, clone, success),
+  model.syscalls.(evaluate_syscall, clone, success),
   examples.launch.fourth_answer.(answer_of_fourth),
   examples.launch.fourth_state.(state_after_fourth),
 )
 
-let {pub} fourth : calls (task 0) (clone child) success named ready :=
-  opaque it_answers step apply_all (offering 3) named ready (task 0) (
-    clone child
-  ) success answer_of_fourth state_after_fourth
+let {pub} fourth : call_transition (task 0) (clone child) success named ready :=
+  opaque it_answers evaluate_syscall apply_operations (
+    offering 3
+  ) named ready (task 0) (clone child) success answer_of_fourth state_after_fourth

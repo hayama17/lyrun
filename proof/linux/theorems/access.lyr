@@ -5,53 +5,57 @@ let env.std.(proof.path.(symm, trans), proof.truth.(carry, first, second, togeth
 
 let env.package.(
   model.access.(
-    has_power_over_namespace, may_enter_namespace, may_inspect, may_open_namespaces
+    has_sys_admin_on_owner, may_enter_namespace, may_inspect_task,
+    may_open_task_namespace
   ),
-  model.capable.(is_capable),
+  model.capable.(check_capability),
   model.environment.(environment),
   model.objects.(
-    credential, kind, namespace, namespace_id, sys_admin, task_id, user_namespace_id
+    credential, namespace_kind, namespace, namespace_id, sys_admin, task_id,
+    user_namespace_id
   ),
   model.state.(linux_state),
   model.table.(option, some),
-  theorems.capability.(at_home),
+  theorems.capability.(check_own_namespace_uses_effective),
 )
 
 // The environment never grants what the state refuses.
-let {pub} opening_needs_power :
+let {pub} may_open_requires_inspection_permission :
   ∀ (world : environment) (now : linux_state) (a b : task_id) ->
-    may_open_namespaces world now a b = true -> may_inspect now a b = true := opaque
-      | world now a b -> first (may_inspect now a b) (world.shows_task a b)
+    may_open_task_namespace world now a b = true -> may_inspect_task now a b = true :=
+  opaque
+    | world now a b -> first (may_inspect_task now a b) (world.shows_task a b)
 
 // Entering takes sys_admin where the task is, whoever owns the target.
-let {pub} entering_needs_power_at_home :
-  ∀ (now : linux_state) (who : credential) (k : kind) (n : namespace_id k) ->
+let {pub} may_enter_requires_effective_sys_admin :
+  ∀ (now : linux_state) (who : credential) (k : namespace_kind) (n : namespace_id k) ->
     may_enter_namespace now who k n = true -> who.effective sys_admin = true := opaque
       | now who k n ok ->
-        trans (symm (at_home now who sys_admin)) (
-          second (has_power_over_namespace now who k n) (
-            is_capable now who sys_admin who.within
+        trans (symm (check_own_namespace_uses_effective now who sys_admin)) (
+          second (has_sys_admin_on_owner now who k n) (
+            check_capability now who sys_admin who.user_namespace_id
           ) ok
         )
 
 // The same power is enough for the namespaces that the user namespace of the task owns.
 let {pub} entering_what_home_owns :
-  ∀ (now : linux_state) (who : credential) (k : kind) (n : namespace_id k)
+  ∀ (now : linux_state) (who : credential) (k : namespace_kind) (n : namespace_id k)
       (o : namespace k) ->
-    now.namespaces k n = some o -> who.within = o.owner ->
+    now.namespaces k n = some o -> who.user_namespace_id = o.owner_user_namespace_id ->
     who.effective sys_admin = true -> may_enter_namespace now who k n = true := opaque
       | now who k n o found owned has ->
-        together (has_power_over_namespace now who k n) (
-          is_capable now who sys_admin who.within
+        together (has_sys_admin_on_owner now who k n) (
+          check_capability now who sys_admin who.user_namespace_id
         ) (
           carry (
             | (entry : option (namespace k)) ->
               elim (| (o : option (namespace k)) -> bool) false (
-                | (o : namespace k) -> is_capable now who sys_admin o.owner
+                | (o : namespace k) ->
+                  check_capability now who sys_admin o.owner_user_namespace_id
               ) entry = true
           ) (symm found) (
             carry (
-              | (u : user_namespace_id) -> is_capable now who sys_admin u = true
-            ) owned (trans (at_home now who sys_admin) has)
+              | (u : user_namespace_id) -> check_capability now who sys_admin u = true
+            ) owned (trans (check_own_namespace_uses_effective now who sys_admin) has)
           )
-        ) (trans (at_home now who sys_admin) has)
+        ) (trans (check_own_namespace_uses_effective now who sys_admin) has)

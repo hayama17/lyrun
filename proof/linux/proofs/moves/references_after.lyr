@@ -5,73 +5,81 @@ let env.std.proof.truth.(carry)
 
 let env.package.(
   model.objects.(
-    file_table_id, kind, namespace_id, open_file_id, task_id, user_namespace_id
+    file_table_id, namespace_kind, namespace_id, open_file_id, task_id,
+    user_namespace_id
   ),
-  model.operations.(apply_all),
+  model.operations.(apply_operations),
   model.state.(
-    is_active, linux_state, object, present, running, the_file_table, the_namespace,
-    the_open_file, the_task, the_user_namespace
+    task_entry_is_active, linux_state, object_id, id_used, running, the_file_table,
+    the_namespace, the_open_file, the_task, the_user_namespace
   ),
-  model.syscalls.(result),
-  model.well_formed.(refers_within, well_formed),
-  proofs.calls.bounds.(bounds, sealed, stays),
-  proofs.holding.(closed, holds_together),
-  proofs.operations.(creates_within,     every),
-  proofs.references.(living_are_present, nothing_leads_nowhere),
+  model.syscalls.(syscall_result),
+  model.well_formed.(references_stay_in, well_formed),
+  proofs.calls.bounds.(
+    syscall_postconditions, sealed, syscall_preserves_task_reference_closure
+  ),
+  proofs.holding.(closed_under_references,  reference_closed_with_all_active_tasks),
+  proofs.operations.(creates_within,        every),
+  proofs.references.(alive_implies_id_used, nothing_leads_nowhere),
   proofs.updates.(covers, still),
   proofs.used.(created_is_there, used_stays_used),
 )
 
 let {pub} leads_somewhere :
-  ∀ (now later : linux_state) (r : result) ->
-    apply_all now r.work = later -> well_formed now ->
-    sealed (bounds (present later) now) r ->
-    ∀ (o : object) -> refers_within (present later) later o := opaque
+  ∀ (now later : linux_state) (r : syscall_result) ->
+    apply_operations now r.operations = later -> well_formed now ->
+    sealed (syscall_postconditions (id_used later) now) r ->
+    ∀ (o : object_id) -> references_stay_in (id_used later) later o := opaque
       | now later r same h kept o ->
-        nothing_leads_nowhere (present later) later o (
-          carry (closed (present later)) same (
-            leads_into now r (present later) h kept (
-              | (x : object) (there : present now x) ->
+        nothing_leads_nowhere (id_used later) later o (
+          carry (closed_under_references (id_used later)) same (
+            leads_into now r (id_used later) h kept (
+              | (x : object_id) (there : id_used now x) ->
                 carry (
-                  | (later : linux_state) -> present later x
-                ) same (used_stays_used r.work now x there)
+                  | (later : linux_state) -> id_used later x
+                ) same (used_stays_used r.operations now x there)
             ) (
               carry (
-                | (later : linux_state) -> every (creates_within (present later)) r.work
-              ) same (created_is_there r.work now)
+                | (later : linux_state) ->
+                  every (creates_within (id_used later)) r.operations
+              ) same (created_is_there r.operations now)
             )
           ) o
         )
 
 let leads_into :
-  ∀ (now : linux_state) (r : result) (larger : object -> type 0) ->
-    well_formed now -> sealed (bounds larger now) r ->
-    (∀ (o : object) -> present now o -> larger o) ->
-    every (creates_within larger) r.work -> closed larger (apply_all now r.work) :=
-  opaque
-    | now r larger h kept more made ->
-      (stays larger now r kept made (present_hold_together now larger h more)).closed
+  ∀ (now : linux_state) (r : syscall_result) (larger : object_id -> type 0) ->
+    well_formed now -> sealed (syscall_postconditions larger now) r ->
+    (∀ (o : object_id) -> id_used now o -> larger o) ->
+    every (creates_within larger) r.operations ->
+    closed_under_references larger (apply_operations now r.operations) := opaque
+      | now r larger h kept more made ->
+        (
+          syscall_preserves_task_reference_closure larger now r kept made (
+            present_hold_together now larger h more
+          )
+        ).closed
 
 let present_hold_together :
-  ∀ (now : linux_state) (larger : object -> type 0) ->
-    well_formed now -> (∀ (o : object) -> present now o -> larger o) ->
-    holds_together larger now := opaque
+  ∀ (now : linux_state) (larger : object_id -> type 0) ->
+    well_formed now -> (∀ (o : object_id) -> id_used now o -> larger o) ->
+    reference_closed_with_all_active_tasks larger now := opaque
       | now larger h more -> (
         closed :=
-          | (o : object) (inside : larger o) ->
+          | (o : object_id) (inside : larger o) ->
             still now larger (wider now larger more) o (h.references o),
         tasks :=
-          | (x : task_id) (runs : is_active (now.tasks x)) ->
-            more (the_task x) (living_are_present now h (the_task x) (running runs))
+          | (x : task_id) (runs : task_entry_is_active (now.tasks x)) ->
+            more (the_task x) (alive_implies_id_used now h (the_task x) (running runs))
       )
 
 let wider :
-  ∀ (now : linux_state) (larger : object -> type 0) ->
-    (∀ (o : object) -> present now o -> larger o) -> covers (present now) larger :=
+  ∀ (now : linux_state) (larger : object_id -> type 0) ->
+    (∀ (o : object_id) -> id_used now o -> larger o) -> covers (id_used now) larger :=
   opaque
     | now larger h -> (
       namespaces :=
-        | (m : (k : kind, n : namespace_id k)) -> h (the_namespace m),
+        | (m : (k : namespace_kind, n : namespace_id k)) -> h (the_namespace m),
       user_namespaces :=
         | (u : user_namespace_id) -> h (the_user_namespace u),
       file_tables :=

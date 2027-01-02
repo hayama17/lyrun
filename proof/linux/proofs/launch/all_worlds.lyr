@@ -1,9 +1,10 @@
-// The two calls of unshare in every environment. Alone here because of the size of step.
+// The two calls of unshare in every environment. Alone here because of the size
+// of evaluate_syscall.
 let env.package.(
   model.objects.(task_id, user_namespace_id),
   model.runtime.(alone,   separate),
   model.state.(linux_state),
-  model.syscalls.(step, unshare),
+  model.syscalls.(evaluate_syscall, unshare),
   proofs.launch.in_each_world.(gather_worlds, in_each_world),
   proofs.launch.unshare_step.(first_step,     second_step),
   proofs.launch.unsharing.(gives_a_root,      gives_the_rest),
@@ -11,11 +12,16 @@ let env.package.(
 
 let {pub} first_in_each_world :
   ∀ (now : linux_state) (t : task_id) ->
-    in_each_world step (gives_a_root now t) now t (unshare alone) :=
-  opaque gather_worlds step gives_a_root (unshare alone) first_step
+    in_each_world evaluate_syscall (gives_a_root now t) now t (unshare alone) :=
+  opaque gather_worlds evaluate_syscall gives_a_root (unshare alone) first_step
 
 let {pub} second_in_each_world :
   ∀ (root : user_namespace_id) (now : linux_state) (t : task_id) ->
-    in_each_world step (gives_the_rest root now t) now t (unshare separate) := opaque
-      | root ->
-        gather_worlds step (gives_the_rest root) (unshare separate) (second_step root)
+    in_each_world evaluate_syscall (
+      gives_the_rest root now t
+    ) now t (unshare separate) :=
+  opaque
+    | root ->
+      gather_worlds evaluate_syscall (
+        gives_the_rest root
+      ) (unshare separate) (second_step root)

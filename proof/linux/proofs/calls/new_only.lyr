@@ -2,8 +2,8 @@
 let env.package.(
   model.environment.(environment),
   model.objects.(task_id),
-  model.state.(linux_state, unused),
-  model.syscalls.(step,     syscall),
+  model.state.(linux_state, id_unused),
+  model.syscalls.(evaluate_syscall, syscall),
   proofs.calls.bounds.(makes_new),
   proofs.calls.every_call.(a_call_is_bounded),
   proofs.operations.(creates_within, every),
@@ -12,8 +12,11 @@ let env.package.(
 // Every identity that a call begins to use was unused.
 let {pub} a_call_makes_new :
   ∀ (world : environment) (now : linux_state) (t : task_id) (call : syscall) ->
-    every (creates_within (unused now)) (step world now t call).work := opaque
-      | world now t call ->
-        makes_new (unused now) now (step world now t call) (
-          a_call_is_bounded (unused now) now world t call
-        )
+    every (
+      creates_within (id_unused now)
+    ) (evaluate_syscall world now t call).operations :=
+  opaque
+    | world now t call ->
+      makes_new (id_unused now) now (evaluate_syscall world now t call) (
+        a_call_is_bounded (id_unused now) now world t call
+      )

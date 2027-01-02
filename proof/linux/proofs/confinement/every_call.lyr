@@ -9,13 +9,14 @@ let env.package.(
   model.access.(may_set_hostname, may_write_hostname_file),
   model.environment.(environment),
   model.objects.(
-    active, capability, descriptor, hostname, kind, task_id, task_object,
+    active, capability, file_descriptor, hostname, namespace_kind, task_id, task_object,
     user_namespace_id
   ),
   model.operations.(finish_task, one),
   model.state.(linux_state),
   model.syscalls.(
-    answer_to, done, eacces, eperm, esrch, flags, step, syscall, which_namespace
+    dispatch_syscall, succeed_with_operations, eacces, eperm, esrch,
+    clone_unshare_flags, evaluate_syscall, syscall, namespace_selector
   ),
   model.table.(some),
   proofs.calls.bounds.(seal, sealed),
@@ -29,29 +30,29 @@ let env.package.(
 )
 
 let {pub} a_call_is_lawful :
-  ∀ (now : linux_state) (root : user_namespace_id) (kinds : kind -> type 0)
+  ∀ (now : linux_state) (root : user_namespace_id) (kinds : namespace_kind -> type 0)
       (world : environment) (t : task_id) (call : syscall) ->
-    sealed (is_lawful now root kinds t) (step world now t call) := opaque
+    sealed (is_lawful now root kinds t) (evaluate_syscall world now t call) := opaque
       | now root kinds world t call ->
         by_running (sealed (is_lawful now root kinds t)) now t (
-          | (o : task_object) -> answer_to world now t o call
+          | (o : task_object) -> dispatch_syscall world now t o call
         ) (refused_is_lawful now root kinds t esrch) (
           | (o : task_object) (found : now.tasks t = some (active o)) ->
-            lawful_if_obeys now root kinds t o (answer_to world now t o call) found (
-              hide_answer now root kinds world t o call
-            )
+            lawful_if_obeys now root kinds t o (
+              dispatch_syscall world now t o call
+            ) found (hide_answer now root kinds world t o call)
         )
 
 let hide_answer :
-  ∀ (now : linux_state) (root : user_namespace_id) (kinds : kind -> type 0)
+  ∀ (now : linux_state) (root : user_namespace_id) (kinds : namespace_kind -> type 0)
       (world : environment) (t : task_id) (o : task_object) (call : syscall) ->
-    sealed (obeys now root kinds t o) (answer_to world now t o call) := opaque
+    sealed (obeys now root kinds t o) (dispatch_syscall world now t o call) := opaque
       | now root kinds world t o ->
         for_each_call (sealed (obeys now root kinds t o)) world now t o (
-          | (f : flags) -> seal (clone_obeys root kinds world now t o f)
-        ) (| (f : flags) -> seal (unshare_obeys root kinds world now t o f)) (
-          | (d : descriptor) -> seal (enter_obeys root kinds world now t o d)
+          | (f : clone_unshare_flags) -> seal (clone_obeys root kinds world now t o f)
         ) (
+          | (f : clone_unshare_flags) -> seal (unshare_obeys root kinds world now t o f)
+        ) (| (d : file_descriptor) -> seal (enter_obeys root kinds world now t o d)) (
           | (new : hostname) ->
             seal (rename_obeys root kinds now t o new eperm (may_set_hostname now o))
         ) (
@@ -62,14 +63,17 @@ let hide_answer :
               )
             )
         ) (
-          | (m : (target : task_id, which : which_namespace)) ->
+          | (m : (target : task_id, which : namespace_selector)) ->
             seal (look_obeys root kinds world now t o m.target m.which)
-        ) (| (d : descriptor) -> seal (closing_obeys root kinds now t o d)) (
+        ) (| (d : file_descriptor) -> seal (closing_obeys root kinds now t o d)) (
           | (m : (permitted : capability -> bool, effective : capability -> bool)) ->
             seal (limit_obeys root kinds now t o m.permitted m.effective)
         ) (
           seal (
-            | (later : linux_state)
-              (same : leads now (done (one (finish_task t))).work later) -> refl
+            | (later : linux_state) (
+              same : leads now (
+                succeed_with_operations (one (finish_task t))
+              ).operations later
+            ) -> refl
           )
         )

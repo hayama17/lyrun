@@ -31,13 +31,13 @@ let {pub} open_file_id : type 0 := (
 
 // The kinds of namespace that tasks hold in the same way and that setns checks by the same
 // rule. User, PID and mount namespaces are not among them.
-let {pub} kind : type 0 := (
+let {pub} namespace_kind : type 0 := (
   | uts
   | network
 )
 
 let {pub} namespace_id :=
-  | (k : kind) : type 0 -> (
+  | (k : namespace_kind) : type 0 -> (
     | ns nat
   )
 
@@ -53,21 +53,21 @@ let {pub} capability : type 0 := (
 
 // A value: the kernel never changes credentials that a task has, it installs new ones.
 let {pub} credential : type 0 := (
-  user      : user_id,
-  within    : user_namespace_id,
-  permitted : capability -> bool,
-  effective : capability -> bool
+  user              : user_id,
+  user_namespace_id : user_namespace_id,
+  permitted         : capability -> bool,
+  effective         : capability -> bool
 )
 
 let {pub} task_object : type 0 := (
   credential : credential,
-  namespaces : ∀ (k : kind) -> namespace_id k,
+  namespaces : ∀ (k : namespace_kind) -> namespace_id k,
   file_table : file_table_id
 )
 
 // Linux keeps no record of a finished task. It is here only to tell a used identity from
 // an unused one.
-let {pub} task_life : type 0 := (
+let {pub} task_entry : type 0 := (
   | active task_object
   | finished
 )
@@ -79,28 +79,28 @@ let {pub} user_namespace : type 0 := (
   depth   : nat
 )
 
-let {pub} namespace : kind -> type 0 :=
-  | k -> (owner : user_namespace_id, content : content k)
+let {pub} namespace : namespace_kind -> type 0 :=
+  | k -> (owner_user_namespace_id : user_namespace_id, content : namespace_content k)
 
 // What is inside a network namespace is not modelled yet.
-let {pub} content : kind -> type 0 :=
-  | k -> elim (| (k : kind) -> type 0) hostname nothing_yet k
+let {pub} namespace_content : namespace_kind -> type 0 :=
+  | k -> elim (| (k : namespace_kind) -> type 0) hostname unmodeled_network_content k
 
 // Only whether two names are the same matters, so a number stands for the text.
 let {pub} hostname : type 0 := (
   | name nat
 )
 
-let {pub} nothing_yet : type 0 := (
+let {pub} unmodeled_network_content : type 0 := (
   | not_modelled
 )
 
 // A name for an open file. It means something only together with a file table.
-let {pub} descriptor : type 0 := (
+let {pub} file_descriptor : type 0 := (
   | fd nat
 )
 
-let {pub} file_table : type 0 := descriptor -> option descriptor_entry
+let {pub} file_table : type 0 := file_descriptor -> option descriptor_entry
 
 // The flag belongs to the descriptor: a duplicate of it can have another one.
 let {pub} descriptor_entry : type 0 := (
@@ -115,7 +115,7 @@ let {pub} open_file : type 0 := (
 )
 
 let {pub} file_target : type 0 := (
-  | namespace_file      (k : kind, n : namespace_id k)
+  | namespace_file      (k : namespace_kind, n : namespace_id k)
   | user_namespace_file user_namespace_id
   | other_file
 )
@@ -196,11 +196,11 @@ let file_number : open_file_id -> nat := elim (
   | (x : open_file_id) -> nat
 ) (| (n : nat) -> n)
 
-let {pub} fd_decided : decides descriptor := elim (
-  | (x : descriptor) -> ∀ (y : descriptor) -> decision (x = y)
+let {pub} fd_decided : decides file_descriptor := elim (
+  | (x : file_descriptor) -> ∀ (y : file_descriptor) -> decision (x = y)
 ) (
   | (m : nat) ->
-    elim (| (y : descriptor) -> decision (fd m = y)) (
+    elim (| (y : file_descriptor) -> decision (fd m = y)) (
       | (n : nat) ->
         by_number (| (k : nat) -> fd k) fd_number (
           | (k : nat) -> refl
@@ -208,9 +208,11 @@ let {pub} fd_decided : decides descriptor := elim (
     )
 )
 
-let fd_number : descriptor -> nat := elim (| (x : descriptor) -> nat) (| (n : nat) -> n)
+let fd_number : file_descriptor -> nat := elim (
+  | (x : file_descriptor) -> nat
+) (| (n : nat) -> n)
 
-let {pub} ns_decided : ∀ (k : kind) -> decides (namespace_id k) :=
+let {pub} ns_decided : ∀ (k : namespace_kind) -> decides (namespace_id k) :=
   | k ->
     elim (| (x : namespace_id k) -> ∀ (y : namespace_id k) -> decision (x = y)) (
       | (m : nat) ->
@@ -222,24 +224,28 @@ let {pub} ns_decided : ∀ (k : kind) -> decides (namespace_id k) :=
         )
     )
 
-let numbered : ∀ (k : kind) -> nat -> namespace_id k :=
+let numbered : ∀ (k : namespace_kind) -> nat -> namespace_id k :=
   | k n -> ns n
 
-let ns_number : ∀ (k : kind) -> namespace_id k -> nat :=
+let ns_number : ∀ (k : namespace_kind) -> namespace_id k -> nat :=
   | k -> elim (| (x : namespace_id k) -> nat) (| (n : nat) -> n)
 
-let {pub} kind_decided : decides kind := elim (
-  | (j : kind) -> ∀ (k : kind) -> decision (j = k)
+let {pub} kind_decided : decides namespace_kind := elim (
+  | (j : namespace_kind) -> ∀ (k : namespace_kind) -> decision (j = k)
 ) (
-  elim (| (k : kind) -> decision (uts = k)) (yes refl) (
+  elim (| (k : namespace_kind) -> decision (uts = k)) (yes refl) (
     no (| (e : uts = network) -> carry is_uts e refl)
   )
 ) (
-  elim (| (k : kind) -> decision (network = k)) (
+  elim (| (k : namespace_kind) -> decision (network = k)) (
     no (| (e : network = uts) -> carry is_network e refl)
   ) (yes refl)
 )
 
-let is_uts : kind -> type 0 := elim (| (k : kind) -> type 0) (0 = 0) (1 ≤ 0)
+let is_uts : namespace_kind -> type 0 := elim (
+  | (k : namespace_kind) -> type 0
+) (0 = 0) (1 ≤ 0)
 
-let is_network : kind -> type 0 := elim (| (k : kind) -> type 0) (1 ≤ 0) (0 = 0)
+let is_network : namespace_kind -> type 0 := elim (
+  | (k : namespace_kind) -> type 0
+) (1 ≤ 0) (0 = 0)

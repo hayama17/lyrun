@@ -4,58 +4,62 @@ let env.core.universe.(type)
 
 let env.package.(
   model.container.(confined),
-  model.history.(acts, moves, reachable),
-  model.objects.(kind, namespace_id, task_id, user_namespace_id),
-  model.state.(linux_state, the_namespace, the_task, unused, present),
-  model.syscalls.(step),
+  model.history.(task_transition, syscall_transition, reachable),
+  model.objects.(namespace_kind, namespace_id, task_id, user_namespace_id),
+  model.state.(linux_state, the_namespace, the_task, id_unused, id_used),
+  model.syscalls.(evaluate_syscall),
   model.well_formed.(well_formed),
   proofs.confinement.all_calls.(all_calls_are_lawful),
   proofs.confinement.outside.(outside),
   proofs.confinement.results.(children_of_call, safe_call),
-  proofs.histories.(by_links),
+  proofs.histories.(induction_on_transitions),
   proofs.confinement.one_move.(one_move),
   proofs.confinement.history.(history_keeps, outside_if_kept),
 )
 
 // A confined task changes no namespace that belongs outside. The host keeps its name.
 let {pub} the_outside_is_safe :
-  ∀ (now later : linux_state) (root : user_namespace_id) (kinds : kind -> type 0)
-      (t : task_id) ->
-    acts t now later -> confined now root kinds t ->
-    ∀ (k : kind) (n : namespace_id k) ->
+  ∀ (now later : linux_state) (root : user_namespace_id)
+      (kinds : namespace_kind -> type 0) (t : task_id) ->
+    task_transition t now later -> confined now root kinds t ->
+    ∀ (k : namespace_kind) (n : namespace_id k) ->
     kinds k -> outside now root k n -> later.namespaces k n = now.namespaces k n :=
   opaque
     | now later root kinds t ->
-      safe_call step now later root kinds t (all_calls_are_lawful now root kinds)
+      safe_call evaluate_syscall now later root kinds t (
+        all_calls_are_lawful now root kinds
+      )
 
 // Whatever the task itself or any other one does, it stays confined.
 let {pub} confinement_lasts :
-  ∀ (start later : linux_state) (root : user_namespace_id) (kinds : kind -> type 0)
-      (x : task_id) ->
+  ∀ (start later : linux_state) (root : user_namespace_id)
+      (kinds : namespace_kind -> type 0) (x : task_id) ->
     reachable start later -> confined start root kinds x ->
     confined later root kinds x := opaque
       | start later root kinds x past h ->
-        by_links moves (| (now : linux_state) -> confined now root kinds x) start (
-          | (now later : linux_state) (move : moves now later) ->
+        induction_on_transitions syscall_transition (
+          | (now : linux_state) -> confined now root kinds x
+        ) start (
+          | (now later : linux_state) (move : syscall_transition now later) ->
             (one_move now later root kinds move).tasks x
         ) h later past
 
 // So are the tasks that it starts, and with that all of its descendants.
 let {pub} children_too :
-  ∀ (now later : linux_state) (root : user_namespace_id) (kinds : kind -> type 0)
-      (t : task_id) ->
-    acts t now later -> confined now root kinds t ->
+  ∀ (now later : linux_state) (root : user_namespace_id)
+      (kinds : namespace_kind -> type 0) (t : task_id) ->
+    task_transition t now later -> confined now root kinds t ->
     ∀ (x : task_id) ->
-    unused now (the_task x) -> present later (the_task x) ->
+    id_unused now (the_task x) -> id_used later (the_task x) ->
     confined later root kinds x := opaque
       | now later root kinds t ->
-        children_of_call step now later root kinds t (
+        children_of_call evaluate_syscall now later root kinds t (
           all_calls_are_lawful now root kinds
         )
 
 // What is outside when the container starts stays outside.
 let {pub} outside_lasts :
-  ∀ (start later : linux_state) (root : user_namespace_id) (k : kind)
+  ∀ (start later : linux_state) (root : user_namespace_id) (k : namespace_kind)
       (n : namespace_id k) ->
     well_formed start -> reachable start later -> outside start root k n ->
     outside later root k n := opaque

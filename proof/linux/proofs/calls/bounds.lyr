@@ -2,59 +2,66 @@
 let env.core.(proof.(elim, refl), universe.(type))
 
 let env.package.(
-  model.operations.(apply_all),
-  model.state.(linux_state, object,  unused),
-  model.syscalls.(errno,    refused, result),
+  model.operations.(apply_operations),
+  model.state.(linux_state, object_id, id_unused),
+  model.syscalls.(errno, reject_without_operations, syscall_result),
   model.well_formed.(well_formed),
-  proofs.holding.(holds_together),
+  proofs.holding.(reference_closed_with_all_active_tasks),
   proofs.operations.(creates_within, every),
   proofs.spaces.(new_space_fits),
 )
 
-let {pub} bounds : (object -> type 0) -> linux_state -> result -> type 0 :=
+let {pub} syscall_postconditions :
+  (object_id -> type 0) -> linux_state -> syscall_result -> type 0 :=
   | set now r -> (
-    unused : every (creates_within (unused now)) r.work,
-    spaces : well_formed now -> every (new_space_fits now) r.work,
+    unused : every (creates_within (id_unused now)) r.operations,
+    spaces : well_formed now -> every (new_space_fits now) r.operations,
     stays  :
-      every (creates_within set) r.work -> holds_together set now ->
-        holds_together set (apply_all now r.work)
+      every (creates_within set) r.operations ->
+        reference_closed_with_all_active_tasks set now ->
+        reference_closed_with_all_active_tasks set (apply_operations now r.operations)
   )
 
-// The checker compares two sealed claims without unfolding them, and step is too large to
-// unfold.
+// The checker compares two sealed claims without unfolding them, and
+// evaluate_syscall is too large to unfold.
 let {pub} sealed :=
-  | (claim : result -> type 0) (r : result) : type 0 -> (
+  | (claim : syscall_result -> type 0) (r : syscall_result) : type 0 -> (
     | seal (claim r)
   )
 
 let {pub} unseal :
-  ∀ (claim : result -> type 0) (r : result) -> sealed claim r -> claim r := opaque
-    | claim r h -> elim (| (h : sealed claim r) -> claim r) (| (h : claim r) -> h) h
+  ∀ (claim : syscall_result -> type 0) (r : syscall_result) ->
+    sealed claim r -> claim r := opaque
+      | claim r h -> elim (| (h : sealed claim r) -> claim r) (| (h : claim r) -> h) h
 
-let {pub} stays :
-  ∀ (set : object -> type 0) (now : linux_state) (r : result) ->
-    sealed (bounds set now) r -> every (creates_within set) r.work ->
-    holds_together set now -> holds_together set (apply_all now r.work) := opaque
-      | set now r h -> (unseal (bounds set now) r h).stays
+let {pub} syscall_preserves_task_reference_closure :
+  ∀ (set : object_id -> type 0) (now : linux_state) (r : syscall_result) ->
+    sealed (syscall_postconditions set now) r ->
+    every (creates_within set) r.operations ->
+    reference_closed_with_all_active_tasks set now ->
+    reference_closed_with_all_active_tasks set (apply_operations now r.operations) :=
+  opaque
+    | set now r h -> (unseal (syscall_postconditions set now) r h).stays
 
 let {pub} makes_new :
-  ∀ (set : object -> type 0) (now : linux_state) (r : result) ->
-    sealed (bounds set now) r -> every (creates_within (unused now)) r.work := opaque
-      | set now r h -> (unseal (bounds set now) r h).unused
+  ∀ (set : object_id -> type 0) (now : linux_state) (r : syscall_result) ->
+    sealed (syscall_postconditions set now) r ->
+    every (creates_within (id_unused now)) r.operations := opaque
+      | set now r h -> (unseal (syscall_postconditions set now) r h).unused
 
 let {pub} keeps_the_tree :
-  ∀ (set : object -> type 0) (now : linux_state) (r : result) ->
-    sealed (bounds set now) r -> well_formed now -> every (new_space_fits now) r.work :=
-  opaque
-    | set now r h -> (unseal (bounds set now) r h).spaces
+  ∀ (set : object_id -> type 0) (now : linux_state) (r : syscall_result) ->
+    sealed (syscall_postconditions set now) r -> well_formed now ->
+    every (new_space_fits now) r.operations := opaque
+      | set now r h -> (unseal (syscall_postconditions set now) r h).spaces
 
 let {pub} nothing_is_bounded :
-  ∀ (set : object -> type 0) (now : linux_state) (why : errno) ->
-    sealed (bounds set now) (refused why) := opaque
+  ∀ (set : object_id -> type 0) (now : linux_state) (why : errno) ->
+    sealed (syscall_postconditions set now) (reject_without_operations why) := opaque
       | set now why -> seal (
         unused := refl,
         spaces :=
           | (h : well_formed now) -> refl,
         stays :=
-          | (made : 0 = 0) (h : holds_together set now) -> h
+          | (made : 0 = 0) (h : reference_closed_with_all_active_tasks set now) -> h
       )

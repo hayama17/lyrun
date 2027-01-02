@@ -9,19 +9,19 @@ let env.std.(
 
 let env.package.(
   model.objects.(
-    active, file_decided, file_table, file_table_id, files_decided, finished, kind,
-    kind_decided, namespace, namespace_id, ns_decided, open_file, open_file_id,
-    task_decided, task_id, task_life, task_object, user_namespace, user_namespace_id,
-    userns_decided
+    active, file_decided, file_table, file_table_id, files_decided, finished,
+    namespace_kind, kind_decided, namespace, namespace_id, ns_decided, open_file,
+    open_file_id, task_decided, task_id, task_entry, task_object, user_namespace,
+    user_namespace_id, userns_decided
   ),
-  model.operations.(apply, apply_all, operation, operations),
+  model.operations.(apply_operation, apply_operations, operation, operation_sequence),
   model.state.(
-    linux_state, object, present, the_file_table, the_namespace, the_open_file,
+    linux_state, object_id, id_used, the_file_table, the_namespace, the_open_file,
     the_task, the_user_namespace
   ),
-  model.table.(impossible, is_there, option, put, some),
+  model.table.(impossible, has_entry, option, put, some),
   model.updates.(
-    add_user_namespace, as_kind, put_file_table, put_namespace, put_of_kind,
+    put_user_namespace, as_kind, put_file_table, put_namespace, put_of_kind,
     put_open_file
   ),
   proofs.operations.(after_all, after_any, creates_within, every, every_implies),
@@ -31,37 +31,38 @@ let env.package.(
 
 // Objects stay in their tables, so an identity that was used once stays used.
 let {pub} used_stays_used :
-  ∀ (ops : operations) (now : linux_state) (o : object) ->
-    present now o -> present (apply_all now ops) o := opaque
+  ∀ (ops : operation_sequence) (now : linux_state) (o : object_id) ->
+    id_used now o -> id_used (apply_operations now ops) o := opaque
       | ops now ->
         after_all (
-          | (ops : operations) (now later : linux_state) ->
-            ∀ (o : object) -> present now o -> present later o
+          | (ops : operation_sequence) (now later : linux_state) ->
+            ∀ (o : object_id) -> id_used now o -> id_used later o
         ) (
-          | (now : linux_state) (o : object) (there : present now o) -> there
+          | (now : linux_state) (o : object_id) (there : id_used now o) -> there
         ) (one_keeps_used) (
-          | (m : (operations, operations)) (now middle later : linux_state)
-            (first : ∀ (o : object) -> present now o -> present middle o)
-            (second : ∀ (o : object) -> present middle o -> present later o)
-            (o : object) (there : present now o) -> second o (first o there)
+          | (m : (operation_sequence, operation_sequence))
+            (now middle later : linux_state)
+            (first : ∀ (o : object_id) -> id_used now o -> id_used middle o)
+            (second : ∀ (o : object_id) -> id_used middle o -> id_used later o)
+            (o : object_id) (there : id_used now o) -> second o (first o there)
         ) ops now
 
 let one_keeps_used :
-  ∀ (op : operation) (now : linux_state) (o : object) ->
-    present now o -> present (apply now op) o := opaque
+  ∀ (op : operation) (now : linux_state) (o : object_id) ->
+    id_used now o -> id_used (apply_operation now op) o := opaque
       | op now ->
         after_any (
           | (op : operation) (later : linux_state) ->
-            ∀ (o : object) -> present now o -> present later o
+            ∀ (o : object_id) -> id_used now o -> id_used later o
         ) now (
           | (m : (t : task_id, o : task_object)) -> used_task now m.t (active m.o)
         ) (
           | (m : (t : task_id, o : task_object)) -> used_task now m.t (active m.o)
         ) (| (t : task_id) -> used_task now t finished) (
-          | (m : (k : kind, n : namespace_id k, o : namespace k)) ->
+          | (m : (k : namespace_kind, n : namespace_id k, o : namespace k)) ->
             used_ns now m.k m.n m.o
         ) (
-          | (m : (k : kind, n : namespace_id k, o : namespace k)) ->
+          | (m : (k : namespace_kind, n : namespace_id k, o : namespace k)) ->
             used_ns now m.k m.n m.o
         ) (
           | (m : (u : user_namespace_id, o : user_namespace)) -> used_user now m.u m.o
@@ -70,117 +71,118 @@ let one_keeps_used :
         ) (| (m : (f : open_file_id, o : open_file)) -> used_file now m.f m.o) op
 
 let used_task :
-  ∀ (now : linux_state) (t : task_id) (life : task_life) (o : object) ->
-    present now o -> present (with_life now t life) o := opaque
+  ∀ (now : linux_state) (t : task_id) (life : task_entry) (o : object_id) ->
+    id_used now o -> id_used (with_life now t life) o := opaque
       | now t life ->
         by_object (
-          | (o : object) -> present now o -> present (with_life now t life) o
+          | (o : object_id) -> id_used now o -> id_used (with_life now t life) o
         ) (
-          | (x : task_id) (there : present now (the_task x)) ->
+          | (x : task_id) (there : id_used now (the_task x)) ->
             at_put task_decided (
-              | (e : option task_life) -> is_there e
+              | (e : option task_entry) -> has_entry e
             ) now.tasks t (some life) x (| (same : x = t) -> refl) there
         ) (
-          | (m : (k : kind, n : namespace_id k))
-            (there : present now (the_namespace m)) -> there
+          | (m : (k : namespace_kind, n : namespace_id k))
+            (there : id_used now (the_namespace m)) -> there
         ) (
-          | (x : user_namespace_id) (there : present now (the_user_namespace x)) ->
+          | (x : user_namespace_id) (there : id_used now (the_user_namespace x)) ->
             there
         ) (
-          | (x : file_table_id) (there : present now (the_file_table x)) -> there
-        ) (| (x : open_file_id) (there : present now (the_open_file x)) -> there)
+          | (x : file_table_id) (there : id_used now (the_file_table x)) -> there
+        ) (| (x : open_file_id) (there : id_used now (the_open_file x)) -> there)
 
 let used_ns :
-  ∀ (now : linux_state) (k : kind) (n : namespace_id k) (new : namespace k)
-      (o : object) ->
-    present now o -> present (put_namespace now k n new) o := opaque
+  ∀ (now : linux_state) (k : namespace_kind) (n : namespace_id k) (new : namespace k)
+      (o : object_id) ->
+    id_used now o -> id_used (put_namespace now k n new) o := opaque
       | now k n new ->
         by_object (
-          | (o : object) -> present now o -> present (put_namespace now k n new) o
-        ) (| (x : task_id) (there : present now (the_task x)) -> there) (
-          | (m : (k : kind, n : namespace_id k))
-            (there : present now (the_namespace m)) ->
+          | (o : object_id) -> id_used now o -> id_used (put_namespace now k n new) o
+        ) (| (x : task_id) (there : id_used now (the_task x)) -> there) (
+          | (m : (k : namespace_kind, n : namespace_id k))
+            (there : id_used now (the_namespace m)) ->
               at_put_of_kind (
-                | (j : kind) (e : option (namespace j)) -> is_there e
+                | (j : namespace_kind) (e : option (namespace j)) -> has_entry e
               ) now.namespaces k n new m.k m.n refl there
         ) (
-          | (x : user_namespace_id) (there : present now (the_user_namespace x)) ->
+          | (x : user_namespace_id) (there : id_used now (the_user_namespace x)) ->
             there
         ) (
-          | (x : file_table_id) (there : present now (the_file_table x)) -> there
-        ) (| (x : open_file_id) (there : present now (the_open_file x)) -> there)
+          | (x : file_table_id) (there : id_used now (the_file_table x)) -> there
+        ) (| (x : open_file_id) (there : id_used now (the_open_file x)) -> there)
 
 let used_user :
-  ∀ (now : linux_state) (u : user_namespace_id) (new : user_namespace) (o : object) ->
-    present now o -> present (add_user_namespace now u new) o := opaque
+  ∀ (now : linux_state) (u : user_namespace_id) (new : user_namespace)
+      (o : object_id) ->
+    id_used now o -> id_used (put_user_namespace now u new) o := opaque
       | now u new ->
         by_object (
-          | (o : object) -> present now o -> present (add_user_namespace now u new) o
-        ) (| (x : task_id) (there : present now (the_task x)) -> there) (
-          | (m : (k : kind, n : namespace_id k))
-            (there : present now (the_namespace m)) -> there
+          | (o : object_id) -> id_used now o -> id_used (put_user_namespace now u new) o
+        ) (| (x : task_id) (there : id_used now (the_task x)) -> there) (
+          | (m : (k : namespace_kind, n : namespace_id k))
+            (there : id_used now (the_namespace m)) -> there
         ) (
-          | (x : user_namespace_id) (there : present now (the_user_namespace x)) ->
+          | (x : user_namespace_id) (there : id_used now (the_user_namespace x)) ->
             at_put userns_decided (
-              | (e : option user_namespace) -> is_there e
+              | (e : option user_namespace) -> has_entry e
             ) now.user_namespaces u (some new) x (| (same : x = u) -> refl) there
         ) (
-          | (x : file_table_id) (there : present now (the_file_table x)) -> there
-        ) (| (x : open_file_id) (there : present now (the_open_file x)) -> there)
+          | (x : file_table_id) (there : id_used now (the_file_table x)) -> there
+        ) (| (x : open_file_id) (there : id_used now (the_open_file x)) -> there)
 
 let used_table :
-  ∀ (now : linux_state) (f : file_table_id) (new : file_table) (o : object) ->
-    present now o -> present (put_file_table now f new) o := opaque
+  ∀ (now : linux_state) (f : file_table_id) (new : file_table) (o : object_id) ->
+    id_used now o -> id_used (put_file_table now f new) o := opaque
       | now f new ->
         by_object (
-          | (o : object) -> present now o -> present (put_file_table now f new) o
-        ) (| (x : task_id) (there : present now (the_task x)) -> there) (
-          | (m : (k : kind, n : namespace_id k))
-            (there : present now (the_namespace m)) -> there
+          | (o : object_id) -> id_used now o -> id_used (put_file_table now f new) o
+        ) (| (x : task_id) (there : id_used now (the_task x)) -> there) (
+          | (m : (k : namespace_kind, n : namespace_id k))
+            (there : id_used now (the_namespace m)) -> there
         ) (
-          | (x : user_namespace_id) (there : present now (the_user_namespace x)) ->
+          | (x : user_namespace_id) (there : id_used now (the_user_namespace x)) ->
             there
         ) (
-          | (x : file_table_id) (there : present now (the_file_table x)) ->
+          | (x : file_table_id) (there : id_used now (the_file_table x)) ->
             at_put files_decided (
-              | (e : option file_table) -> is_there e
+              | (e : option file_table) -> has_entry e
             ) now.file_tables f (some new) x (| (same : x = f) -> refl) there
-        ) (| (x : open_file_id) (there : present now (the_open_file x)) -> there)
+        ) (| (x : open_file_id) (there : id_used now (the_open_file x)) -> there)
 
 let used_file :
-  ∀ (now : linux_state) (f : open_file_id) (new : open_file) (o : object) ->
-    present now o -> present (put_open_file now f new) o := opaque
+  ∀ (now : linux_state) (f : open_file_id) (new : open_file) (o : object_id) ->
+    id_used now o -> id_used (put_open_file now f new) o := opaque
       | now f new ->
         by_object (
-          | (o : object) -> present now o -> present (put_open_file now f new) o
-        ) (| (x : task_id) (there : present now (the_task x)) -> there) (
-          | (m : (k : kind, n : namespace_id k))
-            (there : present now (the_namespace m)) -> there
+          | (o : object_id) -> id_used now o -> id_used (put_open_file now f new) o
+        ) (| (x : task_id) (there : id_used now (the_task x)) -> there) (
+          | (m : (k : namespace_kind, n : namespace_id k))
+            (there : id_used now (the_namespace m)) -> there
         ) (
-          | (x : user_namespace_id) (there : present now (the_user_namespace x)) ->
+          | (x : user_namespace_id) (there : id_used now (the_user_namespace x)) ->
             there
-        ) (| (x : file_table_id) (there : present now (the_file_table x)) -> there) (
-          | (x : open_file_id) (there : present now (the_open_file x)) ->
+        ) (| (x : file_table_id) (there : id_used now (the_file_table x)) -> there) (
+          | (x : open_file_id) (there : id_used now (the_open_file x)) ->
             at_put file_decided (
-              | (e : option open_file) -> is_there e
+              | (e : option open_file) -> has_entry e
             ) now.open_files f (some new) x (| (same : x = f) -> refl) there
         )
 
 // What the operations create is there when they are done.
 let {pub} created_is_there :
-  ∀ (ops : operations) (now : linux_state) ->
-    every (creates_within (present (apply_all now ops))) ops := opaque
+  ∀ (ops : operation_sequence) (now : linux_state) ->
+    every (creates_within (id_used (apply_operations now ops))) ops := opaque
       | ops now -> (
         after_all (
-          | (ops : operations) (now later : linux_state) -> (
-            made : every (creates_within (present later)) ops,
-            kept : ∀ (o : object) -> present now o -> present later o
+          | (ops : operation_sequence) (now later : linux_state) -> (
+            made : every (creates_within (id_used later)) ops,
+            kept : ∀ (o : object_id) -> id_used now o -> id_used later o
           )
         ) (
           | (now : linux_state) -> (
             made := refl,
             kept :=
-              | (o : object) (there : present now o) -> there
+              | (o : object_id) (there : id_used now o) -> there
           )
         ) (
           | (op : operation) (now : linux_state) -> (
@@ -188,34 +190,35 @@ let {pub} created_is_there :
             kept := one_keeps_used op now
           )
         ) (
-          | (m : (operations, operations)) (now middle later : linux_state) (
-            first : (
-              made : every (creates_within (present middle)) m.0,
-              kept : ∀ (o : object) -> present now o -> present middle o
+          | (m : (operation_sequence, operation_sequence))
+            (now middle later : linux_state) (
+              first : (
+                made : every (creates_within (id_used middle)) m.0,
+                kept : ∀ (o : object_id) -> id_used now o -> id_used middle o
+              )
+            ) (
+              second : (
+                made : every (creates_within (id_used later)) m.1,
+                kept : ∀ (o : object_id) -> id_used middle o -> id_used later o
+              )
+            ) -> (
+              made := (
+                creates_in_more (
+                  id_used middle
+                ) (id_used later) second.kept m.0 first.made,
+                second.made
+              ),
+              kept :=
+                | (o : object_id) (there : id_used now o) ->
+                  second.kept o (first.kept o there)
             )
-          ) (
-            second : (
-              made : every (creates_within (present later)) m.1,
-              kept : ∀ (o : object) -> present middle o -> present later o
-            )
-          ) -> (
-            made := (
-              creates_in_more (
-                present middle
-              ) (present later) second.kept m.0 first.made,
-              second.made
-            ),
-            kept :=
-              | (o : object) (there : present now o) ->
-                second.kept o (first.kept o there)
-          )
         ) ops now
       ).made
 
 let {pub} creates_in_more :
-  ∀ (set more : object -> type 0) ->
-    (∀ (o : object) -> set o -> more o) ->
-    ∀ (ops : operations) ->
+  ∀ (set more : object_id -> type 0) ->
+    (∀ (o : object_id) -> set o -> more o) ->
+    ∀ (ops : operation_sequence) ->
     every (creates_within set) ops -> every (creates_within more) ops := opaque
       | set more wider ->
         every_implies (creates_within set) (creates_within more) (
@@ -223,8 +226,8 @@ let {pub} creates_in_more :
         )
 
 let one_creates_in_more :
-  ∀ (set more : object -> type 0) ->
-    (∀ (o : object) -> set o -> more o) ->
+  ∀ (set more : object_id -> type 0) ->
+    (∀ (o : object_id) -> set o -> more o) ->
     ∀ (op : operation) -> creates_within set op -> creates_within more op := opaque
       | set more wider op ->
         elim (
@@ -234,9 +237,12 @@ let one_creates_in_more :
         ) (
           | (m : (t : task_id, o : task_object)) (h : 0 = 0) -> h
         ) (| (t : task_id) (h : 0 = 0) -> h) (
-          | (m : (k : kind, n : namespace_id k, o : namespace k)) ->
+          | (m : (k : namespace_kind, n : namespace_id k, o : namespace k)) ->
             wider (the_namespace (k := m.k, n := m.n))
-        ) (| (m : (k : kind, n : namespace_id k, o : namespace k)) (h : 0 = 0) -> h) (
+        ) (
+          | (m : (k : namespace_kind, n : namespace_id k, o : namespace k))
+            (h : 0 = 0) -> h
+        ) (
           | (m : (u : user_namespace_id, o : user_namespace)) ->
             wider (the_user_namespace m.u)
         ) (
@@ -247,17 +253,17 @@ let one_creates_in_more :
 
 let one_created_is_there :
   ∀ (op : operation) (now : linux_state) ->
-    creates_within (present (apply now op)) op := opaque
+    creates_within (id_used (apply_operation now op)) op := opaque
       | op now ->
         after_any (
-          | (op : operation) (later : linux_state) -> creates_within (present later) op
+          | (op : operation) (later : linux_state) -> creates_within (id_used later) op
         ) now (
           | (m : (t : task_id, o : task_object)) ->
             here task_decided now.tasks m.t (active m.o)
         ) (| (m : (t : task_id, o : task_object)) -> refl) (| (t : task_id) -> refl) (
-          | (m : (k : kind, n : namespace_id k, o : namespace k)) ->
+          | (m : (k : namespace_kind, n : namespace_id k, o : namespace k)) ->
             here_of_kind now.namespaces m.k m.n m.o
-        ) (| (m : (k : kind, n : namespace_id k, o : namespace k)) -> refl) (
+        ) (| (m : (k : namespace_kind, n : namespace_id k, o : namespace k)) -> refl) (
           | (m : (u : user_namespace_id, o : user_namespace)) ->
             here userns_decided now.user_namespaces m.u m.o
         ) (
@@ -271,21 +277,21 @@ let one_created_is_there :
 let here :
   ∀ {key value : type 0} (decided : ∀ (x y : key) -> decision (x = y))
       (entries : key -> option value) (k : key) (new : value) ->
-    is_there (put decided entries k (some new) k) := opaque
+    has_entry (put decided entries k (some new) k) := opaque
       | {key value : type 0} (decided : ∀ (x y : key) -> decision (x = y))
         (entries : key -> option value) (k : key) (new : value) ->
-          carry (| (e : option value) -> is_there e) (
+          carry (| (e : option value) -> has_entry e) (
             symm (put_here decided entries k (some new))
           ) refl
 
 let here_of_kind :
-  ∀ (tables : ∀ (k : kind) -> namespace_id k -> option (namespace k)) (k : kind)
-      (n : namespace_id k) (new : namespace k) ->
-    is_there (put_of_kind tables k n new k n) := opaque
+  ∀ (tables : ∀ (k : namespace_kind) -> namespace_id k -> option (namespace k))
+      (k : namespace_kind) (n : namespace_id k) (new : namespace k) ->
+    has_entry (put_of_kind tables k n new k n) := opaque
       | tables k n new ->
         elim (
           | (d : decision (k = k)) ->
-            is_there (
+            has_entry (
               elim (
                 | (d : decision (k = k)) -> namespace_id k -> option (namespace k)
               ) (
@@ -297,15 +303,15 @@ let here_of_kind :
           | (same : k = k) ->
             carry (
               | (q : k = k) ->
-                is_there (as_kind q (put (ns_decided k) (tables k) n (some new)) n)
+                has_entry (as_kind q (put (ns_decided k) (tables k) n (some new)) n)
             ) (
               of_decision kind_decided k k refl same
             ) (here (ns_decided k) (tables k) n new)
         ) (
-          | (other : k = k -> 1 ≤ 0) -> impossible (is_there (tables k n)) (other refl)
+          | (other : k = k -> 1 ≤ 0) -> impossible (has_entry (tables k n)) (other refl)
         ) (kind_decided k k)
 
-let {pub} with_life : linux_state -> task_id -> task_life -> linux_state :=
+let {pub} with_life : linux_state -> task_id -> task_entry -> linux_state :=
   | now t life -> (
     tasks           := put task_decided now.tasks t (some life),
     namespaces      := now.namespaces,

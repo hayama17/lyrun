@@ -1,5 +1,5 @@
-// Who has a capability over a user namespace. capable gives the reasons, is_capable
-// computes the answer as the kernel does, and the two agree.
+// Who has a capability over a user namespace. has_capability gives the reasons,
+// check_capability computes the answer as the kernel does, and the two agree.
 let env.core.(
   bool.(bool, false, true),
   num.(nat),
@@ -20,96 +20,106 @@ let env.package.(
 
 // A capability counts only where the task is, and below it. The user who made a namespace
 // has every capability over it, but only from the place where it was made.
-let {pub} capable :=
+let {pub} has_capability :=
   | (now : linux_state) (who : credential) (c : capability)
     : (user_namespace_id -> type 0) -> (
-      | own (who.effective c = true) : capable now who c who.within
+      | own (who.effective c = true) : has_capability now who c who.user_namespace_id
       | as_creator {
         u : user_namespace_id
       } {
         o : user_namespace
       } (
         now.user_namespaces u = some o,
-        o.parent = some who.within,
+        o.parent = some who.user_namespace_id,
         o.creator = who.user
-      ) : capable now who c u
+      ) : has_capability now who c u
       | from_above {
         u p : user_namespace_id
       } {
         o : user_namespace
       } (
-        capable now who c p,
+        has_capability now who c p,
         now.user_namespaces u = some o,
         o.parent = some p
-      ) : capable now who c u
+      ) : has_capability now who c u
     )
 
 // The loop of cap_capable. It goes up from u, and the depth of u says how far that can be.
-let {pub} is_capable :
+let {pub} check_capability :
   linux_state -> credential -> capability -> user_namespace_id -> bool :=
-  | now who c u -> climb now.user_namespaces who c (depth_of now.user_namespaces u) u
+  | now who c u ->
+    check_capability_up_tree now.user_namespaces who c (
+      user_namespace_depth_or_zero now.user_namespaces u
+    ) u
 
-let {pub} depth_of :
+let {pub} user_namespace_depth_or_zero :
   (user_namespace_id -> option user_namespace) -> user_namespace_id -> nat :=
   | spaces u ->
     elim (
       | (o : option user_namespace) -> nat
     ) 0 (| (o : user_namespace) -> o.depth) (spaces u)
 
-let {pub} climb :
+let {pub} check_capability_up_tree :
   (user_namespace_id -> option user_namespace) -> credential -> capability -> nat ->
     user_namespace_id -> bool :=
   | spaces who c steps ->
     elim (| (steps : nat) -> user_namespace_id -> bool) (
-      | (u : user_namespace_id) -> here_or who c false (userns_decided u who.within)
+      | (u : user_namespace_id) ->
+        check_effective_or_fallback who c false (userns_decided u who.user_namespace_id)
     ) (
       | (steps : nat) (higher : user_namespace_id -> bool) (u : user_namespace_id) ->
-        here_or who c (above who higher (spaces u)) (userns_decided u who.within)
+        check_effective_or_fallback who c (
+          check_parent_if_present who higher (spaces u)
+        ) (userns_decided u who.user_namespace_id)
     ) steps
 
-let {pub} here_or :
+let {pub} check_effective_or_fallback :
   ∀ (who : credential) ->
     capability -> bool ->
-    ∀ {u : user_namespace_id} -> decision (u = who.within) -> bool :=
+    ∀ {u : user_namespace_id} -> decision (u = who.user_namespace_id) -> bool :=
   | (who : credential) (c : capability) (otherwise : bool) {u : user_namespace_id}
-    (d : decision (u = who.within)) ->
-      elim (| (d : decision (u = who.within)) -> bool) (
-        | (same : u = who.within) -> who.effective c
-      ) (| (other : u = who.within -> 1 ≤ 0) -> otherwise) d
+    (d : decision (u = who.user_namespace_id)) ->
+      elim (| (d : decision (u = who.user_namespace_id)) -> bool) (
+        | (same : u = who.user_namespace_id) -> who.effective c
+      ) (| (other : u = who.user_namespace_id -> 1 ≤ 0) -> otherwise) d
 
-let {pub} above :
+let {pub} check_parent_if_present :
   credential -> (user_namespace_id -> bool) -> option user_namespace -> bool :=
   | who higher space ->
     elim (| (space : option user_namespace) -> bool) false (
-      | (o : user_namespace) -> through who higher o.creator o.parent
+      | (o : user_namespace) -> check_via_parent who higher o.creator o.parent
     ) space
 
-let {pub} through :
+let {pub} check_via_parent :
   credential -> (user_namespace_id -> bool) -> user_id -> option user_namespace_id ->
     bool :=
   | who higher creator parent ->
     elim (| (parent : option user_namespace_id) -> bool) false (
       | (p : user_namespace_id) ->
-        made_or who creator (higher p) (userns_decided p who.within) (
-          user_decided creator who.user
-        )
+        check_creator_or_fallback who creator (higher p) (
+          userns_decided p who.user_namespace_id
+        ) (user_decided creator who.user)
     ) parent
 
-let {pub} made_or :
+let {pub} check_creator_or_fallback :
   ∀ (who : credential) (creator : user_id) ->
     bool ->
     ∀ {p : user_namespace_id} ->
-    decision (p = who.within) -> decision (creator = who.user) -> bool :=
+    decision (p = who.user_namespace_id) -> decision (creator = who.user) -> bool :=
   | (who : credential) (creator : user_id) (otherwise : bool) {p : user_namespace_id}
-    (d : decision (p = who.within)) (e : decision (creator = who.user)) ->
-      elim (| (d : decision (p = who.within)) -> bool) (
-        | (here : p = who.within) ->
+    (d : decision (p = who.user_namespace_id)) (e : decision (creator = who.user)) ->
+      elim (| (d : decision (p = who.user_namespace_id)) -> bool) (
+        | (here : p = who.user_namespace_id) ->
           elim (
             | (e : decision (creator = who.user)) -> bool
           ) (| (made : creator = who.user) -> true) (
             | (other : creator = who.user -> 1 ≤ 0) -> otherwise
           ) e
-      ) (| (other : p = who.within -> 1 ≤ 0) -> otherwise) d
+      ) (| (other : p = who.user_namespace_id -> 1 ≤ 0) -> otherwise) d
 
-let {pub} made : credential -> nat -> user_namespace :=
-  | who depth -> (parent := some who.within, creator := who.user, depth := depth)
+let {pub} user_namespace_for_creator : credential -> nat -> user_namespace :=
+  | who depth -> (
+    parent  := some who.user_namespace_id,
+    creator := who.user,
+    depth   := depth
+  )

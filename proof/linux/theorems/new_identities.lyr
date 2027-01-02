@@ -3,22 +3,27 @@ let env.package.(
   model.environment.(environment),
   model.history.(reachable),
   model.objects.(task_id),
-  model.state.(linux_state, object, present, unused),
-  model.syscalls.(step, syscall),
+  model.state.(linux_state, object_id, id_used, id_unused),
+  model.syscalls.(evaluate_syscall, syscall),
   proofs.calls.new_only.(a_call_makes_new),
   proofs.operations.(creates_within, every),
   proofs.used.(creates_in_more),
-  theorems.lasting.(still_used),
+  theorems.lasting.(reachable_preserves_used_ids),
 )
 
 // An identity that was ever used is never given to a new object.
-let {pub} made_only_once :
+let {pub} syscall_creates_only_previously_unused_ids :
   ∀ (start now : linux_state) ->
     reachable start now ->
     ∀ (world : environment) (t : task_id) (call : syscall) ->
-    every (creates_within (unused start)) (step world now t call).work := opaque
-      | start now past world t call ->
-        creates_in_more (unused now) (unused start) (
-          | (o : object) (new : unused now o) (there : present start o) ->
-            new (still_used start now o past there)
-        ) (step world now t call).work (a_call_makes_new world now t call)
+    every (
+      creates_within (id_unused start)
+    ) (evaluate_syscall world now t call).operations :=
+  opaque
+    | start now past world t call ->
+      creates_in_more (id_unused now) (id_unused start) (
+        | (o : object_id) (new : id_unused now o) (there : id_used start o) ->
+          new (reachable_preserves_used_ids start now o past there)
+      ) (evaluate_syscall world now t call).operations (
+        a_call_makes_new world now t call
+      )

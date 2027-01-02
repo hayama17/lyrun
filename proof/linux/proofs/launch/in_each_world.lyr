@@ -5,20 +5,20 @@ let env.package.(
   model.environment.(environment),
   model.objects.(task_id),
   model.state.(linux_state),
-  model.syscalls.(result, syscall),
+  model.syscalls.(syscall_result, syscall),
   proofs.calls.bounds.(sealed),
 )
 
 let {pub} in_each_world :=
-  | (go : environment -> linux_state -> task_id -> syscall -> result)
-    (claim : result -> type 0) (now : linux_state) (t : task_id) (call : syscall)
-    : type 0 -> (
+  | (go : environment -> linux_state -> task_id -> syscall -> syscall_result)
+    (claim : syscall_result -> type 0) (now : linux_state) (t : task_id)
+    (call : syscall) : type 0 -> (
       | for_each_world (∀ (world : environment) -> sealed claim (go world now t call))
     )
 
 let {pub} gather_worlds :
-  ∀ (go : environment -> linux_state -> task_id -> syscall -> result)
-      (claim : linux_state -> task_id -> result -> type 0) (call : syscall) ->
+  ∀ (go : environment -> linux_state -> task_id -> syscall -> syscall_result)
+      (claim : linux_state -> task_id -> syscall_result -> type 0) (call : syscall) ->
     (
       ∀ (now : linux_state) (t : task_id) (world : environment) ->
         sealed (claim now t) (go world now t call)
@@ -28,8 +28,9 @@ let {pub} gather_worlds :
     | go claim call each now t -> for_each_world (each now t)
 
 let {pub} one_world :
-  ∀ (go : environment -> linux_state -> task_id -> syscall -> result)
-      (claim : result -> type 0) (now : linux_state) (t : task_id) (call : syscall) ->
+  ∀ (go : environment -> linux_state -> task_id -> syscall -> syscall_result)
+      (claim : syscall_result -> type 0) (now : linux_state) (t : task_id)
+      (call : syscall) ->
     in_each_world go claim now t call ->
     ∀ (world : environment) -> sealed claim (go world now t call) := opaque
       | go claim now t call h ->

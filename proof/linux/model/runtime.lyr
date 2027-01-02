@@ -2,8 +2,8 @@
 let env.core.(bool.(bool, false, true), universe.(type))
 
 let env.package.(
-  model.history.(calls, reachable),
-  model.objects.(hostname, kind, task_id),
+  model.history.(call_transition, reachable),
+  model.objects.(hostname, namespace_kind, task_id),
   model.state.(linux_state),
   model.syscalls.(clone, sethostname, success, syscall, unshare),
 )
@@ -16,7 +16,7 @@ let {pub} program : type 0 := (
 // Every call of the program succeeds. Between two of them, any task can make any calls: the
 // rest of the system does not wait for the runtime.
 let {pub} runs : task_id -> program -> linux_state -> linux_state -> type 0 :=
-  | t p -> runs_by reachable (| (c : syscall) -> calls t c success) p
+  | t p -> runs_by reachable (| (c : syscall) -> call_transition t c success) p
 
 // What can happen while the runtime waits, and what a call does, are inputs, since Lyren
 // refuses a sum that uses opaque definitions.
@@ -50,21 +50,21 @@ let {pub} launch : hostname -> program :=
 
 let {pub} alone := (
   new_namespace :=
-    | (k : kind) -> false,
+    | (k : namespace_kind) -> false,
   new_user_namespace := true,
   new_file_table     := false
 )
 
 let {pub} separate := (
   new_namespace :=
-    | (k : kind) -> true,
+    | (k : namespace_kind) -> true,
   new_user_namespace := false,
   new_file_table     := false
 )
 
 let {pub} child := (
   new_namespace :=
-    | (k : kind) -> false,
+    | (k : namespace_kind) -> false,
   new_user_namespace := false,
   new_file_table     := true
 )

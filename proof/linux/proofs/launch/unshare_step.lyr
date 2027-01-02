@@ -7,7 +7,10 @@ let env.package.(
   model.operations.(change_task),
   model.runtime.(alone, separate),
   model.state.(linux_state),
-  model.syscalls.(answer_to, esrch, flags, refused, relocate, result, step, unshare),
+  model.syscalls.(
+    dispatch_syscall, esrch, clone_unshare_flags, reject_without_operations,
+    evaluate_clone_or_unshare, syscall_result, evaluate_syscall, unshare
+  ),
   model.table.(some),
   proofs.calls.bounds.(seal, sealed),
   proofs.calls.each_call.(by_running),
@@ -19,7 +22,7 @@ let env.package.(
 
 let {pub} first_step :
   ∀ (now : linux_state) (t : task_id) (world : environment) ->
-    sealed (gives_a_root now t) (step world now t (unshare alone)) := opaque
+    sealed (gives_a_root now t) (evaluate_syscall world now t (unshare alone)) := opaque
       | now t world ->
         by_unshare (gives_a_root now t) now t world alone (
           refused_gives_nothing now t esrch
@@ -31,29 +34,32 @@ let {pub} first_step :
 let {pub} second_step :
   ∀ (root : user_namespace_id) (now : linux_state) (t : task_id)
       (world : environment) ->
-    sealed (gives_the_rest root now t) (step world now t (unshare separate)) := opaque
-      | root now t world ->
-        by_unshare (gives_the_rest root now t) now t world separate (
-          refused_gives_no_rest now root t esrch
-        ) (second_gives root world now t)
+    sealed (gives_the_rest root now t) (
+      evaluate_syscall world now t (unshare separate)
+    ) :=
+  opaque
+    | root now t world ->
+      by_unshare (gives_the_rest root now t) now t world separate (
+        refused_gives_no_rest now root t esrch
+      ) (second_gives root world now t)
 
 let by_unshare :
-  ∀ (claim : result -> type 0) (now : linux_state) (t : task_id) (world : environment)
-      (f : flags) ->
-    claim (refused esrch) ->
+  ∀ (claim : syscall_result -> type 0) (now : linux_state) (t : task_id)
+      (world : environment) (f : clone_unshare_flags) ->
+    claim (reject_without_operations esrch) ->
     (
       ∀ (o : task_object) ->
         now.tasks t = some (active o) ->
         claim (
-          relocate world now t o f (
+          evaluate_clone_or_unshare world now t o f (
             | (new : task_object) -> change_task (t := t, o := new)
           )
         )
     ) ->
-    sealed claim (step world now t (unshare f)) := opaque
+    sealed claim (evaluate_syscall world now t (unshare f)) := opaque
       | claim now t world f if_not if_runs ->
         by_running (sealed claim) now t (
-          | (o : task_object) -> answer_to world now t o (unshare f)
+          | (o : task_object) -> dispatch_syscall world now t o (unshare f)
         ) (seal if_not) (
           | (o : task_object) (found : now.tasks t = some (active o)) ->
             seal (if_runs o found)

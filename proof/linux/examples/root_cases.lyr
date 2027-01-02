@@ -4,7 +4,7 @@ let env.core.(bool.(false, true), proof.(refl))
 let env.package.(
   examples.access_state.(holding, nobody_special, open_world, populated),
   model.access.(
-    may_inspect, may_open_namespaces, may_set_hostname, may_write_hostname_file
+    may_inspect_task, may_open_task_namespace, may_set_hostname, may_write_hostname_file
   ),
   model.objects.(task, user),
 )
@@ -24,11 +24,11 @@ let {pub} root_needs_no_capability_for_the_file :
 // not of equal ones.
 let {pub} only_equals_are_open :
   (
-    first  : may_open_namespaces open_world populated (task 2) (task 0) = false,
-    equal  : may_open_namespaces open_world populated (task 2) (task 3) = true,
-    user_7 : may_open_namespaces open_world populated (task 1) (task 2) = false,
-    down   : may_open_namespaces open_world populated (task 0) (task 1) = true,
-    itself : may_inspect populated (task 1) (task 1) = true
+    first  : may_open_task_namespace open_world populated (task 2) (task 0) = false,
+    equal  : may_open_task_namespace open_world populated (task 2) (task 3) = true,
+    user_7 : may_open_task_namespace open_world populated (task 1) (task 2) = false,
+    down   : may_open_task_namespace open_world populated (task 0) (task 1) = true,
+    itself : may_inspect_task populated (task 1) (task 1) = true
   ) :=
   (
     first  := refl,

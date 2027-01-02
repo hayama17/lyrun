@@ -3,11 +3,11 @@ let env.core.proof.(refl)
 
 let env.package.(
   model.container.(confined, every_kind),
-  model.history.(at_start, calls, moves),
+  model.history.(at_start, call_transition, syscall_transition),
   model.objects.(task_id, user_namespace_id),
   model.runtime.(alone,   separate),
   model.state.(linux_state),
-  model.syscalls.(step, success, unshare),
+  model.syscalls.(evaluate_syscall, success, unshare),
   proofs.confinement.history.(history_keeps),
   proofs.histories.(and_a_call),
   proofs.launch.if_it_gives.(if_it_gives_a_root, if_it_gives_the_rest),
@@ -17,21 +17,24 @@ let env.package.(
 
 let {pub} after_the_first :
   ∀ (now later : linux_state) (t : task_id) ->
-    calls t (unshare alone) success now later -> new_root no_kind now later t := opaque
+    call_transition t (unshare alone) success now later ->
+    new_root no_kind now later t := opaque
       | now later t ->
-        if_it_gives_a_root step now later t (unshare alone) (first_in_each_world now t)
+        if_it_gives_a_root evaluate_syscall now later t (unshare alone) (
+          first_in_each_world now t
+        )
 
 let {pub} after_the_second :
   ∀ (now later : linux_state) (root : user_namespace_id) (t : task_id) ->
-    calls t (unshare separate) success now later -> confined now root no_kind t ->
-    confined later root every_kind t := opaque
+    call_transition t (unshare separate) success now later ->
+    confined now root no_kind t -> confined later root every_kind t := opaque
       | now later root t did mine ->
-        if_it_gives_the_rest step now later root t (unshare separate) (
+        if_it_gives_the_rest evaluate_syscall now later root t (unshare separate) (
           second_in_each_world root now t
         ) (
           history_keeps now later (
             and_a_call now now later t (unshare separate) success (
-              at_start {link := moves} {start := now} {now := now} refl
+              at_start {link := syscall_transition} {start := now} {now := now} refl
             ) did
           )
         ) mine did

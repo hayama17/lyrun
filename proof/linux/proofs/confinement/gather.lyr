@@ -3,16 +3,16 @@ let env.core.(proof.(elim), universe.(type))
 
 let env.package.(
   model.environment.(environment),
-  model.objects.(kind, task_id, user_namespace_id),
+  model.objects.(namespace_kind, task_id, user_namespace_id),
   model.state.(linux_state),
-  model.syscalls.(result, syscall),
+  model.syscalls.(syscall_result, syscall),
   proofs.calls.bounds.(sealed),
 )
 
 // Two of these compare without unfolding, as with sealed.
 let {pub} every_call :=
-  | (go : environment -> linux_state -> task_id -> syscall -> result)
-    (claim : task_id -> result -> type 0) (now : linux_state) : type 0 -> (
+  | (go : environment -> linux_state -> task_id -> syscall -> syscall_result)
+    (claim : task_id -> syscall_result -> type 0) (now : linux_state) : type 0 -> (
       | for_every_call (
         ∀ (world : environment) (t : task_id) (call : syscall) ->
           sealed (claim t) (go world now t call)
@@ -21,23 +21,25 @@ let {pub} every_call :=
 
 // The claim is a variable too, and only the whole proof is given to it.
 let {pub} gather_calls :
-  ∀ (go : environment -> linux_state -> task_id -> syscall -> result) (
+  ∀ (go : environment -> linux_state -> task_id -> syscall -> syscall_result) (
     claim :
-      linux_state -> user_namespace_id -> (kind -> type 0) -> task_id -> result ->
-        type 0
+      linux_state -> user_namespace_id -> (namespace_kind -> type 0) -> task_id ->
+        syscall_result -> type 0
   ) ->
     (
-      ∀ (now : linux_state) (root : user_namespace_id) (kinds : kind -> type 0)
-          (world : environment) (t : task_id) (call : syscall) ->
+      ∀ (now : linux_state) (root : user_namespace_id)
+          (kinds : namespace_kind -> type 0) (world : environment) (t : task_id)
+          (call : syscall) ->
         sealed (claim now root kinds t) (go world now t call)
     ) ->
-    ∀ (now : linux_state) (root : user_namespace_id) (kinds : kind -> type 0) ->
+    ∀ (now : linux_state) (root : user_namespace_id)
+      (kinds : namespace_kind -> type 0) ->
     every_call go (claim now root kinds) now := opaque
       | go claim each now root kinds -> for_every_call (each now root kinds)
 
 let {pub} each_call :
-  ∀ (go : environment -> linux_state -> task_id -> syscall -> result)
-      (claim : task_id -> result -> type 0) (now : linux_state) ->
+  ∀ (go : environment -> linux_state -> task_id -> syscall -> syscall_result)
+      (claim : task_id -> syscall_result -> type 0) (now : linux_state) ->
     every_call go claim now ->
     ∀ (world : environment) (t : task_id) (call : syscall) ->
     sealed (claim t) (go world now t call) := opaque

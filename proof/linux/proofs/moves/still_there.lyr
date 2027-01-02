@@ -2,37 +2,38 @@
 let env.std.(proof.path.(symm), proof.truth.(carry))
 
 let env.package.(
-  model.history.(moves),
-  model.operations.(apply_all),
-  model.state.(alive, linux_state, object, present, unused),
-  model.syscalls.(result),
-  proofs.calls.bounds.(bounds, sealed),
+  model.history.(syscall_transition),
+  model.operations.(apply_operations),
+  model.state.(alive, linux_state, object_id, id_used, id_unused),
+  model.syscalls.(syscall_result),
+  proofs.calls.bounds.(syscall_postconditions, sealed),
   proofs.moves.by_bounds.(by_bounds),
-  proofs.moves.no_revival.(lived_before, living_or_new),
+  proofs.moves.no_revival.(lived_before, alive_or_unused),
   proofs.used.(used_stays_used),
 )
 
-let {pub} used_after :
+let {pub} transition_preserves_used_ids :
   ∀ (now later : linux_state) ->
-    moves now later -> ∀ (o : object) -> present now o -> present later o := opaque
+    syscall_transition now later ->
+    ∀ (o : object_id) -> id_used now o -> id_used later o := opaque
       | now later move o there ->
-        by_bounds (present later o) (unused now) now later (
-          | (r : result) (same : apply_all now r.work = later)
-            (h : sealed (bounds (unused now) now) r) ->
+        by_bounds (id_used later o) (id_unused now) now later (
+          | (r : syscall_result) (same : apply_operations now r.operations = later)
+            (h : sealed (syscall_postconditions (id_unused now) now) r) ->
               carry (
-                | (later : linux_state) -> present later o
-              ) same (used_stays_used r.work now o there)
+                | (later : linux_state) -> id_used later o
+              ) same (used_stays_used r.operations now o there)
         ) move
 
 // An object that is there and lives after a move lived before it.
-let {pub} not_revived :
+let {pub} transition_cannot_revive_used_id :
   ∀ (now later : linux_state) ->
-    moves now later ->
-    ∀ (o : object) -> present now o -> alive later o -> alive now o := opaque
+    syscall_transition now later ->
+    ∀ (o : object_id) -> id_used now o -> alive later o -> alive now o := opaque
       | now later move o there lives ->
-        by_bounds (alive now o) (living_or_new now) now later (
-          | (r : result) (same : apply_all now r.work = later)
-            (h : sealed (bounds (living_or_new now) now) r) ->
+        by_bounds (alive now o) (alive_or_unused now) now later (
+          | (r : syscall_result) (same : apply_operations now r.operations = later)
+            (h : sealed (syscall_postconditions (alive_or_unused now) now) r) ->
               lived_before now r h o there (
                 carry (| (later : linux_state) -> alive later o) (symm same) lives
               )

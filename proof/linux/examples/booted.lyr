@@ -4,13 +4,14 @@ let env.core.bool.(false, true)
 let env.package.(
   model.objects.(
     capability, credential, fd, fd_decided, file, file_table, file_table_id, files,
-    kind, name, namespace_id, network, not_modelled, ns, open_file_id, other_file, task,
-    task_id, task_object, user, user_namespace, user_namespace_id, userns, uts
+    namespace_kind, name, namespace_id, network, not_modelled, ns, open_file_id,
+    other_file, task, task_id, task_object, user, user_namespace, user_namespace_id,
+    userns, uts
   ),
   model.state.(linux_state),
   model.table.(none, put, some),
   model.updates.(
-    add_user_namespace, put_file_table, put_namespace, put_open_file, put_task
+    put_user_namespace, put_file_table, put_namespace, put_open_file, put_task
   ),
 )
 
@@ -30,16 +31,16 @@ let {pub} with_open_file : linux_state := put_open_file with_network (file 0) (
 )
 
 let {pub} with_network : linux_state := put_namespace with_uts network (ns 0) (
-  owner   := userns 0,
-  content := not_modelled
+  owner_user_namespace_id := userns 0,
+  content                 := not_modelled
 )
 
 let {pub} with_uts : linux_state := put_namespace with_user uts (ns 0) (
-  owner   := userns 0,
-  content := name 0
+  owner_user_namespace_id := userns 0,
+  content                 := name 0
 )
 
-let {pub} with_user : linux_state := add_user_namespace empty (
+let {pub} with_user : linux_state := put_user_namespace empty (
   userns 0
 ) first_user_namespace
 
@@ -48,7 +49,7 @@ let {pub} empty : linux_state := (
   tasks :=
     | (t : task_id) -> none,
   namespaces :=
-    | (k : kind) (n : namespace_id k) -> none,
+    | (k : namespace_kind) (n : namespace_id k) -> none,
   user_namespaces :=
     | (u : user_namespace_id) -> none,
   file_tables :=
@@ -71,7 +72,7 @@ let {pub} no_descriptors : file_table :=
   | d -> none
 
 let {pub} holding_table :
-  file_table_id -> (∀ (k : kind) -> namespace_id k) -> task_object :=
+  file_table_id -> (∀ (k : namespace_kind) -> namespace_id k) -> task_object :=
   | table namespaces -> (
     credential := root,
     namespaces := namespaces,
@@ -79,13 +80,13 @@ let {pub} holding_table :
   )
 
 let {pub} root : credential := (
-  user      := user 0,
-  within    := userns 0,
-  permitted :=
+  user              := user 0,
+  user_namespace_id := userns 0,
+  permitted         :=
     | (c : capability) -> true,
   effective :=
     | (c : capability) -> true
 )
 
-let {pub} first_namespaces : ∀ (k : kind) -> namespace_id k :=
+let {pub} first_namespaces : ∀ (k : namespace_kind) -> namespace_id k :=
   | k -> ns 0

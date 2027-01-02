@@ -4,8 +4,8 @@ let env.core.(proof.(elim), universe.(type))
 
 let env.package.(
   model.objects.(
-    kind, namespace, namespace_id, task_id, task_life, task_object, user_namespace,
-    user_namespace_id
+    namespace_kind, namespace, namespace_id, task_id, task_entry, task_object,
+    user_namespace, user_namespace_id
   ),
   model.state.(linux_state),
   model.table.(some, there_and),
@@ -14,30 +14,35 @@ let env.package.(
 // The kinds say which namespaces the container has for itself. One that shares the network
 // of the host is confined for uts alone.
 let {pub} confined :
-  linux_state -> user_namespace_id -> (kind -> type 0) -> task_id -> type 0 :=
+  linux_state -> user_namespace_id -> (namespace_kind -> type 0) -> task_id -> type 0 :=
   | now root kinds t ->
     there_and (
-      | (life : task_life) ->
-        elim (| (life : task_life) -> type 0) (
-          object_confined now root kinds
-        ) (0 = 0) life
+      | (life : task_entry) ->
+        elim (
+          | (life : task_entry) -> type 0
+        ) (object_confined now root kinds) (0 = 0) life
     ) (now.tasks t)
 
 // A container that shares nothing that the model has.
-let {pub} every_kind : kind -> type 0 :=
+let {pub} every_kind : namespace_kind -> type 0 :=
   | k -> 0 = 0
 
 let {pub} object_confined :
-  linux_state -> user_namespace_id -> (kind -> type 0) -> task_object -> type 0 :=
+  linux_state -> user_namespace_id -> (namespace_kind -> type 0) -> task_object ->
+    type 0 :=
   | now root kinds o -> (
-    user       : under now root o.credential.within,
-    namespaces : ∀ (k : kind) -> kinds k -> belongs_under now root k (o.namespaces k)
+    user       : under now root o.credential.user_namespace_id,
+    namespaces :
+      ∀ (k : namespace_kind) -> kinds k -> belongs_under now root k (o.namespaces k)
   )
 
 let {pub} belongs_under :
-  linux_state -> user_namespace_id -> ∀ (k : kind) -> namespace_id k -> type 0 :=
+  linux_state -> user_namespace_id ->
+    ∀ (k : namespace_kind) -> namespace_id k -> type 0 :=
   | now root k n ->
-    there_and (| (o : namespace k) -> under now root o.owner) (now.namespaces k n)
+    there_and (
+      | (o : namespace k) -> under now root o.owner_user_namespace_id
+    ) (now.namespaces k n)
 
 let {pub} under :=
   | (now : linux_state) (root : user_namespace_id) : (user_namespace_id -> type 0) -> (

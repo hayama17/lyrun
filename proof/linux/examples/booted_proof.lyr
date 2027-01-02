@@ -8,14 +8,14 @@ let env.package.(
     first_namespaces
   ),
   model.objects.(
-    descriptor_entry, fd, fd_decided, file, file_table, file_table_id, files, kind,
-    name, namespace_id, network, not_modelled, ns, open_file_id, other_file, task,
-    task_id, user_namespace, user_namespace_id, userns, uts
+    descriptor_entry, fd, fd_decided, file, file_table, file_table_id, files,
+    namespace_kind, name, namespace_id, network, not_modelled, ns, open_file_id,
+    other_file, task, task_id, user_namespace, user_namespace_id, userns, uts
   ),
-  model.state.(linux_state, present, the_open_file, the_task),
-  model.table.(if_there, impossible, is_there, some),
+  model.state.(linux_state, id_used, the_open_file, the_task),
+  model.table.(holds_if_present, impossible, has_entry, some),
   model.updates.(put_task),
-  model.well_formed.(file_table_within, refers_within, well_formed),
+  model.well_formed.(file_table_within, references_stay_in, well_formed),
   proofs.references.(by_object),
   proofs.table.(at_put),
   proofs.updates.(
@@ -28,8 +28,10 @@ let {pub} booted_is_well_formed : well_formed booted := put_task_fits with_file_
   task 0
 ) (holding_table (files 0) first_namespaces) (with_file_table_fits) (
   namespaces :=
-    | (k : kind) ->
-      elim (| (k : kind) -> is_there (with_file_table.namespaces k (ns 0))) refl refl k,
+    | (k : namespace_kind) ->
+      elim (
+        | (k : namespace_kind) -> has_entry (with_file_table.namespaces k (ns 0))
+      ) refl refl k,
   user_namespace := refl,
   file_table     := refl
 )
@@ -41,11 +43,13 @@ let with_file_table_fits : well_formed with_file_table :=
 
 let {pub} one_descriptor_within :
   ∀ (now : linux_state) ->
-    present now (the_open_file (file 0)) ->
-    file_table_within (present now) one_descriptor := opaque
+    id_used now (the_open_file (file 0)) ->
+    file_table_within (id_used now) one_descriptor := opaque
       | now there d ->
         at_put fd_decided (
-          if_there (| (e : descriptor_entry) -> present now (the_open_file e.file))
+          holds_if_present (
+            | (e : descriptor_entry) -> id_used now (the_open_file e.file)
+          )
         ) no_descriptors (fd 0) (
           some (file := file 0, close_on_exec := false)
         ) d (| (same : d = fd 0) -> there) refl
@@ -58,13 +62,13 @@ let with_open_file_fits : well_formed with_open_file :=
 
 let with_network_fits : well_formed with_network :=
   put_namespace_fits with_uts network (ns 0) (
-    owner   := userns 0,
-    content := not_modelled
+    owner_user_namespace_id := userns 0,
+    content                 := not_modelled
   ) with_uts_fits refl
 
 let with_uts_fits : well_formed with_uts := put_namespace_fits with_user uts (ns 0) (
-  owner   := userns 0,
-  content := name 0
+  owner_user_namespace_id := userns 0,
+  content                 := name 0
 ) with_user_fits refl
 
 let with_user_fits : well_formed with_user := add_user_namespace_fits empty (
@@ -75,15 +79,15 @@ let with_user_fits : well_formed with_user := add_user_namespace_fits empty (
 
 let {pub} empty_is_well_formed : well_formed empty := (
   references := by_object (
-    refers_within (present empty) empty
+    references_stay_in (id_used empty) empty
   ) (| (t : task_id) -> refl) (
-    | (m : (k : kind, n : namespace_id k)) -> refl
+    | (m : (k : namespace_kind, n : namespace_id k)) -> refl
   ) (
     | (u : user_namespace_id) -> refl
   ) (| (f : file_table_id) -> refl) (| (f : open_file_id) -> refl),
   depths :=
     | (u : user_namespace_id) -> refl,
-  one_first :=
+  at_most_one_initial_namespace :=
     | (u v : user_namespace_id) (none_there none_here : 1 ≤ 0) ->
       impossible (u = v) none_there
 )

@@ -13,12 +13,12 @@ let {pub} option :=
     | some a
   )
 
-let {pub} is_there : ∀ {a : type 0} -> option a -> type 0 :=
+let {pub} has_entry : ∀ {a : type 0} -> option a -> type 0 :=
   | {a : type 0} (x : option a) ->
     elim (| (x : option a) -> type 0) (1 ≤ 0) (| (value : a) -> 0 = 0) x
 
 // The claim holds for the object, if there is one.
-let {pub} if_there : ∀ {a : type 0} -> (a -> type 0) -> option a -> type 0 :=
+let {pub} holds_if_present : ∀ {a : type 0} -> (a -> type 0) -> option a -> type 0 :=
   | {a : type 0} (claim : a -> type 0) (x : option a) ->
     elim (| (x : option a) -> type 0) (0 = 0) claim x
 

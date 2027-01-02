@@ -6,12 +6,13 @@ let env.package.(
   examples.booted.(booted, first_namespaces, one_descriptor),
   model.environment.(environment),
   model.objects.(
-    capability, credential, fd, file, file_table_id, files, kind, name, namespace_id,
-    network, not_modelled, ns, task, task_id, task_object, user, userns, uts
+    capability, credential, fd, file, file_table_id, files, namespace_kind, name,
+    namespace_id, network, not_modelled, ns, task, task_id, task_object, user, userns,
+    uts
   ),
   model.state.(linux_state),
   model.table.(some),
-  model.updates.(add_user_namespace, put_file_table, put_namespace, put_task),
+  model.updates.(put_user_namespace, put_file_table, put_namespace, put_task),
 )
 
 // The child of the runtime is task 3, with a copy of the descriptors.
@@ -20,35 +21,38 @@ let {pub} ready : linux_state := put_task (
 ) (task 3) (in_the_container (files 3) new_namespaces)
 
 let {pub} named : linux_state := put_namespace separated uts (ns 2) (
-  owner   := userns 1,
-  content := name 5
+  owner_user_namespace_id := userns 1,
+  content                 := name 5
 )
 
 let {pub} separated : linux_state := put_task (
   put_namespace (
-    put_namespace rooted uts (ns 2) (owner := userns 1, content := name 0)
-  ) network (ns 2) (owner := userns 1, content := not_modelled)
+    put_namespace rooted uts (ns 2) (
+      owner_user_namespace_id := userns 1,
+      content                 := name 0
+    )
+  ) network (ns 2) (owner_user_namespace_id := userns 1, content := not_modelled)
 ) (task 0) (in_the_container (files 0) new_namespaces)
 
 // After the first call alone: a user namespace, and the rest shared with the host.
 let {pub} rooted : linux_state := put_task (
-  add_user_namespace booted (userns 1) (
+  put_user_namespace booted (userns 1) (
     parent  := some (userns 0),
     creator := user 0,
     depth   := 1
   )
 ) (task 0) (in_the_container (files 0) first_namespaces)
 
-let new_namespaces : ∀ (k : kind) -> namespace_id k :=
+let new_namespaces : ∀ (k : namespace_kind) -> namespace_id k :=
   | k -> ns 2
 
 let in_the_container :
-  file_table_id -> (∀ (k : kind) -> namespace_id k) -> task_object :=
+  file_table_id -> (∀ (k : namespace_kind) -> namespace_id k) -> task_object :=
   | table namespaces -> (
     credential := (
-      user      := user 0,
-      within    := userns 1,
-      permitted :=
+      user              := user 0,
+      user_namespace_id := userns 1,
+      permitted         :=
         | (c : capability) -> true,
       effective :=
         | (c : capability) -> true
@@ -64,14 +68,14 @@ let {pub} offering : nat -> environment :=
       | (t u : task_id) -> true,
     can_write_proc_sys :=
       | (t : task_id) -> true,
-    is_alone :=
+    single_thread_and_private_fs :=
       | (t : task_id) -> true,
     can_make_user_namespace :=
       | (t : task_id) -> true,
-    offered := (
+    candidates := (
       task       := task i,
       namespaces :=
-        | (k : kind) -> ns i,
+        | (k : namespace_kind) -> ns i,
       user_namespace := userns i,
       file_table     := files i,
       open_file      := file i,

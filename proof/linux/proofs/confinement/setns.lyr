@@ -9,21 +9,23 @@ let env.std.proof.truth.(absurd, and, first, second)
 
 let env.package.(
   model.access.(
-    has_power_over_namespace, is_other, may_enter_namespace, may_enter_user_namespace
+    has_sys_admin_on_owner, different_user_namespace, may_enter_namespace,
+    may_enter_user_namespace
   ),
-  model.capable.(is_capable),
+  model.capable.(check_capability),
   model.container.(belongs_under, object_confined, under),
   model.environment.(environment),
   model.objects.(
-    credential, descriptor, descriptor_entry, file_table, file_table_id, file_target,
-    kind, namespace, namespace_id, open_file, open_file_id, sys_admin, task_id,
-    task_object, user_namespace_id
+    credential, file_descriptor, descriptor_entry, file_table, file_table_id,
+    file_target, namespace_kind, namespace, namespace_id, open_file, open_file_id,
+    sys_admin, task_id, task_object, user_namespace_id
   ),
   model.operations.(change_task, one),
-  model.state.(linux_state, object),
+  model.state.(linux_state, object_id),
   model.syscalls.(
-    ask, done, ebadf, einval, enter, enter_target, entered, eperm, find,
-    with_credential, with_one
+    require_condition_or_fail, succeed_with_operations, ebadf, einval, evaluate_setns,
+    evaluate_setns_target, credentials_in_user_namespace, eperm, require_entry_or_fail,
+    replace_task_credentials, replace_namespace_membership
   ),
   model.table.(option, some, there_and),
   proofs.calls.rules.(by_ask, by_find),
@@ -33,34 +35,37 @@ let env.package.(
   ),
   proofs.confinement.rules.(obeys, refusal_obeys),
   proofs.confinement.stages.(leads),
-  theorems.capability.(has_reason),
+  theorems.capability.(check_capability_sound),
 )
 
 // setns reaches only what the caller has power over, and that is below it.
 let {pub} enter_obeys :
-  ∀ (root : user_namespace_id) (kinds : kind -> type 0) (world : environment)
-      (now : linux_state) (t : task_id) (o : task_object) (d : descriptor) ->
-    obeys now root kinds t o (enter world now t o d) := opaque
+  ∀ (root : user_namespace_id) (kinds : namespace_kind -> type 0) (world : environment)
+      (now : linux_state) (t : task_id) (o : task_object) (d : file_descriptor) ->
+    obeys now root kinds t o (evaluate_setns world now t o d) := opaque
       | root kinds world now t o d ->
         by_find (obeys now root kinds t o) (now.file_tables o.file_table) ebadf (
           | (table : file_table) ->
-            find (table d) ebadf (
+            require_entry_or_fail (table d) ebadf (
               | (entry : descriptor_entry) ->
-                find (now.open_files entry.file) ebadf (
-                  | (file : open_file) -> enter_target world now t o file.target
+                require_entry_or_fail (now.open_files entry.file) ebadf (
+                  | (file : open_file) ->
+                    evaluate_setns_target world now t o file.target
                 )
             )
         ) (refusal_obeys now root kinds t o ebadf) (
           | (table : file_table) (a : now.file_tables o.file_table = some table) ->
             by_find (obeys now root kinds t o) (table d) ebadf (
               | (entry : descriptor_entry) ->
-                find (now.open_files entry.file) ebadf (
-                  | (file : open_file) -> enter_target world now t o file.target
+                require_entry_or_fail (now.open_files entry.file) ebadf (
+                  | (file : open_file) ->
+                    evaluate_setns_target world now t o file.target
                 )
             ) (refusal_obeys now root kinds t o ebadf) (
               | (entry : descriptor_entry) (b : table d = some entry) ->
                 by_find (obeys now root kinds t o) (now.open_files entry.file) ebadf (
-                  | (file : open_file) -> enter_target world now t o file.target
+                  | (file : open_file) ->
+                    evaluate_setns_target world now t o file.target
                 ) (refusal_obeys now root kinds t o ebadf) (
                   | (file : open_file) (c : now.open_files entry.file = some file) ->
                     target_obeys root kinds world now t o file.target
@@ -69,25 +74,25 @@ let {pub} enter_obeys :
         )
 
 let target_obeys :
-  ∀ (root : user_namespace_id) (kinds : kind -> type 0) (world : environment)
+  ∀ (root : user_namespace_id) (kinds : namespace_kind -> type 0) (world : environment)
       (now : linux_state) (t : task_id) (o : task_object) (target : file_target) ->
-    obeys now root kinds t o (enter_target world now t o target) := opaque
+    obeys now root kinds t o (evaluate_setns_target world now t o target) := opaque
       | root kinds world now t o target ->
         elim (
           | (target : file_target) ->
-            obeys now root kinds t o (enter_target world now t o target)
+            obeys now root kinds t o (evaluate_setns_target world now t o target)
         ) (
-          | (m : (k : kind, n : namespace_id k)) ->
+          | (m : (k : namespace_kind, n : namespace_id k)) ->
             by_ask (obeys now root kinds t o) (
               may_enter_namespace now o.credential m.k m.n
             ) eperm (
-              done (
+              succeed_with_operations (
                 one (
                   change_task (
                     t := t,
                     o := (
                       credential := o.credential,
-                      namespaces := with_one o.namespaces m.k m.n,
+                      namespaces := replace_namespace_membership o.namespaces m.k m.n,
                       file_table := o.file_table
                     )
                   )
@@ -102,7 +107,8 @@ let target_obeys :
                         t := t,
                         o := (
                           credential := o.credential,
-                          namespaces := with_one o.namespaces m.k m.n,
+                          namespaces :=
+                            replace_namespace_membership o.namespaces m.k m.n,
                           file_table := o.file_table
                         )
                       )
@@ -114,7 +120,8 @@ let target_obeys :
                     | (same : kept now later)
                       (h : object_confined now root kinds o) -> (
                         user :=
-                          under_later now later root same o.credential.within h.user,
+                          under_later
+                            now later root same o.credential.user_namespace_id h.user,
                         namespaces := one_more (
                           places later root kinds
                         ) o.namespaces m.k m.n (
@@ -122,10 +129,11 @@ let target_obeys :
                             belongs_later now later root same m.k m.n (
                               power_reaches now root o.credential m.k m.n h.user (
                                 first (
-                                  has_power_over_namespace now o.credential m.k m.n
+                                  has_sys_admin_on_owner now o.credential m.k m.n
                                 ) (
-                                  is_capable
-                                    now o.credential sys_admin o.credential.within
+                                  check_capability
+                                    now o.credential sys_admin
+                                    o.credential.user_namespace_id
                                 ) ok
                               )
                             )
@@ -136,28 +144,40 @@ let target_obeys :
         ) (
           | (u : user_namespace_id) ->
             by_ask (obeys now root kinds t o) (
-              and (is_other u o.credential.within) (world.is_alone t)
+              and (
+                different_user_namespace u o.credential.user_namespace_id
+              ) (world.single_thread_and_private_fs t)
             ) einval (
-              ask (may_enter_user_namespace world now t o.credential u) eperm (
-                done (
+              require_condition_or_fail (
+                may_enter_user_namespace world now t o.credential u
+              ) eperm (
+                succeed_with_operations (
                   one (
                     change_task (
                       t := t,
-                      o := with_credential o (entered o.credential u)
+                      o := replace_task_credentials o (
+                        credentials_in_user_namespace o.credential u
+                      )
                     )
                   )
                 )
               )
             ) (refusal_obeys now root kinds t o einval) (
-              | (other : and (is_other u o.credential.within) (world.is_alone t) = true) ->
+              | (
+                other : and (
+                  different_user_namespace u o.credential.user_namespace_id
+                ) (world.single_thread_and_private_fs t) = true
+              ) ->
                 by_ask (obeys now root kinds t o) (
                   may_enter_user_namespace world now t o.credential u
                 ) eperm (
-                  done (
+                  succeed_with_operations (
                     one (
                       change_task (
                         t := t,
-                        o := with_credential o (entered o.credential u)
+                        o := replace_task_credentials o (
+                          credentials_in_user_namespace o.credential u
+                        )
                       )
                     )
                   )
@@ -168,7 +188,9 @@ let target_obeys :
                         one (
                           change_task (
                             t := t,
-                            o := with_credential o (entered o.credential u)
+                            o := replace_task_credentials o (
+                              credentials_in_user_namespace o.credential u
+                            )
                           )
                         )
                       ) later
@@ -178,17 +200,21 @@ let target_obeys :
                         | (same : kept now later)
                           (h : object_confined now root kinds o) -> (
                             user := under_later now later root same u (
-                              under_both now root o.credential.within h.user u (
+                              under_both now root o.credential.user_namespace_id h.user u (
                                 power_is_under now o.credential sys_admin u (
-                                  has_reason now o.credential sys_admin u (
-                                    second (is_other u o.credential.within) (
-                                      is_capable now o.credential sys_admin u
-                                    ) (
+                                  check_capability_sound now o.credential sys_admin u (
+                                    second (
+                                      different_user_namespace
+                                        u o.credential.user_namespace_id
+                                    ) (check_capability now o.credential sys_admin u) (
                                       first (
-                                        and (is_other u o.credential.within) (
-                                          is_capable now o.credential sys_admin u
+                                        and (
+                                          different_user_namespace
+                                            u o.credential.user_namespace_id
+                                        ) (
+                                          check_capability now o.credential sys_admin u
                                         )
-                                      ) (world.is_alone t) ok
+                                      ) (world.single_thread_and_private_fs t) ok
                                     )
                                   )
                                 )
@@ -203,32 +229,38 @@ let target_obeys :
             )
         ) (refusal_obeys now root kinds t o einval) target
 
-let places : linux_state -> user_namespace_id -> (kind -> type 0) -> object -> type 0 :=
+let places :
+  linux_state -> user_namespace_id -> (namespace_kind -> type 0) -> object_id ->
+    type 0 :=
   | now root kinds o ->
-    elim (| (o : object) -> type 0) (| (t : task_id) -> 0 = 0) (
-      | (m : (k : kind, n : namespace_id k)) ->
+    elim (| (o : object_id) -> type 0) (| (t : task_id) -> 0 = 0) (
+      | (m : (k : namespace_kind, n : namespace_id k)) ->
         kinds m.k -> belongs_under now root m.k m.n
     ) (
       | (u : user_namespace_id) -> 0 = 0
     ) (| (f : file_table_id) -> 0 = 0) (| (f : open_file_id) -> 0 = 0) o
 
 let power_reaches :
-  ∀ (now : linux_state) (root : user_namespace_id) (who : credential) (k : kind)
-      (n : namespace_id k) ->
-    under now root who.within -> has_power_over_namespace now who k n = true ->
+  ∀ (now : linux_state) (root : user_namespace_id) (who : credential)
+      (k : namespace_kind) (n : namespace_id k) ->
+    under now root who.user_namespace_id -> has_sys_admin_on_owner now who k n = true ->
     belongs_under now root k n := opaque
       | now root who k n here ->
         elim (
           | (e : option (namespace k)) ->
             elim (| (e : option (namespace k)) -> bool) false (
-              | (o : namespace k) -> is_capable now who sys_admin o.owner
+              | (o : namespace k) ->
+                check_capability now who sys_admin o.owner_user_namespace_id
             ) e = true ->
-              there_and (| (o : namespace k) -> under now root o.owner) e
+              there_and (
+                | (o : namespace k) -> under now root o.owner_user_namespace_id
+              ) e
         ) (| (ok : false = true) -> absurd (1 ≤ 0) ok) (
-          | (o : namespace k) (ok : is_capable now who sys_admin o.owner = true) ->
-            under_both now root who.within here o.owner (
-              power_is_under now who sys_admin o.owner (
-                has_reason now who sys_admin o.owner ok
+          | (o : namespace k)
+            (ok : check_capability now who sys_admin o.owner_user_namespace_id = true) ->
+              under_both now root who.user_namespace_id here o.owner_user_namespace_id (
+                power_is_under now who sys_admin o.owner_user_namespace_id (
+                  check_capability_sound now who sys_admin o.owner_user_namespace_id ok
+                )
               )
-            )
         ) (now.namespaces k n)

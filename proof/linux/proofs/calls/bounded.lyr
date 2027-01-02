@@ -5,39 +5,44 @@ let env.std.(proof.path.(symm), proof.truth.(carry))
 
 let env.package.(
   model.objects.(active, task_id, task_object),
-  model.operations.(apply_all, operations),
-  model.state.(is_active, linux_state, object, the_task),
-  model.syscalls.(result),
+  model.operations.(apply_operations, operation_sequence),
+  model.state.(task_entry_is_active, linux_state, object_id, the_task),
+  model.syscalls.(syscall_result),
   model.table.(some),
-  proofs.calls.bounds.(bounds, seal, sealed),
-  proofs.calls.rules.(sound),
-  proofs.holding.(closed, holds_together, nothing_gets_out),
+  proofs.calls.bounds.(syscall_postconditions, seal, sealed),
+  proofs.calls.rules.(syscall_proof_obligations),
+  proofs.holding.(
+    closed_under_references, reference_closed_with_all_active_tasks, nothing_gets_out
+  ),
   proofs.operations.(creates_within, every, refers_only_to),
 )
 
 // seen is what the call needs to have in the set besides the caller.
 let {pub} bounded_if_sound :
-  ∀ (set : object -> type 0) (now : linux_state) (t : task_id) (seen : type 0)
-      (r : result) ->
-    is_active (now.tasks t) -> (holds_together set now -> seen) ->
-    sound set now t seen r -> sealed (bounds set now) r := opaque
+  ∀ (set : object_id -> type 0) (now : linux_state) (t : task_id) (seen : type 0)
+      (r : syscall_result) ->
+    task_entry_is_active (now.tasks t) ->
+    (reference_closed_with_all_active_tasks set now -> seen) ->
+    syscall_proof_obligations set now t seen r ->
+    sealed (syscall_postconditions set now) r := opaque
       | set now t seen r runs sees rule ->
         seal (
           unused := rule.unused,
           spaces := rule.spaces,
-          stays  := stays_if_sound set now t seen r.work runs sees rule.refers
+          stays  := stays_if_sound set now t seen r.operations runs sees rule.refers
         )
 
 let stays_if_sound :
-  ∀ (set : object -> type 0) (now : linux_state) (t : task_id) (seen : type 0)
-      (ops : operations) ->
-    is_active (now.tasks t) -> (holds_together set now -> seen) ->
+  ∀ (set : object_id -> type 0) (now : linux_state) (t : task_id) (seen : type 0)
+      (ops : operation_sequence) ->
+    task_entry_is_active (now.tasks t) ->
+    (reference_closed_with_all_active_tasks set now -> seen) ->
     (
-      closed set now -> set (the_task t) -> seen -> every (creates_within set) ops ->
-        every (refers_only_to set) ops
+      closed_under_references set now -> set (the_task t) -> seen ->
+        every (creates_within set) ops -> every (refers_only_to set) ops
     ) ->
-    every (creates_within set) ops -> holds_together set now ->
-    holds_together set (apply_all now ops) := opaque
+    every (creates_within set) ops -> reference_closed_with_all_active_tasks set now ->
+    reference_closed_with_all_active_tasks set (apply_operations now ops) := opaque
       | set now t seen ops runs sees refers made h ->
         nothing_gets_out set ops now made (
           refers h.closed (h.tasks t runs) (sees h) made
@@ -45,11 +50,11 @@ let stays_if_sound :
 
 // Most calls look at nothing but the caller.
 let {pub} bounded_if_same :
-  ∀ (set : object -> type 0) (now : linux_state) (t : task_id) (o : task_object)
-      (r : result) ->
-    now.tasks t = some (active o) -> sound set now t (0 = 0) r ->
-    sealed (bounds set now) r := opaque
+  ∀ (set : object_id -> type 0) (now : linux_state) (t : task_id) (o : task_object)
+      (r : syscall_result) ->
+    now.tasks t = some (active o) -> syscall_proof_obligations set now t (0 = 0) r ->
+    sealed (syscall_postconditions set now) r := opaque
       | set now t o r found h ->
-        bounded_if_sound set now t (0 = 0) r (carry is_active (symm found) refl) (
-          | (h : holds_together set now) -> refl
-        ) h
+        bounded_if_sound set now t (0 = 0) r (
+          carry task_entry_is_active (symm found) refl
+        ) (| (h : reference_closed_with_all_active_tasks set now) -> refl) h

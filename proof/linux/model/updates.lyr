@@ -5,9 +5,9 @@ let env.std.proof.set.(decision)
 
 let env.package.(
   model.objects.(
-    active, file_decided, file_table, file_table_id, files_decided, finished, kind,
-    kind_decided, namespace, namespace_id, ns_decided, open_file, open_file_id,
-    task_decided, task_id, task_object, user_namespace, user_namespace_id,
+    active, file_decided, file_table, file_table_id, files_decided, finished,
+    namespace_kind, kind_decided, namespace, namespace_id, ns_decided, open_file,
+    open_file_id, task_decided, task_id, task_object, user_namespace, user_namespace_id,
     userns_decided
   ),
   model.state.(linux_state),
@@ -26,7 +26,7 @@ let {pub} put_task : linux_state -> task_id -> task_object -> linux_state :=
 
 // The task has ended and was waited for. What it held stays in the tables, and its identity
 // stays used.
-let {pub} end_task : linux_state -> task_id -> linux_state :=
+let {pub} mark_task_finished : linux_state -> task_id -> linux_state :=
   | now t -> (
     tasks           := put task_decided now.tasks t (some finished),
     namespaces      := now.namespaces,
@@ -36,7 +36,8 @@ let {pub} end_task : linux_state -> task_id -> linux_state :=
   )
 
 let {pub} put_namespace :
-  linux_state -> ∀ (k : kind) -> namespace_id k -> namespace k -> linux_state :=
+  linux_state ->
+    ∀ (k : namespace_kind) -> namespace_id k -> namespace k -> linux_state :=
   | now k n new -> (
     tasks           := now.tasks,
     namespaces      := put_of_kind now.namespaces k n new,
@@ -45,7 +46,7 @@ let {pub} put_namespace :
     open_files      := now.open_files
   )
 
-let {pub} add_user_namespace :
+let {pub} put_user_namespace :
   linux_state -> user_namespace_id -> user_namespace -> linux_state :=
   | now u new -> (
     tasks           := now.tasks,
@@ -75,18 +76,21 @@ let {pub} put_open_file : linux_state -> open_file_id -> open_file -> linux_stat
 
 // The tables of all kinds with one new entry.
 let {pub} put_of_kind :
-  (∀ (k : kind) -> namespace_id k -> option (namespace k)) ->
-    ∀ (j : kind) ->
+  (∀ (k : namespace_kind) -> namespace_id k -> option (namespace k)) ->
+    ∀ (j : namespace_kind) ->
     namespace_id j -> namespace j ->
-    ∀ (k : kind) -> namespace_id k -> option (namespace k) :=
+    ∀ (k : namespace_kind) -> namespace_id k -> option (namespace k) :=
   | tables j n new k ->
     elim (| (d : decision (j = k)) -> namespace_id k -> option (namespace k)) (
       | (same : j = k) -> as_kind same (put (ns_decided j) (tables j) n (some new))
     ) (| (other : j = k -> 1 ≤ 0) -> tables k) (kind_decided j k)
 
 let {pub} as_kind :
-  ∀ {j k : kind} ->
+  ∀ {j k : namespace_kind} ->
     j = k -> (namespace_id j -> option (namespace j)) -> namespace_id k ->
     option (namespace k) :=
-  | {j k : kind} (same : j = k) (table : namespace_id j -> option (namespace j)) ->
-    elim (| (z : kind) (q : j = z) -> namespace_id z -> option (namespace z)) table same
+  | {j k : namespace_kind} (same : j = k)
+    (table : namespace_id j -> option (namespace j)) ->
+      elim (
+        | (z : namespace_kind) (q : j = z) -> namespace_id z -> option (namespace z)
+      ) table same

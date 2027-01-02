@@ -8,115 +8,125 @@ let env.core.(
 let env.std.proof.truth.(absurd, carry)
 
 let env.package.(
-  model.operations.(apply, apply_all, both, operation, operations),
+  model.operations.(
+    apply_operation, apply_operations, sequence, operation, operation_sequence
+  ),
   model.state.(linux_state),
-  model.syscalls.(only_if),
+  model.syscalls.(operation_if_requested),
 )
 
 let {pub} when_asked :
   ∀ (s : linux_state) (asked : bool) (op : operation) (claim : linux_state -> type 0) ->
-    claim (apply s op) -> asked = true -> claim (apply_all s (only_if asked op)) :=
-  opaque
-    | s asked op claim made ->
-      elim (
-        | (asked : bool) -> asked = true -> claim (apply_all s (only_if asked op))
-      ) (| (h : false = true) -> absurd (claim s) h) (| (h : true = true) -> made) asked
+    claim (apply_operation s op) -> asked = true ->
+    claim (apply_operations s (operation_if_requested asked op)) := opaque
+      | s asked op claim made ->
+        elim (
+          | (asked : bool) ->
+            asked = true -> claim (apply_operations s (operation_if_requested asked op))
+        ) (
+          | (h : false = true) -> absurd (claim s) h
+        ) (| (h : true = true) -> made) asked
 
 let {pub} one_keeps : (linux_state -> type 0) -> operation -> type 0 :=
-  | claim op -> ∀ (s : linux_state) -> claim s -> claim (apply s op)
+  | claim op -> ∀ (s : linux_state) -> claim s -> claim (apply_operation s op)
 
-let {pub} keep : (linux_state -> type 0) -> operations -> type 0 :=
-  | claim ops -> ∀ (s : linux_state) -> claim s -> claim (apply_all s ops)
+let {pub} keep : (linux_state -> type 0) -> operation_sequence -> type 0 :=
+  | claim ops -> ∀ (s : linux_state) -> claim s -> claim (apply_operations s ops)
 
-let {pub} make : (linux_state -> type 0) -> operations -> type 0 :=
-  | claim ops -> ∀ (s : linux_state) -> claim (apply_all s ops)
+let {pub} make : (linux_state -> type 0) -> operation_sequence -> type 0 :=
+  | claim ops -> ∀ (s : linux_state) -> claim (apply_operations s ops)
 
 // The state after the operations is later. An equation would be worked out wherever it is
 // passed on, and five nested states are too many for that.
-let {pub} leads : linux_state -> operations -> linux_state -> type 0 :=
-  leads_by apply_all
+let {pub} leads : linux_state -> operation_sequence -> linux_state -> type 0 :=
+  leads_by apply_operations
 
 let leads_by :=
-  | (do : linux_state -> operations -> linux_state) (now : linux_state)
-    (ops : operations) (later : linux_state) : type 0 -> (
+  | (do : linux_state -> operation_sequence -> linux_state) (now : linux_state)
+    (ops : operation_sequence) (later : linux_state) : type 0 -> (
       | led (do now ops = later)
     )
 
 let {pub} leads_to :
-  ∀ (now : linux_state) (ops : operations) (later : linux_state) ->
-    apply_all now ops = later -> leads now ops later := opaque
+  ∀ (now : linux_state) (ops : operation_sequence) (later : linux_state) ->
+    apply_operations now ops = later -> leads now ops later := opaque
       | now ops later same -> led same
 
 let {pub} led_to :
-  ∀ (now : linux_state) (ops : operations) (later : linux_state) ->
-    leads now ops later -> apply_all now ops = later := opaque
+  ∀ (now : linux_state) (ops : operation_sequence) (later : linux_state) ->
+    leads now ops later -> apply_operations now ops = later := opaque
       | now ops later h ->
         elim (
-          | (h : leads_by apply_all now ops later) -> apply_all now ops = later
-        ) (| (same : apply_all now ops = later) -> same) h
+          | (h : leads_by apply_operations now ops later) ->
+            apply_operations now ops = later
+        ) (| (same : apply_operations now ops = later) -> same) h
 
 // The same for a claim about the operations.
 let {pub} hidden :=
-  | (claim : operations -> type 0) (ops : operations) : type 0 -> (
+  | (claim : operation_sequence -> type 0) (ops : operation_sequence) : type 0 -> (
     | hide (claim ops)
   )
 
 let {pub} show :
-  ∀ (claim : operations -> type 0) (ops : operations) ->
+  ∀ (claim : operation_sequence -> type 0) (ops : operation_sequence) ->
     hidden claim ops -> claim ops := opaque
       | claim ops h ->
         elim (| (h : hidden claim ops) -> claim ops) (| (h : claim ops) -> h) h
 
 let {pub} ends_kept :
-  ∀ (claim : linux_state -> type 0) (now later : linux_state) (a b : operations) ->
-    claim (apply_all now a) -> hidden (keep claim) b -> leads now (both (a, b)) later ->
-    claim later := opaque
+  ∀ (claim : linux_state -> type 0) (now later : linux_state)
+      (a b : operation_sequence) ->
+    claim (apply_operations now a) -> hidden (keep claim) b ->
+    leads now (sequence (a, b)) later -> claim later := opaque
       | claim now later a b made kept same ->
-        carry claim (led_to now (both (a, b)) later same) (
-          show (keep claim) b kept (apply_all now a) made
+        carry claim (led_to now (sequence (a, b)) later same) (
+          show (keep claim) b kept (apply_operations now a) made
         )
 
 let {pub} ends_made :
-  ∀ (claim : linux_state -> type 0) (now later : linux_state) (a b : operations) ->
-    hidden (make claim) b -> leads now (both (a, b)) later -> claim later := opaque
+  ∀ (claim : linux_state -> type 0) (now later : linux_state)
+      (a b : operation_sequence) ->
+    hidden (make claim) b -> leads now (sequence (a, b)) later -> claim later := opaque
       | claim now later a b made same ->
-        carry claim (led_to now (both (a, b)) later same) (
-          show (make claim) b made (apply_all now a)
+        carry claim (led_to now (sequence (a, b)) later same) (
+          show (make claim) b made (apply_operations now a)
         )
 
 let {pub} both_keep :
-  ∀ (claim : linux_state -> type 0) (a b : operations) ->
+  ∀ (claim : linux_state -> type 0) (a b : operation_sequence) ->
     hidden (keep claim) a -> hidden (keep claim) b ->
-    hidden (keep claim) (both (a, b)) := opaque
+    hidden (keep claim) (sequence (a, b)) := opaque
       | claim a b p q ->
         hide (
           | (s : linux_state) (h : claim s) ->
-            show (keep claim) b q (apply_all s a) (show (keep claim) a p s h)
+            show (keep claim) b q (apply_operations s a) (show (keep claim) a p s h)
         )
 
 let {pub} first_makes :
-  ∀ (claim : linux_state -> type 0) (a b : operations) ->
+  ∀ (claim : linux_state -> type 0) (a b : operation_sequence) ->
     hidden (make claim) a -> hidden (keep claim) b ->
-    hidden (make claim) (both (a, b)) := opaque
+    hidden (make claim) (sequence (a, b)) := opaque
       | claim a b made q ->
         hide (
           | (s : linux_state) ->
-            show (keep claim) b q (apply_all s a) (show (make claim) a made s)
+            show (keep claim) b q (apply_operations s a) (show (make claim) a made s)
         )
 
 let {pub} second_makes :
-  ∀ (claim : linux_state -> type 0) (a b : operations) ->
-    hidden (make claim) b -> hidden (make claim) (both (a, b)) := opaque
+  ∀ (claim : linux_state -> type 0) (a b : operation_sequence) ->
+    hidden (make claim) b -> hidden (make claim) (sequence (a, b)) := opaque
       | claim a b made ->
-        hide (| (s : linux_state) -> show (make claim) b made (apply_all s a))
+        hide (| (s : linux_state) -> show (make claim) b made (apply_operations s a))
 
 let {pub} if_keeps :
   ∀ (claim : linux_state -> type 0) (asked : bool) (op : operation) ->
-    one_keeps claim op -> hidden (keep claim) (only_if asked op) := opaque
-      | claim asked op step ->
-        hide (
-          | (s : linux_state) (h : claim s) ->
-            elim (
-              | (asked : bool) -> claim (apply_all s (only_if asked op))
-            ) h (step s h) asked
-        )
+    one_keeps claim op -> hidden (keep claim) (operation_if_requested asked op) :=
+  opaque
+    | claim asked op step ->
+      hide (
+        | (s : linux_state) (h : claim s) ->
+          elim (
+            | (asked : bool) ->
+              claim (apply_operations s (operation_if_requested asked op))
+          ) h (step s h) asked
+      )

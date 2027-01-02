@@ -8,85 +8,94 @@ let env.core.(
 
 let env.package.(
   model.objects.(
-    descriptor, descriptor_entry, file_table, file_table_id, file_target, kind,
-    namespace, namespace_id, open_file, open_file_id, task_id, task_life, task_object,
-    user_namespace, user_namespace_id
+    file_descriptor, descriptor_entry, file_table, file_table_id, file_target,
+    namespace_kind, namespace, namespace_id, open_file, open_file_id, task_id,
+    task_entry, task_object, user_namespace, user_namespace_id
   ),
   model.state.(
-    linux_state, object, present, the_file_table, the_namespace, the_open_file,
+    linux_state, object_id, id_used, the_file_table, the_namespace, the_open_file,
     the_user_namespace
   ),
-  model.table.(if_there, option),
+  model.table.(holds_if_present, option),
 )
 
 let {pub} well_formed : linux_state -> type 0 :=
   | now -> (
-    references : ∀ (o : object) -> refers_within (present now) now o,
+    references : ∀ (o : object_id) -> references_stay_in (id_used now) now o,
     depths     :
       ∀ (u : user_namespace_id) ->
-        if_there (fits_below now.user_namespaces) (now.user_namespaces u),
-    one_first :
+        holds_if_present (
+          valid_user_namespace_depth now.user_namespaces
+        ) (now.user_namespaces u),
+    at_most_one_initial_namespace :
       ∀ (u v : user_namespace_id) ->
-        is_first (now.user_namespaces u) -> is_first (now.user_namespaces v) -> u = v
+        is_initial_user_namespace_entry (now.user_namespaces u) ->
+        is_initial_user_namespace_entry (now.user_namespaces v) -> u = v
   )
 
 // Every object that o refers to is in the set.
-let {pub} refers_within : (object -> type 0) -> linux_state -> object -> type 0 :=
+let {pub} references_stay_in :
+  (object_id -> type 0) -> linux_state -> object_id -> type 0 :=
   | set now o ->
-    elim (| (o : object) -> type 0) (
-      | (t : task_id) -> if_there (life_within set) (now.tasks t)
+    elim (| (o : object_id) -> type 0) (
+      | (t : task_id) -> holds_if_present (life_within set) (now.tasks t)
     ) (
-      | (m : (k : kind, n : namespace_id k)) ->
-        if_there (namespace_within set m.k) (now.namespaces m.k m.n)
+      | (m : (k : namespace_kind, n : namespace_id k)) ->
+        holds_if_present (namespace_within set m.k) (now.namespaces m.k m.n)
     ) (
       | (u : user_namespace_id) ->
-        if_there (user_namespace_within set) (now.user_namespaces u)
+        holds_if_present (user_namespace_within set) (now.user_namespaces u)
     ) (
-      | (f : file_table_id) -> if_there (file_table_within set) (now.file_tables f)
-    ) (| (f : open_file_id) -> if_there (open_file_within set) (now.open_files f)) o
+      | (f : file_table_id) ->
+        holds_if_present (file_table_within set) (now.file_tables f)
+    ) (
+      | (f : open_file_id) -> holds_if_present (open_file_within set) (now.open_files f)
+    ) o
 
 // A finished task refers to nothing.
-let {pub} life_within : (object -> type 0) -> task_life -> type 0 :=
-  | set life -> elim (| (life : task_life) -> type 0) (task_within set) (0 = 0) life
+let {pub} life_within : (object_id -> type 0) -> task_entry -> type 0 :=
+  | set life -> elim (| (life : task_entry) -> type 0) (task_within set) (0 = 0) life
 
-let {pub} task_within : (object -> type 0) -> task_object -> type 0 :=
+let {pub} task_within : (object_id -> type 0) -> task_object -> type 0 :=
   | set o -> (
-    namespaces     : ∀ (k : kind) -> set (the_namespace (k := k, n := o.namespaces k)),
-    user_namespace : set (the_user_namespace o.credential.within),
+    namespaces :
+      ∀ (k : namespace_kind) -> set (the_namespace (k := k, n := o.namespaces k)),
+    user_namespace : set (the_user_namespace o.credential.user_namespace_id),
     file_table     : set (the_file_table o.file_table)
   )
 
 let {pub} namespace_within :
-  (object -> type 0) -> ∀ (k : kind) -> namespace k -> type 0 :=
-  | set k o -> set (the_user_namespace o.owner)
+  (object_id -> type 0) -> ∀ (k : namespace_kind) -> namespace k -> type 0 :=
+  | set k o -> set (the_user_namespace o.owner_user_namespace_id)
 
-let {pub} user_namespace_within : (object -> type 0) -> user_namespace -> type 0 :=
-  | set o -> if_there (| (p : user_namespace_id) -> set (the_user_namespace p)) o.parent
-
-let {pub} file_table_within : (object -> type 0) -> file_table -> type 0 :=
+let {pub} user_namespace_within : (object_id -> type 0) -> user_namespace -> type 0 :=
   | set o ->
-    ∀ (d : descriptor) ->
-      if_there (| (e : descriptor_entry) -> set (the_open_file e.file)) (o d)
+    holds_if_present (| (p : user_namespace_id) -> set (the_user_namespace p)) o.parent
 
-let {pub} open_file_within : (object -> type 0) -> open_file -> type 0 :=
+let {pub} file_table_within : (object_id -> type 0) -> file_table -> type 0 :=
+  | set o ->
+    ∀ (d : file_descriptor) ->
+      holds_if_present (| (e : descriptor_entry) -> set (the_open_file e.file)) (o d)
+
+let {pub} open_file_within : (object_id -> type 0) -> open_file -> type 0 :=
   | set o -> target_within set o.target
 
-let {pub} target_within : (object -> type 0) -> file_target -> type 0 :=
+let {pub} target_within : (object_id -> type 0) -> file_target -> type 0 :=
   | set target ->
     elim (| (target : file_target) -> type 0) (
-      | (m : (k : kind, n : namespace_id k)) -> set (the_namespace m)
+      | (m : (k : namespace_kind, n : namespace_id k)) -> set (the_namespace m)
     ) (| (u : user_namespace_id) -> set (the_user_namespace u)) (0 = 0) target
 
 // Parents are one level up, so following them ends at a first user namespace.
-let {pub} fits_below :
+let {pub} valid_user_namespace_depth :
   (user_namespace_id -> option user_namespace) -> user_namespace -> type 0 :=
   | spaces o ->
     elim (| (p : option user_namespace_id) -> type 0) (o.depth = 0) (
-      | (p : user_namespace_id) -> is_below o.depth (spaces p)
+      | (p : user_namespace_id) -> depth_is_parent_plus_one o.depth (spaces p)
     ) o.parent
 
 // The user namespace that Linux starts with is the only one without a parent.
-let {pub} is_first : option user_namespace -> type 0 :=
+let {pub} is_initial_user_namespace_entry : option user_namespace -> type 0 :=
   | space ->
     elim (| (space : option user_namespace) -> type 0) (1 ≤ 0) has_no_parent space
 
@@ -96,7 +105,7 @@ let {pub} has_no_parent : user_namespace -> type 0 :=
       | (p : option user_namespace_id) -> type 0
     ) (0 = 0) (| (p : user_namespace_id) -> 1 ≤ 0) o.parent
 
-let {pub} is_below : nat -> option user_namespace -> type 0 :=
+let {pub} depth_is_parent_plus_one : nat -> option user_namespace -> type 0 :=
   | depth parent ->
     elim (| (parent : option user_namespace) -> type 0) (1 ≤ 0) (
       | (p : user_namespace) -> depth = p.depth + 1

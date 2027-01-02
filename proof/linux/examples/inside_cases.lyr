@@ -20,10 +20,10 @@ let {pub} user_namespace_is_open :
 
 // Inside, it meets every condition of entering_what_home_owns, so the UTS namespace is open
 // too. The checker has no room for that theorem applied to this state.
-let {pub} then_it_may_enter :
+let {pub} uts_entry_preconditions_hold :
   (
     found : with_its_uts.namespaces uts (ns 1) = some its_uts,
-    owned : moved_in.within = its_uts.owner,
+    owned : moved_in.user_namespace_id = its_uts.owner_user_namespace_id,
     has   : moved_in.effective sys_admin = true
   ) :=
   (
@@ -33,8 +33,8 @@ let {pub} then_it_may_enter :
   )
 
 // Inside it has every capability, and none of them counts for what was there before.
-let {pub} host_keeps_its_hostname :
+let {pub} host_sethostname_permission_denied :
   may_set_hostname with_its_uts (holding moved_in) = false := refl
 
-let {pub} host_stays_closed :
+let {pub} host_uts_entry_permission_denied :
   may_enter_namespace with_its_uts moved_in uts (ns 0) = false := refl
