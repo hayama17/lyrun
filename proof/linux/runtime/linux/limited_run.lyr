@@ -8,7 +8,7 @@ let env.package.(
   model.history.(reachable),
   model.objects.(active, capability, hostname, task_object, user_namespace_id),
   model.state.(linux_state),
-  model.syscalls.(lookup_active_task, success),
+  model.syscalls.(execve, lookup_active_task, success),
   model.table.(some),
   runtime.call_by_call.(call_list, in_calls, planned_call, then_call),
   runtime.decisions.limited_run.(compares_sets),
@@ -39,7 +39,7 @@ let {pub} every_program_is_limited :=
         ∀ (
           d : makes_call start (answers by wanted start) w c success now.run.linux next
         ) (o new : task_object) ->
-        now.run.linux.now.tasks d.t = some (active o) ->
+        d.c = execve -> now.run.linux.now.tasks d.t = some (active o) ->
         lookup_active_task next.now d.t = some new ->
         is_limited (limit_of wanted) o.credential.user_namespace_id new
 

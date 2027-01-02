@@ -1,6 +1,6 @@
 // The descriptors that the program would get. Whoever calls lyrun may have left some open,
-// and lyrun has some of its own. No other task has the table of the child, so many calls are
-// like the one close_on_exec_from of the proofs.
+// and lyrun has some of its own. After the unshare no other task has the table, so many calls
+// are like the one close_on_exec_from of the proofs.
 let env.core.(
   bool.(bool, decide_bool, false, true),
   effect.(diverge, fail),
@@ -18,12 +18,17 @@ let env.deps.linux.runtime.decisions.run.(may_be_open)
 
 let c_fcntl : i32 -> i32 -> u64 -> i32 / unsafe := foreign (symbol := "fcntl", ..linux)
 
-// The flag lasts until execve, so lyrun can still use its own files.
+// 1024 is CLONE_FILES.
+let c_unshare : i32 -> i32 / unsafe := foreign (symbol := "unshare", ..linux)
+
 let {super} close_at_execve : () -> () / fs.read, unsafe, diverge, fail trouble :=
-  | () -> each_fd (
-    | fd -> match is_fine fd with
-      | true  -> ()
-      | false -> done (i64 (c_fcntl fd 2 1))
+  | () -> (
+    done (i64 (c_unshare 1024));
+    each_fd (
+      | fd -> match is_fine fd with
+        | true  -> ()
+        | false -> done (i64 (c_fcntl fd 2 1))
+    )
   )
 
 let {super} only_three : () -> () / fs.read, unsafe, diverge, fail trouble :=

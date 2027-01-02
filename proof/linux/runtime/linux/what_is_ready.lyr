@@ -8,7 +8,7 @@ let env.package.(
   model.history.(reachable),
   model.objects.(task_id, active, hostname, task_object, user_namespace_id),
   model.state.(linux_state),
-  model.syscalls.(syscall_outcome),
+  model.syscalls.(execve, syscall_outcome),
   model.table.(some),
   runtime.begins.(all_verified),
   runtime.call_by_call.(question, call_list, in_calls, planned_call, then_call),
@@ -20,7 +20,7 @@ let env.package.(
   runtime.tasks.(machine),
 )
 
-// Whoever is at run and calls something is ready at that moment, in every run. A task that has
+// Whoever calls execve at run is ready at that moment, in every run. A task that has
 // ended calls nothing, but the model has its calls too, as failures with ESRCH. So the one
 // that calls has to be alive.
 let {pub} what_ready :=
@@ -37,7 +37,8 @@ let {pub} what_ready :=
         now.run.left w = then (run, otherwise, rest) ->
         now.doing w = then_call (c, later) ->
         ∀ (d : makes_call start says w c o now.run.linux next) (q : task_object) ->
-        now.run.linux.now.tasks d.t = some (active q) -> ready now.run.linux.now d.t
+        d.c = execve -> now.run.linux.now.tasks d.t = some (active q) ->
+        ready now.run.linux.now d.t
 
 let {pub} closed_call :
   (

@@ -17,59 +17,61 @@ let env.package.(
 let {pub} what_makes :=
   | (says : question -> task_id -> linux_state -> type 0) (start : linux_state)
     (place : process -> machine reachable start -> type 0)
-    (one two : machine reachable start -> type 0)
+    (one two three : machine reachable start -> type 0)
     (ready : linux_state -> task_id -> type 0) : type 0 ->
       ∀ (m : machine reachable start) (w : process) (t : task_id) (q : task_object) ->
         m.now.tasks t = some (active q) -> m.task_of w = some t ->
         is_the_child_inside {s := machine reachable start} place w m ->
         says may_i_run t m.now -> (w = child_process -> one m) ->
-        (w = child_process -> two m) -> ready m.now t
+        (w = child_process -> two m) -> (w = child_process -> three m) -> ready m.now t
 
 let {pub} closed_moment :
   (
     is :
       ∀ (says : question -> task_id -> linux_state -> type 0) (start : linux_state)
           (place : process -> machine reachable start -> type 0)
-          (one two : machine reachable start -> type 0)
+          (one two three : machine reachable start -> type 0)
           (ready : linux_state -> task_id -> type 0) ->
         type 0,
     close :
       ∀ (says : question -> task_id -> linux_state -> type 0) (start : linux_state)
           (place : process -> machine reachable start -> type 0)
-          (one two : machine reachable start -> type 0)
+          (one two three : machine reachable start -> type 0)
           (ready : linux_state -> task_id -> type 0) ->
-        what_makes says start place one two ready -> is says start place one two ready,
+        what_makes says start place one two three ready ->
+        is says start place one two three ready,
     open :
       ∀ (says : question -> task_id -> linux_state -> type 0) (start : linux_state)
           (place : process -> machine reachable start -> type 0)
-          (one two : machine reachable start -> type 0)
+          (one two three : machine reachable start -> type 0)
           (ready : linux_state -> task_id -> type 0) ->
-        is says start place one two ready -> what_makes says start place one two ready,
+        is says start place one two three ready ->
+        what_makes says start place one two three ready,
   ) :=
   opaque (
     is :=
       | (says : question -> task_id -> linux_state -> type 0) (start : linux_state)
         (place : process -> machine reachable start -> type 0)
-        (one two : machine reachable start -> type 0)
+        (one two three : machine reachable start -> type 0)
         (ready : linux_state -> task_id -> type 0) ->
-          what_makes says start place one two ready,
+          what_makes says start place one two three ready,
     close :=
       | (says : question -> task_id -> linux_state -> type 0) (start : linux_state)
         (place : process -> machine reachable start -> type 0)
-        (one two : machine reachable start -> type 0)
+        (one two three : machine reachable start -> type 0)
         (ready : linux_state -> task_id -> type 0)
-        (h : what_makes says start place one two ready) -> h,
+        (h : what_makes says start place one two three ready) -> h,
     open :=
       | (says : question -> task_id -> linux_state -> type 0) (start : linux_state)
         (place : process -> machine reachable start -> type 0)
-        (one two : machine reachable start -> type 0)
+        (one two three : machine reachable start -> type 0)
         (ready : linux_state -> task_id -> type 0)
-        (h : what_makes says start place one two ready) -> h,
+        (h : what_makes says start place one two three ready) -> h,
   )
 
 let {pub} makes_ready :=
   | (says : question -> task_id -> linux_state -> type 0) (start : linux_state)
     (place : process -> machine reachable start -> type 0)
-    (one two : machine reachable start -> type 0)
+    (one two three : machine reachable start -> type 0)
     (ready : linux_state -> task_id -> type 0) : type 0 ->
-      closed_moment.is says start place one two ready
+      closed_moment.is says start place one two three ready

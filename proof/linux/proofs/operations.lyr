@@ -80,8 +80,8 @@ let {pub} refers_only_to : (object_id -> type 0) -> operation -> type 0 :=
   | set (write_namespace  m)      -> namespace_within set m.k m.o
   | set (create_user_namespace m) -> user_namespace_within set m.o
   | set (create_file_table     m) -> file_table_within set m.o
-  | set (write_file_table      m) -> file_table_within set m.o
-  | set (create_open_file      m) -> open_file_within set m.o
+  | set (write_file_table m) -> (set (the_file_table m.f), file_table_within set m.o)
+  | set (create_open_file m) -> open_file_within set m.o
   | _ _ -> 0 = 0
 
 // To show a claim about the state after any operation, show it for each kind.

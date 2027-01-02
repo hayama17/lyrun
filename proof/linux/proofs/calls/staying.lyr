@@ -9,6 +9,7 @@ let env.core.(
 let env.std.proof.path.(symm)
 
 let env.package.(
+  proofs.calls.marking.(mark_is_fine),
   model.access.(may_set_hostname, may_write_hostname_file, user_with_number),
   model.environment.(environment, executable),
   model.execve.(credentials_after_execve),
@@ -29,8 +30,8 @@ let env.package.(
   model.uid_maps.(uid_map),
   proofs.calls.at_home.(
     clone_is_fine, close_is_fine, fine_capset, fine_execve, fine_look, fine_prctl,
-    fine_uid_map, keeps_the_person, mark_is_fine, name_is_fine, open_is_fine,
-    result_is_fine, setresuid_is_fine,
+    fine_uid_map, keeps_the_person, name_is_fine, open_is_fine, result_is_fine,
+    setresuid_is_fine,
   ),
   proofs.calls.bounds.(seal, sealed),
   proofs.calls.each_known_call.(for_each_known_call),
@@ -114,7 +115,7 @@ let {pub} a_call_that_stays_is_fine :
             seal (close_is_fine claim now o d)
         ) (
           | (first : nat) (e : close_on_exec_from first = call) (h : 0 = 0) ->
-            seal (mark_is_fine claim now o first)
+            seal (mark_is_fine claim world now t o first was)
         ) (
           | (sets : capability_sets) (e : capset sets = call) (h : 0 = 0) ->
             fine_capset claim now t o sets keeps was

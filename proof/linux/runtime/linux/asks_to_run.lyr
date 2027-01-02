@@ -1,4 +1,4 @@
-// A process at run calls nothing but execve, and only after a yes. What a yes stands for is a
+// The execve of a process at run is its last call, and comes only after a yes. What a yes stands for is a
 // variable here, or the checker would work out what the answers are about.
 let env.core.(proof.(elim, refl), universe.(type))
 
@@ -8,19 +8,23 @@ let env.package.(
   model.history.(reachable),
   model.objects.(task_id),
   model.state.(linux_state),
-  model.syscalls.(execve, syscall),
+  model.syscalls.(close_on_exec_from, execve, syscall),
   model.table.(impossible),
   runtime.call_by_call.(
-    after_a_yes, call_list, may_i_run, no_call, planned_call, question, then_call,
+    after_a_yes, as_it_is, call_list, may_i_run, no_call, planned_call, question,
+    then_call,
   ),
-  runtime.linux.calls.(is_planned, its_calls, settings),
+  runtime.linux.calls.(is_planned, its_calls, just_execve, settings),
   runtime.permit.(process),
   runtime.programs.(run),
   runtime.proofs.at_its_calls.(is_rest_of),
   runtime.tasks.(machine),
 )
+let env.std.proof.path.(symm, trans)
 
 let asks_first : planned_call := after_a_yes (asked := may_i_run, next := execve)
+
+let marks_first : planned_call := as_it_is (close_on_exec_from 3)
 
 let {pub} at_run_it_asked :
   ∀ (wanted : settings) {start : linux_state}
@@ -28,48 +32,80 @@ let {pub} at_run_it_asked :
       (all rest : call_list) (c : planned_call) (a : machine reachable start)
       (t : task_id) (x : syscall) ->
     its_calls wanted w run all -> is_rest_of (then_call (c, rest)) all ->
-    is_planned says a t c x -> (same : x = execve, answer : says may_i_run t a.now) :=
+    is_planned says a t c x -> x = execve ->
+    (last : then_call (c, rest) = just_execve, answer : says may_i_run t a.now) :=
   opaque
     | (wanted : settings) {start : linux_state}
       (says : question -> task_id -> linux_state -> type 0) (w : process)
       (all rest : call_list) (c : planned_call) (a : machine reachable start)
       (t : task_id) (x : syscall) (its : its_calls wanted w run all)
-      (part : is_rest_of (then_call (c, rest)) all) (plan : is_planned says a t c x) ->
-        asked_first says a t x (
-          carry (| (p : planned_call) -> is_planned says a t p x) (
-            it_is_the_one c rest (
-              carry (is_rest_of (then_call (c, rest))) its.same part
-            )
-          ) plan
-        )
+      (part : is_rest_of (then_call (c, rest)) all) (plan : is_planned says a t c x)
+      (is : x = execve) ->
+        asked_first says a t x c rest (
+          carry (is_rest_of (then_call (c, rest))) its.same part
+        ) plan is
 
 let asked_first :
   ∀ {start : linux_state} (says : question -> task_id -> linux_state -> type 0)
-      (a : machine reachable start) (t : task_id) (c : syscall) ->
-    is_planned says a t asks_first c ->
-    (same : c = execve, answer : says may_i_run t a.now) := opaque
-      | {start : linux_state} (says : question -> task_id -> linux_state -> type 0)
-        (a : machine reachable start) (t : task_id) (c : syscall)
-        (h : (same : c = execve, answer : says may_i_run t a.now)) -> h
-
-let it_is_the_one :
-  ∀ (c : planned_call) (rest : call_list) ->
-    is_rest_of (then_call (c, rest)) (then_call (asks_first, no_call)) ->
-    c = asks_first := opaque
-      | c rest h ->
-        by_case h (
-          | (same : then_call (c, rest) = then_call (asks_first, no_call)) ->
-            carry (| (l : call_list) -> c = the_first l) same refl
+      (a : machine reachable start) (t : task_id) (x : syscall) (c : planned_call)
+      (rest : call_list) ->
+    is_rest_of (then_call (c, rest)) (then_call (marks_first, just_execve)) ->
+    is_planned says a t c x -> x = execve ->
+    (last : then_call (c, rest) = just_execve, answer : says may_i_run t a.now) :=
+  opaque
+    | {start : linux_state} (says : question -> task_id -> linux_state -> type 0)
+      (a : machine reachable start) (t : task_id) (x : syscall) (c : planned_call)
+      (rest : call_list)
+      (part : is_rest_of (then_call (c, rest)) (then_call (marks_first, just_execve)))
+      (plan : is_planned says a t c x) (is : x = execve) ->
+        by_case part (
+          | (same : then_call (c, rest) = then_call (marks_first, just_execve)) ->
+            impossible (
+              last   : then_call (c, rest) = just_execve,
+              answer : says may_i_run t a.now,
+            ) (
+              carry is_no_mark (
+                trans (symm is) (its_plan says a t x c rest same plan)
+              ) refl
+            )
         ) (
-          | (over : then_call (c, rest) = no_call) ->
-            impossible (c = asks_first) (carry has_more over refl)
+          | (later : is_rest_of (then_call (c, rest)) just_execve) ->
+            by_case later (
+              | (same : then_call (c, rest) = just_execve) -> (
+                last   := same,
+                answer := (
+                  carry (| (l : call_list) -> plans says a t x l) same plan
+                ).answer,
+              )
+            ) (
+              | (over : then_call (c, rest) = no_call) ->
+                impossible (
+                  last   : then_call (c, rest) = just_execve,
+                  answer : says may_i_run t a.now,
+                ) (carry has_more over refl)
+            )
         )
 
-let the_first : call_list -> planned_call :=
-  | l ->
-    elim (| (l : call_list) -> planned_call) asks_first (
-      | (m : (planned_call, call_list)) (r : planned_call) -> m.0
-    ) l
+let its_plan :
+  ∀ {start : linux_state} (says : question -> task_id -> linux_state -> type 0)
+      (a : machine reachable start) (t : task_id) (x : syscall) (c : planned_call)
+      (rest : call_list) ->
+    then_call (c, rest) = then_call (marks_first, just_execve) ->
+    is_planned says a t c x -> x = close_on_exec_from 3 := opaque
+      | says a t x c rest same plan ->
+        carry (| (l : call_list) -> plans says a t x l) same plan
+
+// The plan of the first call in the list.
+let plans :=
+  | {start : linux_state} (says : question -> task_id -> linux_state -> type 0)
+    (a : machine reachable start) (t : task_id) (x : syscall) (l : call_list)
+    : type 0 -> match l with
+      | no_call     -> 0 = 0
+      | then_call m -> is_planned says a t m.0 x
+
+let is_no_mark : syscall -> type 0 :=
+  | close_on_exec_from _ -> 1 ≤ 0
+  | _                    -> 0 = 0
 
 let has_more : call_list -> type 0 :=
   | l ->

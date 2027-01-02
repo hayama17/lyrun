@@ -5,9 +5,9 @@ let env.package.(
   model.objects.(task),
   model.syscalls.(execve),
   runtime.linux.after_call.(succeeds),
-  runtime.linux.example_states.(after_lock_down),
+  runtime.linux.example_states.(after_mark),
   runtime.linux.world_of_calls.(now_and_then),
 )
 
 let {pub} its_program_starts :
-  succeeds (now_and_then 0) after_lock_down (task 1) execve = true := opaque refl
+  succeeds (now_and_then 1) after_mark (task 1) execve = true := opaque refl

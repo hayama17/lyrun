@@ -166,21 +166,24 @@ let opening_is_sound :
           (s : seen)
           (made : (set (the_open_file world.candidates.open_file), 0 = 0)) -> (
             fits shut s,
-            | (x : file_descriptor) ->
-              at_put fd_decided (
-                holds_if_present (
-                  | (e : descriptor_entry) -> set (the_open_file e.file)
-                )
-              ) table world.candidates.descriptor (
-                some (
-                  file          := world.candidates.open_file,
-                  close_on_exec := close_on_exec,
-                )
-              ) x (| (same : x = world.candidates.descriptor) -> made.0) (
-                from_file_table set now o.file_table table held shut (
-                  from_task set now t o found shut caller
-                ).file_table x
-              ),
+            (
+              (from_task set now t o found shut caller).file_table,
+              | (x : file_descriptor) ->
+                at_put fd_decided (
+                  holds_if_present (
+                    | (e : descriptor_entry) -> set (the_open_file e.file)
+                  )
+                ) table world.candidates.descriptor (
+                  some (
+                    file          := world.candidates.open_file,
+                    close_on_exec := close_on_exec,
+                  )
+                ) x (| (same : x = world.candidates.descriptor) -> made.0) (
+                  from_file_table set now o.file_table table held shut (
+                    from_task set now t o found shut caller
+                  ).file_table x
+                ),
+            ),
           ),
       spaces :=
         | (h : well_formed now) -> (refl, refl),

@@ -1,0 +1,274 @@
+// What a task has alone stays its own and as it is, whatever another task calls.
+let env.core.(proof.(refl), universe.(type))
+
+let env.std.proof.(path.(symm), truth.(carry))
+
+let env.package.(
+  model.updates.(put_file_table, put_task),
+  model.environment.(environment),
+  model.history.(call_transition),
+  model.objects.(
+    active, descriptor_entry, file_descriptor, file_table, file_table_id, files_decided,
+    finished, namespace, namespace_kind, open_file, task_decided, task_entry, task_id,
+    task_object, user_namespace, user_namespace_id,
+  ),
+  model.operations.(
+    apply_operation, apply_operations, change_task, create_file_table, create_namespace,
+    create_open_file, create_user_namespace, finish_task, operation, operation_sequence,
+    start_task, write_file_table, write_namespace, write_uid_map,
+  ),
+  model.state.(
+    id_unused, linux_state, the_file_table, the_namespace, the_open_file, the_task,
+    the_user_namespace,
+  ),
+  model.syscalls.(evaluate_syscall, syscall, syscall_outcome, syscall_result),
+  model.table.(has_entry, holds_if_present, impossible, none, option, some),
+  model.well_formed.(
+    file_table_within, life_within, open_file_within, user_namespace_within,
+  ),
+  proofs.calls.bounds.(sealed, unseal),
+  proofs.calls.own_files.(all_but, its_call_is_sound, whatever_it_names),
+  proofs.calls.rules.(syscall_proof_obligations),
+  proofs.holding.(closed_under_references),
+  proofs.moves.any_move.(by_this_call),
+  proofs.operations.(after_all, creates_within, every, every_implies, refers_only_to),
+  proofs.table.(at_put, whatever_is_there),
+)
+
+// Whoever has the table f is the one that same says.
+let {pub} uses_it_only_if : file_table_id -> type 0 -> option task_entry -> type 0 :=
+  | f same (some (active q)) -> q.file_table = f -> same
+  | _ _ (some finished)      -> 0 = 0
+  | _ _ none                 -> 0 = 0
+
+let {pub} has_it_alone :
+  task_id -> file_table_id -> file_table -> linux_state -> type 0 :=
+  | x f table now -> (
+    alone : ∀ (t : task_id) -> uses_it_only_if f (t = x) (now.tasks t),
+    held  : now.file_tables f = some table,
+  )
+
+let {pub} another_leaves_them :
+  ∀ (x t : task_id) (f : file_table_id) (table : file_table) (call : syscall)
+      (outcome : syscall_outcome) (now later : linux_state) ->
+    (t = x -> 1 ≤ 0) -> has_entry (now.tasks x) ->
+    call_transition t call outcome now later -> has_it_alone x f table now ->
+    has_it_alone x f table later := opaque
+      | x t f table call outcome now later other there did h ->
+        by_this_call evaluate_syscall apply_operations (has_it_alone x f table later) (
+          sealed (syscall_proof_obligations (all_but x f) now t (0 = 0))
+        ) now later t call outcome (
+          | (world : environment) -> its_call_is_sound x f world now t call
+        ) (
+          | (r : syscall_result) (a : r.outcome = outcome)
+            (ends : apply_operations now r.operations = later)
+            (s : sealed (syscall_proof_obligations (all_but x f) now t (0 = 0)) r) ->
+              carry (has_it_alone x f table) ends (
+                it_goes_on x t f table r now other there h (
+                  unseal (syscall_proof_obligations (all_but x f) now t (0 = 0)) r s
+                )
+              )
+        ) did
+
+let it_goes_on :
+  ∀ (x t : task_id) (f : file_table_id) (table : file_table) (r : syscall_result)
+      (now : linux_state) ->
+    (t = x -> 1 ≤ 0) -> has_entry (now.tasks x) -> has_it_alone x f table now ->
+    syscall_proof_obligations (all_but x f) now t (0 = 0) r ->
+    has_it_alone x f table (apply_operations now r.operations) := opaque
+      | x t f table r now other there h sound ->
+        all_leave_them x f table r.operations now (
+          every_implies (
+            creates_within (id_unused now)
+          ) (creates_within (all_but x f)) (
+            new_is_another x f table now there h
+          ) r.operations sound.unused
+        ) (
+          sound.refers (nobody_leads_there x f table now h) other refl (
+            every_implies (
+              creates_within (id_unused now)
+            ) (creates_within (all_but x f)) (
+              new_is_another x f table now there h
+            ) r.operations sound.unused
+          )
+        ) h
+
+let new_is_another :
+  ∀ (x : task_id) (f : file_table_id) (table : file_table) (now : linux_state) ->
+    has_entry (now.tasks x) -> has_it_alone x f table now ->
+    ∀ (op : operation) ->
+    creates_within (id_unused now) op -> creates_within (all_but x f) op := opaque
+      | x _ _ now there _ (start_task m) new -> (
+        | (same : m.t = x) ->
+          new (carry (| (y : task_id) -> has_entry (now.tasks y)) (symm same) there)
+      )
+      | _ f table now _ h (create_file_table m) new -> (
+        | (same : m.f = f) ->
+          new (
+            carry (| (g : file_table_id) -> has_entry (now.file_tables g)) (symm same) (
+              carry (| (e : option file_table) -> has_entry e) (symm h.held) refl
+            )
+          )
+      )
+      | _ _ _ _ _ _ (change_task _) _           -> refl
+      | _ _ _ _ _ _ (finish_task _) _           -> refl
+      | _ _ _ _ _ _ (create_namespace _) _      -> refl
+      | _ _ _ _ _ _ (write_namespace _) _       -> refl
+      | _ _ _ _ _ _ (create_user_namespace _) _ -> refl
+      | _ _ _ _ _ _ (write_file_table _) _      -> refl
+      | _ _ _ _ _ _ (create_open_file _) _      -> refl
+      | _ _ _ _ _ _ (write_uid_map _) _         -> refl
+
+let nobody_leads_there :
+  ∀ (x : task_id) (f : file_table_id) (table : file_table) (now : linux_state) ->
+    has_it_alone x f table now -> closed_under_references (all_but x f) now := opaque
+      | x f table now h (the_task t)  -> (
+        | (other : t = x -> 1 ≤ 0) ->
+          another_has_its_own x f (t = x) (now.tasks t) other (h.alone t)
+      )
+      | x f _ now _ (the_namespace m) -> (
+        | (inside : 0 = 0) ->
+          whatever_is_there (
+            | (o : namespace m.k) ->
+              all_but x f (the_user_namespace o.owner_user_namespace_id)
+          ) (| (o : namespace m.k) -> refl) (now.namespaces m.k m.n)
+      )
+      | x f _ now _ (the_user_namespace u) -> (
+        | (inside : 0 = 0) ->
+          whatever_is_there (user_namespace_within (all_but x f)) (
+            | (o : user_namespace) ->
+              whatever_is_there (
+                | (p : user_namespace_id) -> all_but x f (the_user_namespace p)
+              ) (| (p : user_namespace_id) -> refl) o.parent
+          ) (now.user_namespaces u)
+      )
+      | x f _ now _ (the_file_table g)     -> (
+        | (inside : g = f -> 1 ≤ 0) ->
+          whatever_is_there (file_table_within (all_but x f)) (
+            | (o : file_table) (d : file_descriptor) ->
+              whatever_is_there (
+                | (e : descriptor_entry) -> all_but x f (the_open_file e.file)
+              ) (| (e : descriptor_entry) -> refl) (o d)
+          ) (now.file_tables g)
+      )
+      | x f _ now _ (the_open_file g) -> (
+        | (inside : 0 = 0) ->
+          whatever_is_there (open_file_within (all_but x f)) (
+            | (o : open_file) -> whatever_it_names x f o.target
+          ) (now.open_files g)
+      )
+
+let another_has_its_own :
+  ∀ (x : task_id) (f : file_table_id) (same : type 0) (e : option task_entry) ->
+    (same -> 1 ≤ 0) -> uses_it_only_if f same e ->
+    holds_if_present (life_within (all_but x f)) e := opaque
+      | _ _ _ none _ _            -> refl
+      | _ _ _ (some finished) _ _ -> refl
+      | _ f _ (some (active q)) other uses -> (
+        namespaces :=
+          | (k : namespace_kind) -> refl,
+        user_namespace := refl,
+        file_table     :=
+          | (its : q.file_table = f) -> other (uses its),
+      )
+
+let all_leave_them :
+  ∀ (x : task_id) (f : file_table_id) (table : file_table) (ops : operation_sequence)
+      (now : linux_state) ->
+    every (creates_within (all_but x f)) ops ->
+    every (refers_only_to (all_but x f)) ops -> has_it_alone x f table now ->
+    has_it_alone x f table (apply_operations now ops) := opaque
+      | x f table ->
+        after_all (
+          | (ops : operation_sequence) (now later : linux_state) ->
+            every (creates_within (all_but x f)) ops ->
+              every (refers_only_to (all_but x f)) ops -> has_it_alone x f table now ->
+              has_it_alone x f table later
+        ) (
+          | (now : linux_state) (made refs : 0 = 0) (h : has_it_alone x f table now) ->
+            h
+        ) (| (op : operation) (now : linux_state) -> one_leaves_them x f table now op) (
+          | (m : (operation_sequence, operation_sequence))
+            (now middle later : linux_state) (
+              first :
+                every (creates_within (all_but x f)) m.0 ->
+                  every (refers_only_to (all_but x f)) m.0 ->
+                  has_it_alone x f table now -> has_it_alone x f table middle
+            ) (
+              second :
+                every (creates_within (all_but x f)) m.1 ->
+                  every (refers_only_to (all_but x f)) m.1 ->
+                  has_it_alone x f table middle -> has_it_alone x f table later
+            ) (
+              made : (
+                every (creates_within (all_but x f)) m.0,
+                every (creates_within (all_but x f)) m.1,
+              )
+            ) (
+              refs : (
+                every (refers_only_to (all_but x f)) m.0,
+                every (refers_only_to (all_but x f)) m.1,
+              )
+            ) (h : has_it_alone x f table now) ->
+              second made.1 refs.1 (first made.0 refs.0 h)
+        )
+
+let one_leaves_them :
+  ∀ (x : task_id) (f : file_table_id) (table : file_table) (now : linux_state)
+      (op : operation) ->
+    creates_within (all_but x f) op -> refers_only_to (all_but x f) op ->
+    has_it_alone x f table now -> has_it_alone x f table (apply_operation now op) :=
+  opaque
+    | x f table now (start_task m) made refs h  -> (
+      alone := its_table_is_another x f table now m.t m.o refs.file_table h,
+      held  := h.held,
+    )
+    | x f table now (change_task m) made refs h -> (
+      alone := its_table_is_another x f table now m.t m.o refs.1.file_table h,
+      held  := h.held,
+    )
+    | x f _ now (finish_task y) _ _ h    -> (
+      alone :=
+        | (t : task_id) ->
+          at_put task_decided (
+            uses_it_only_if f (t = x)
+          ) now.tasks y (some finished) t (| (same : t = y) -> refl) (h.alone t),
+      held := h.held,
+    )
+    | _ _ _ _ (create_namespace _) _ _ h -> (alone := h.alone, held := h.held)
+    | _ _ _ _ (write_namespace _) _ _ h  -> (alone := h.alone, held := h.held)
+    | _ _ _ _ (create_user_namespace _) _ _ h -> (alone := h.alone, held := h.held)
+    | _ f table now (create_file_table m) made _ h -> (
+      alone := h.alone,
+      held  := its_entry_stays f table now m.f m.o made h.held,
+    )
+    | _ f table now (write_file_table m) _ refs h  -> (
+      alone := h.alone,
+      held  := its_entry_stays f table now m.f m.o refs.0 h.held,
+    )
+    | _ _ _ _ (create_open_file _) _ _ h -> (alone := h.alone, held := h.held)
+    | _ _ _ _ (write_uid_map _) _ _ h    -> (alone := h.alone, held := h.held)
+
+let its_table_is_another :
+  ∀ (x : task_id) (f : file_table_id) (table : file_table) (now : linux_state)
+      (y : task_id) (o : task_object) ->
+    (o.file_table = f -> 1 ≤ 0) -> has_it_alone x f table now ->
+    ∀ (t : task_id) -> uses_it_only_if f (t = x) ((put_task now y o).tasks t) := opaque
+      | x f table now y o other h t ->
+        at_put task_decided (
+          uses_it_only_if f (t = x)
+        ) now.tasks y (some (active o)) t (
+          | (same : t = y) (its : o.file_table = f) -> impossible (t = x) (other its)
+        ) (h.alone t)
+
+let its_entry_stays :
+  ∀ (f : file_table_id) (table : file_table) (now : linux_state) (g : file_table_id)
+      (new : file_table) ->
+    (g = f -> 1 ≤ 0) -> now.file_tables f = some table ->
+    (put_file_table now g new).file_tables f = some table := opaque
+      | f table now g new other held ->
+        at_put files_decided (
+          | (e : option file_table) -> e = some table
+        ) now.file_tables g (some new) f (
+          | (same : f = g) -> impossible (some new = some table) (other (symm same))
+        ) held

@@ -9,11 +9,12 @@ work=$(mktemp -d); trap 'rm -rf "$work"' EXIT
 cp -R .config.lyr model examples records "$work"
 cd "$work" || exit 1
 
-# The claims about all calls are too much for one file, so each call gets the file for its own.
+# The claims about all calls are too much for one file, so each call gets a file that ends
+# with its own.
 each_call() {
   local i
   for i in $(sed -nE 's/^let call_([0-9]+) .*/\1/p' "$1.all"); do
-    sed -E "/^let call_[0-9]+_/{/^let call_${i}_/!d;}" "$1.all" >"$1"
+    sed -E "/^let call_[0-9]+_/{/^let call_${i}_/!d;};/^let now_$((i + 1)) /,\$d" "$1.all" >"$1"
     "$LYR" check --dependent "$1" || return 1
   done
 }
@@ -50,15 +51,15 @@ call t0 sethostname \"host\" -> ok | $in | $host
   record "the file of the name is written" create-and-start call_1_spares_the_first "/^names/a\\
 call t0 write_hostname_file \"host\" -> ok | $in | $host
 " &
-  record "the name of the child reaches the host" create-and-start call_3_agrees '/sethostname/s/uts0="host"/uts0="inside"/' &
-  record "the child has the old name after the call" create-and-start call_3_agrees '/sethostname/s/uts1="inside"/uts1="host"/' &
-  record "the child shares the UTS namespace" create-and-start call_2_agrees '/^task t2/s/uts1/uts0/' &
-  record "the child shares the network" create-and-start call_2_agrees '/^task t2/s/net1/net0/' &
-  record "the maker moves too" create-and-start call_2_agrees '/clone user/s/-> user0,uts0/-> user1,uts0/' &
-  record "the host owns the new UTS namespace" create-and-start call_2_agrees '/clone user/s/uts1="host"@user1/uts1="host"@user0/' &
-  record "clone did not ask for a UTS namespace" create-and-start call_2_agrees 's/clone user,uts,net/clone user,net/' &
-  record "Linux refuses what the model allows" create-and-start call_3_agrees '/sethostname/s/-> ok/-> error 1/' &
-  record "Linux allows what the model refuses" refused-rename call_2_agrees '/sethostname/s/-> error 1/-> ok/' &
+  record "the name of the child reaches the host" create-and-start call_3_same_after '/sethostname/s/uts0="host"/uts0="inside"/' &
+  record "the child has the old name after the call" create-and-start call_3_same_after '/sethostname/s/uts1="inside"/uts1="host"/' &
+  record "the child shares the UTS namespace" create-and-start call_2_same_after '/^task t2/s/uts1/uts0/' &
+  record "the child shares the network" create-and-start call_2_same_after '/^task t2/s/net1/net0/' &
+  record "the maker moves too" create-and-start call_2_same_after '/clone user/s/-> user0,uts0/-> user1,uts0/' &
+  record "the host owns the new UTS namespace" create-and-start call_2_same_after '/clone user/s/uts1="host"@user1/uts1="host"@user0/' &
+  record "clone did not ask for a UTS namespace" create-and-start call_2_same_after 's/clone user,uts,net/clone user,net/' &
+  record "Linux refuses what the model allows" create-and-start call_3_same_answer '/sethostname/s/-> ok/-> error 1/' &
+  record "Linux allows what the model refuses" refused-rename call_2_same_answer '/sethostname/s/-> error 1/-> ok/' &
   record "a call that the model does not have" create-and-start "the model has no setns" 's/^call t2 sethostname "inside"/call t2 setns uts/' &
   record "a flag that the model does not have" create-and-start "the model has no pid" 's/clone user,uts,net/clone user,uts,net,pid/' &
   record "the record breaks off" create-and-start "the record has no end" '$d' &

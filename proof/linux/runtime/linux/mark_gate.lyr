@@ -1,0 +1,116 @@
+// The close_on_exec_from of run is the gate of has_only_three, and execve is all that is left
+// of the list then.
+let env.core.(proof.(refl), universe.(type))
+
+let env.std.proof.(path.(symm, trans), truth.(by_case, carry))
+
+let env.package.(
+  model.execve.(with_close_on_exec_from),
+  model.history.(call_transition, reachable),
+  model.objects.(task_id),
+  model.state.(linux_state),
+  model.syscalls.(close_on_exec_from, success, syscall, syscall_outcome),
+  model.table.(impossible, some),
+  model.well_formed.(well_formed),
+  proofs.calls.marks.(a_mark_gives_its_own, got_its_own),
+  runtime.call_by_call.(
+    as_it_is, call_list, is_enough, no_call, planned_call, question, then_call,
+  ),
+  runtime.decisions.open_files.(the_mark_is_enough),
+  runtime.linux.calls.(is_planned, its_calls, just_execve, makes_call, settings),
+  runtime.linux.its_own_files.(has_only_three, has_the_table),
+  runtime.permit.(child_process),
+  runtime.programs.(run),
+  runtime.proofs.at_its_calls.(is_rest_of),
+  runtime.tasks.(machine),
+  theorems.lasting.(reachable_preserves_well_formed),
+)
+
+let marks : planned_call := as_it_is (close_on_exec_from 3)
+
+let {pub} run_is_longer :
+  ∀ (wanted : settings) (all : call_list) ->
+    its_calls wanted child_process run all -> all = just_execve -> 1 ≤ 0 := opaque
+      | wanted all its same -> carry has_two (trans (symm its.same) same) refl
+
+let has_two : call_list -> type 0 :=
+  | then_call (_, then_call _) -> 0 = 0
+  | _                          -> 1 ≤ 0
+
+let {pub} the_mark_gives_it :
+  ∀ (wanted : settings) (says : question -> task_id -> linux_state -> type 0)
+      (start : linux_state) ->
+    well_formed start ->
+    ∀ (all : call_list) (c : planned_call) (o : syscall_outcome)
+      (a b : machine reachable start) ->
+    its_calls wanted child_process run all ->
+    is_rest_of (then_call (c, just_execve)) all -> is_enough c o ->
+    makes_call start says child_process c o a b -> has_only_three b := opaque
+      | wanted says start whole all c o a b its part enough d ->
+        it_has_only_three start b d.t (d.kept child_process d.t d.actor) (
+          a_mark_gives_its_own 3 d.t a.now b.now (
+            reachable_preserves_well_formed start a.now whole a.past
+          ) (
+            it_was_the_mark says a b d.t c d.c o (
+              it_is_the_mark c (
+                carry (is_rest_of (then_call (c, just_execve))) its.same part
+              )
+            ) enough d.plan d.did
+          )
+        )
+
+let it_is_the_mark :
+  ∀ (c : planned_call) ->
+    is_rest_of (then_call (c, just_execve)) (then_call (marks, just_execve)) ->
+    c = marks := opaque
+      | c h ->
+        by_case h (
+          | (same : then_call (c, just_execve) = then_call (marks, just_execve)) ->
+            carry (| (l : call_list) -> c = the_first l) same refl
+        ) (
+          | (later : is_rest_of (then_call (c, just_execve)) just_execve) ->
+            by_case later (
+              | (same : then_call (c, just_execve) = just_execve) ->
+                impossible (c = marks) (carry has_two same refl)
+            ) (
+              | (over : then_call (c, just_execve) = no_call) ->
+                impossible (c = marks) (carry has_two over refl)
+            )
+        )
+
+let the_first : call_list -> planned_call :=
+  | no_call     -> marks
+  | then_call m -> m.0
+
+let it_was_the_mark :
+  ∀ {start : linux_state} (says : question -> task_id -> linux_state -> type 0)
+      (a b : machine reachable start) (t : task_id) (p : planned_call) (c : syscall)
+      (o : syscall_outcome) ->
+    p = marks -> is_enough p o -> is_planned says a t p c ->
+    call_transition t c o a.now b.now ->
+    call_transition t (close_on_exec_from 3) success a.now b.now := opaque
+      | {start : linux_state} (says : question -> task_id -> linux_state -> type 0)
+        (a b : machine reachable start) (t : task_id) (p : planned_call) (c : syscall)
+        (o : syscall_outcome) (it : p = marks) (enough : is_enough p o)
+        (plan : is_planned says a t p c) (did : call_transition t c o a.now b.now) ->
+          carry (| (x : syscall) -> call_transition t x success a.now b.now) (
+            carry (| (q : planned_call) -> is_planned says a t q c) it plan
+          ) (
+            carry (
+              | (r : syscall_outcome) -> call_transition t c r a.now b.now
+            ) (carry (| (q : planned_call) -> is_enough q o) it enough) did
+          )
+
+let it_has_only_three :
+  ∀ (start : linux_state) (b : machine reachable start) (t : task_id) ->
+    b.task_of child_process = some t -> got_its_own 3 t b.now -> has_only_three b :=
+  opaque
+    | start b t mine h -> (
+      t      := t,
+      mine   := mine,
+      f      := h.o.file_table,
+      table  := with_close_on_exec_from 3 h.table,
+      uses   := carry (has_the_table h.o.file_table) (symm h.here) refl,
+      on     := h.on,
+      closes := the_mark_is_enough h.table,
+    )

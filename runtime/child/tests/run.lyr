@@ -11,7 +11,7 @@ let env.core.(
 )
 let env.std.(fs, io.(println), list.(cons, nil))
 let env.package.(
-  child.open_files.(close_at_execve),
+  child.open_files.(close_at_execve, only_three),
   child.program.(execve),
   child.user.(keep_only, no_new_privs),
   linux.process.(clone, end_here, ended, i_am_new, parent_of),
@@ -33,12 +33,13 @@ let run :
     () / fs.read, alloc, unsafe, diverge, fail oom, fail trouble :=
   | more bound kept limit -> (
     close_at_execve ();
-    // This one closes by itself, and a duplicate does not.
+    // This one closes by itself, and a duplicate does not. execve would close that one too, so the
+    // question is asked before.
     let _ := space_of "/proc/self/ns/user";
     match more with
       | true  -> (
         let _ := c_dup 0;
-        ()
+        only_three ()
       )
       | false -> ();
     keep_only kept;

@@ -5,11 +5,12 @@ let env.std.proof.(path.(symm), truth.(carry))
 
 let env.package.(
   model.objects.(task_id),
-  model.table.(has_entry, impossible, none, option, some),
+  model.table.(has_entry, holds_if_present, impossible, none, option, some),
   runtime.permit.(child_process, creator_process, process, starter_process),
   runtime.reaches_run.(finishes, it_can_run),
   runtime.tasks.(checks_name, goes_on, machine, starts_child, writes_name),
 )
+let env.std.proof.path.(trans)
 
 let {pub} begins_with :=
   | {s : type 0} (reached : s -> s -> type 0) (start : s) (same : reached start start)
@@ -17,6 +18,11 @@ let {pub} begins_with :=
       now     := start,
       past    := same,
       task_of := tasks_are (some t) (none {a := task_id}),
+      apart   := are_apart (some t) (none {a := task_id}) (
+        | (u : task_id) (one : some t = some u)
+          (other : none {a := task_id} = some u) ->
+            carry (| (e : option task_id) -> has_entry e) (symm other) refl
+      ),
     )
 
 let {pub} runs_on_a_kernel :
@@ -24,8 +30,8 @@ let {pub} runs_on_a_kernel :
       (named looked : task_id -> s -> s -> type 0)
       (started : task_id -> task_id -> s -> s -> type 0) (start b c : s) (t x : task_id)
       (same : ∀ (a : s) -> reached a a) ->
-    reached start b -> reached start c -> started t x start b -> looked x b b ->
-    named x b c ->
+    (t = x -> 1 ≤ 0) -> reached start b -> reached start c -> started t x start b ->
+    looked x b b -> named x b c ->
     finishes {s := machine reached start} (goes_on reached start) (
       starts_child reached started start
     ) (writes_name reached named start) (checks_name reached looked start) (
@@ -35,17 +41,23 @@ let {pub} runs_on_a_kernel :
     | {s : type 0} (reached : s -> s -> type 0)
       (named looked : task_id -> s -> s -> type 0)
       (started : task_id -> task_id -> s -> s -> type 0) (start b c : s) (t x : task_id)
-      (same : ∀ (a : s) -> reached a a) (to_b : reached start b)
+      (same : ∀ (a : s) -> reached a a) (two : t = x -> 1 ≤ 0) (to_b : reached start b)
       (to_c : reached start c) (did : started t x start b) (saw : looked x b b)
       (wrote : named x b c) ->
         it_can_run {s := machine reached start} (goes_on reached start) (
           starts_child reached started start
         ) (writes_name reached named start) (checks_name reached looked start) (
           begins_with reached start (same start) t
-        ) (now := b, past := to_b, task_of := tasks_are (some t) (some x)) (
+        ) (
+          now     := b,
+          past    := to_b,
+          task_of := tasks_are (some t) (some x),
+          apart   := are_apart (some t) (some x) (two_tasks t x two),
+        ) (
           now     := c,
           past    := to_c,
           task_of := tasks_are (some t) (some x),
+          apart   := are_apart (some t) (some x) (two_tasks t x two),
         ) (
           | (m : machine reached start) -> (
             past := same m.now,
@@ -92,3 +104,39 @@ let child_is_added :
           )
       )
       | _ _ (starter_process _) u -> (| (h : none {a := task_id} = some u) -> h)
+
+let two_tasks :
+  ∀ (t x : task_id) ->
+    (t = x -> 1 ≤ 0) ->
+    ∀ (u : task_id) -> some t = some u -> some x = some u -> 1 ≤ 0 := opaque
+      | t x two u one other ->
+        two (
+          carry (
+            | (e : option task_id) -> holds_if_present (| (y : task_id) -> t = y) e
+          ) (trans one (symm other)) refl
+        )
+
+let are_apart :
+  ∀ (creates child : option task_id) ->
+    (∀ (u : task_id) -> creates = some u -> child = some u -> 1 ≤ 0) ->
+    ∀ (v w : process) (u : task_id) ->
+    tasks_are creates child v = some u -> tasks_are creates child w = some u -> v = w :=
+  opaque
+    | _ _ _ creator_process creator_process _ _ _ -> refl
+    | _ _ _ child_process child_process _ _ _     -> refl
+    | _ _ two creator_process child_process u a b ->
+      impossible (creator_process = child_process) (two u a b)
+    | _ _ two child_process creator_process u a b ->
+      impossible (child_process = creator_process) (two u b a)
+    | _ _ _ (starter_process n) w u a _ ->
+      impossible (starter_process n = w) (
+        carry (| (e : option task_id) -> has_entry e) (symm a) refl
+      )
+    | _ _ _ creator_process (starter_process n) u _ b ->
+      impossible (creator_process = starter_process n) (
+        carry (| (e : option task_id) -> has_entry e) (symm b) refl
+      )
+    | _ _ _ child_process (starter_process n) u _ b   ->
+      impossible (child_process = starter_process n) (
+        carry (| (e : option task_id) -> has_entry e) (symm b) refl
+      )

@@ -1,20 +1,27 @@
 // What is known of the child and the last yes make the container ready.
-let env.core.(bool.(bool), num.(nat))
+let env.core.(
+  universe.(type),
+  proof.(refl),
+  bool.(bool),
+  num.(nat),
+)
 
 let env.std.proof.(truth.(carry))
 
 let env.package.(
+  runtime.linux.its_own_files.(has_only_three, has_the_table),
+  runtime.decisions.open_files.(all_may_be_open),
   model.history.(reachable),
-  model.objects.(capability),
+  model.objects.(active, capability, file_table, file_table_id, task_id, task_object),
   model.state.(linux_state),
-  model.table.(some),
+  model.table.(holds_if_present, option, some),
   model.well_formed.(well_formed),
   runtime.decisions.asked_users.(reads_numbers),
   runtime.decisions.limited_run.(compares_sets, yes_is_ready),
   runtime.call_by_call.(may_i_run),
   runtime.linux.answers.(closed_answers, answers, comparing),
   runtime.linux.calls.(limit_of, settings),
-  runtime.linux.container_ready.(container_ready),
+  runtime.linux.container_ready.(container_ready, has_a_table_for_three),
   runtime.linux.meaning.(newly_rooted),
   runtime.linux.ready_user.(it_is_the_user),
   runtime.permit.(child_process, process),
@@ -24,6 +31,7 @@ let env.package.(
   runtime.linux.users_first.(has_right_users),
   runtime.linux.became_user.(has_become_the_user),
 )
+let env.std.proof.path.(symm, trans)
 
 let {pub} it_is_ready :
   ∀ (by : comparing) (wanted : settings) (start : linux_state) ->
@@ -33,15 +41,15 @@ let {pub} it_is_ready :
       inside reachable (newly_rooted wanted.separate start) start
     ) (
       has_right_users by wanted start
-    ) (has_become_the_user wanted.uid) (container_ready wanted start) :=
+    ) (has_become_the_user wanted.uid) has_only_three (container_ready wanted start) :=
   opaque
     | by wanted start whole reads sets ->
       closed_moment.close (answers by wanted start) start (
         inside reachable (newly_rooted wanted.separate start) start
       ) (
         has_right_users by wanted start
-      ) (has_become_the_user wanted.uid) (container_ready wanted start) (
-        | m w t q alive actor within yes right_ became -> (
+      ) (has_become_the_user wanted.uid) has_only_three (container_ready wanted start) (
+        | m w t q alive actor within yes right_ became three -> (
           o        := q,
           here     := alive,
           isolated := there_is (
@@ -61,5 +69,49 @@ let {pub} it_is_ready :
           ) ((became within.it)) (
             carry (| (x : process) -> m.task_of x = some t) within.it actor
           ) alive,
+          files := its_table t m.now q alive (
+            carry (| (x : task_id) -> has_it x m.now) (
+              the_same_task (
+                m.task_of child_process
+              ) (three within.it).t t (three within.it).mine (
+                carry (| (x : process) -> m.task_of x = some t) within.it actor
+              )
+            ) (
+              f      := (three within.it).f,
+              table  := (three within.it).table,
+              uses   := (three within.it).uses,
+              held   := (three within.it).on.held,
+              closes := (three within.it).closes,
+            )
+          ),
         )
       )
+
+let has_it : task_id -> linux_state -> type 0 :=
+  | t now -> (
+    f      : file_table_id,
+    table  : file_table,
+    uses   : has_the_table f (now.tasks t),
+    held   : now.file_tables f = some table,
+    closes : all_may_be_open table,
+  )
+
+let its_table :
+  ∀ (t : task_id) (now : linux_state) (q : task_object) ->
+    now.tasks t = some (active q) -> has_it t now -> has_a_table_for_three now q :=
+  opaque
+    | t now q alive h -> (
+      table := h.table,
+      held  := carry (
+        | (f : file_table_id) -> now.file_tables f = some h.table
+      ) (symm (carry (has_the_table h.f) alive h.uses)) h.held,
+      closes := h.closes,
+    )
+
+let the_same_task :
+  ∀ (known : option task_id) (x t : task_id) ->
+    known = some x -> known = some t -> x = t := opaque
+      | known x t one other ->
+        carry (
+          | (e : option task_id) -> holds_if_present (| (y : task_id) -> x = y) e
+        ) (trans (symm one) other) refl

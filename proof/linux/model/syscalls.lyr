@@ -23,9 +23,10 @@ let env.package.(
   ),
   model.objects.(
     active, credential, descriptor_entry, fd_decided, file_descriptor, file_table,
-    file_target, finished, hostname, kind_decided, namespace, namespace_file,
-    namespace_id, namespace_kind, network, open_file, other_file, task_id, task_object,
-    user_id, user_namespace, user_namespace_file, user_namespace_id, uts,
+    file_table_id, file_target, finished, hostname, kind_decided, namespace,
+    namespace_file, namespace_id, namespace_kind, network, open_file, other_file,
+    task_id, task_object, user_id, user_namespace, user_namespace_file,
+    user_namespace_id, uts,
   ),
   model.operations.(
     apply_operations, sequence, change_task, create_file_table, create_namespace,
@@ -56,8 +57,8 @@ let {pub} syscall : type 0 := (
   // Opening anything else, as a file or a FIFO. The bool is O_CLOEXEC.
   | open_other          bool
   | close               file_descriptor
-  // All descriptors from this number on. A walk with fcntl is the same while no other task
-  // has the table.
+  // All descriptors from this number on, in a table that no other task has from then on:
+  // close_range with CLOSE_RANGE_UNSHARE and CLOSE_RANGE_CLOEXEC.
   | close_on_exec_from  nat
   | capset              capability_sets
   | prctl               privilege_change
@@ -150,11 +151,12 @@ let {pub} dispatch_syscall :
   | world now t o (open_other close_on_exec) ->
     evaluate_open world now o (world.can_open_other t) other_file close_on_exec
   | _ now _ o (close d) -> evaluate_close now o d
-  | _ now _ o (close_on_exec_from first) -> evaluate_close_on_exec now o first
-  | _ now t o (capset sets)              -> evaluate_capset now t o sets
-  | world now t o (prctl     change)     -> evaluate_prctl     world now t o change
-  | world now t o (setresuid number)     -> evaluate_setresuid world now t o number
-  | world now t o execve                 -> evaluate_execve world now t o
+  | world now t o (close_on_exec_from first) ->
+    evaluate_close_on_exec world now t o first
+  | _ now t o (capset sets)          -> evaluate_capset now t o sets
+  | world now t o (prctl     change) -> evaluate_prctl     world now t o change
+  | world now t o (setresuid number) -> evaluate_setresuid world now t o number
+  | world now t o execve             -> evaluate_execve world now t o
   | _ _ t _ exit -> succeed_with_operations (one (finish_task t))
 
 // clone and unshare make the same things. They differ in who gets them.
@@ -465,19 +467,35 @@ let {pub} selected_namespace_target :
   | o of_user     -> user_namespace_file o.credential.user_namespace_id
 
 let {pub} evaluate_close_on_exec :
-  linux_state -> task_object -> nat -> syscall_result :=
-  | now o first ->
+  environment -> linux_state -> task_id -> task_object -> nat -> syscall_result :=
+  | world now t o first ->
     require_entry_or_fail (now.file_tables o.file_table) ebadf (
       | (table : file_table) ->
-        succeed_with_operations (
-          one (
-            write_file_table (
-              f := o.file_table,
-              o := with_close_on_exec_from first table,
-            )
-          )
+        require_condition_or_fail (all_candidate_ids_are_free world now) enomem (
+          succeed_with_operations (marking_operations world t o first table)
         )
     )
+
+let {pub} marking_operations :
+  environment -> task_id -> task_object -> nat -> file_table -> operation_sequence :=
+  | world t o first table ->
+    sequence (
+      one (
+        create_file_table (
+          f := world.candidates.file_table,
+          o := with_close_on_exec_from first table,
+        )
+      ),
+      one (change_task (t := t, o := with_file_table o world.candidates.file_table)),
+    )
+
+let {pub} with_file_table : task_object -> file_table_id -> task_object :=
+  | o f -> (
+    credential   := o.credential,
+    namespaces   := o.namespaces,
+    file_table   := f,
+    no_new_privs := o.no_new_privs,
+  )
 
 let {pub} evaluate_close :
   linux_state -> task_object -> file_descriptor -> syscall_result :=

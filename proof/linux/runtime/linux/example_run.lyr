@@ -13,7 +13,7 @@ let env.package.(
   examples.booted.(booted),
   model.history.(at_start, reachable, syscall_transition),
   model.container.(under),
-  model.objects.(name, task, user_namespace_id, userns),
+  model.objects.(name, task, task_id, user_namespace_id, userns),
   model.table.(impossible),
   runtime.decisions.three_looks.(looks),
   runtime.decisions.look.(here_or_shown, right_is_yes, tells_apart),
@@ -46,8 +46,8 @@ let {pub} a_container_reaches_its_program :
         ) (
           starts everything
         ) booted after_clone (after_name) (task 0) (task 1) stands_still (
-          one_clone everything booted after_clone (task 0) (task 1) a_clone_succeeds
-        ) (
+          | (same : task 0 = task 1) -> carry is_the_first same refl
+        ) (one_clone everything booted after_clone (task 0) (task 1) a_clone_succeeds) (
           and_a_call booted after_clone after_name (task 1) (
             sethostname (name 5)
           ) success (
@@ -95,3 +95,7 @@ let is_second : user_namespace_id -> type 0 :=
 
 let stands_still : ∀ (a : linux_state) -> reachable a a := opaque
   | a -> at_start {link := syscall_transition} {start := a} {now := a} refl
+
+let is_the_first : task_id -> type 0 :=
+  | task 0       -> 0 = 0
+  | task (n + 1) -> 1 ≤ 0

@@ -1,0 +1,142 @@
+// What a close_on_exec_from that succeeds gives: a table that the task has alone, with the
+// mark.
+let env.core.(
+  bool.(true),
+  num.(nat),
+  proof.(refl),
+  universe.(type),
+)
+
+let env.std.proof.(truth.(carry))
+
+let env.package.(
+  model.environment.(environment),
+  model.execve.(with_close_on_exec_from),
+  model.history.(call_transition),
+  model.objects.(
+    active, file_table, file_table_id, files_decided, finished, task_decided,
+    task_entry, task_id, task_object,
+  ),
+  model.operations.(apply_operations),
+  model.state.(id_unused, id_used, linux_state, the_file_table, the_task),
+  model.syscalls.(
+    all_candidate_ids_are_free, close_on_exec_from, esrch, errno,
+    evaluate_close_on_exec, evaluate_syscall, failed, reject_without_operations,
+    success, syscall_outcome, syscall_result, with_file_table,
+  ),
+  model.table.(holds_if_present, impossible, none, option, some),
+  model.updates.(put_file_table,  put_task),
+  model.well_formed.(life_within, well_formed),
+  proofs.calls.another_leaves_them.(has_it_alone, uses_it_only_if),
+  proofs.calls.bounds.(seal, sealed, unseal),
+  proofs.calls.each_call.(by_running),
+  proofs.calls.marking.(by_marking),
+  proofs.calls.offer.(offer_is_unused),
+  proofs.moves.any_move.(by_this_call),
+  proofs.table.(at_put_or_other, put_here),
+)
+
+let {pub} got_its_own :=
+  | (first : nat) (t : task_id) (later : linux_state) : type 0 -> (
+    o     : task_object,
+    here  : later.tasks t = some (active o),
+    table : file_table,
+    on    : has_it_alone t o.file_table (with_close_on_exec_from first table) later,
+  )
+
+let {pub} a_mark_gives_its_own :
+  ∀ (first : nat) (t : task_id) (now later : linux_state) ->
+    well_formed now -> call_transition t (close_on_exec_from first) success now later ->
+    got_its_own first t later := opaque
+      | first t now later whole did ->
+        by_this_call evaluate_syscall apply_operations (got_its_own first t later) (
+          sealed (if_it_did first t now)
+        ) now later t (close_on_exec_from first) success (
+          | (world : environment) ->
+            by_running (sealed (if_it_did first t now)) now t (
+              | (o : task_object) -> evaluate_close_on_exec world now t o first
+            ) (seal (a_refusal first t now esrch)) (
+              | (o : task_object) (here : now.tasks t = some (active o)) ->
+                seal (
+                  by_marking (if_it_did first t now) world now t o first (
+                    a_refusal first t now
+                  ) (
+                    | (table : file_table)
+                      (held : now.file_tables o.file_table = some table)
+                      (new : all_candidate_ids_are_free world now = true)
+                      (well : success = success) ->
+                        the_new_one first t now o table world.candidates.file_table whole (
+                          offer_is_unused world now new
+                        ).file_table
+                  )
+                )
+            )
+        ) (
+          | (r : syscall_result) (well : r.outcome = success)
+            (ends : apply_operations now r.operations = later)
+            (h : sealed (if_it_did first t now) r) ->
+              carry (got_its_own first t) ends (unseal (if_it_did first t now) r h well)
+        ) did
+
+let if_it_did : nat -> task_id -> linux_state -> syscall_result -> type 0 :=
+  | first t now r ->
+    r.outcome = success -> got_its_own first t (apply_operations now r.operations)
+
+let a_refusal :
+  ∀ (first : nat) (t : task_id) (now : linux_state) (why : errno) ->
+    if_it_did first t now (reject_without_operations why) := opaque
+      | first t now why h ->
+        impossible (got_its_own first t now) (carry is_a_failure h refl)
+
+let is_a_failure : syscall_outcome -> type 0 :=
+  | success    -> 1 ≤ 0
+  | (failed _) -> 0 = 0
+
+// No task had it before, since in a well formed state nobody refers to what is not there.
+let the_new_one :
+  ∀ (first : nat) (t : task_id) (now : linux_state) (o : task_object)
+      (table : file_table) (f : file_table_id) ->
+    well_formed now -> id_unused now (the_file_table f) ->
+    got_its_own first t (
+      put_task (
+        put_file_table now f (with_close_on_exec_from first table)
+      ) t (with_file_table o f)
+    ) :=
+  opaque
+    | first t now o table f whole new -> (
+      o     := with_file_table o f,
+      here  := put_here task_decided now.tasks t (some (active (with_file_table o f))),
+      table := table,
+      on    := (
+        alone :=
+          | (y : task_id) ->
+            at_put_or_other task_decided (uses_it_only_if f (y = t)) now.tasks t (
+              some (active (with_file_table o f))
+            ) y (| (same : y = t) (its : f = f) -> same) (
+              | (other : y = t -> 1 ≤ 0) ->
+                nobody_had_it now f (y = t) (now.tasks y) new (
+                  whole.references (the_task y)
+                )
+            ),
+        held := put_here files_decided now.file_tables f (
+          some (with_close_on_exec_from first table)
+        ),
+      ),
+    )
+
+let nobody_had_it :
+  ∀ (now : linux_state) (f : file_table_id) (same : type 0) (e : option task_entry) ->
+    id_unused now (the_file_table f) ->
+    holds_if_present (life_within (id_used now)) e -> uses_it_only_if f same e := opaque
+      | _ _ _ none _ _            -> refl
+      | _ _ _ (some finished) _ _ -> refl
+      | now f same (some (active q)) new fits -> (
+        | (its : q.file_table = f) ->
+          impossible same (
+            new (
+              carry (
+                | (g : file_table_id) -> id_used now (the_file_table g)
+              ) its fits.file_table
+            )
+          )
+      )

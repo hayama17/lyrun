@@ -276,6 +276,7 @@ lyrun の 3 本のプログラムだけでなく、`verify` を通るすべて�
 | 外のプロセスは、メッセージを作らず、起動の許可も動かさない | `together.lyr` の `drifts` | 残す。管理ディレクトリの保護で満たす |
 | 起動の許可は 1 つだけで、初めは create が持つ | `begins.lyr` の `at_first` | 残す。管理ディレクトリを新しく作ることで満たす |
 | プロセスと Task の対応は、`clone` が成功したときに決まり、その後は変わらない | `tasks.lyr` の `keeps_tasks` | 残す。pid の取り違えを防ぐことで満たす |
+| lyrun の 2 つのプロセスが、同じ Task であることはない | `tasks.lyr` の `machine` の `apart` | 残す。`clone` は新しい Task を作り、create と start は別に起動されることで満たす |
 
 **実装全体の信頼境界**
 
@@ -320,8 +321,8 @@ lyrun の 3 本のプログラムだけでなく、`verify` を通るすべて�
 | `hear_born` | `close` 2 回 |
 | `hear_mapped` | `/proc/self/uid_map` と `/proc/self/gid_map` を、1 つずつ開いて閉じる |
 | `check_name` | `/proc/self/ns` のファイルを 2 つ開く。UTS の所有者を開く |
-| `lock_down` | 設定に無い capability を bounding から外す `prctl`、`setresuid`、`capset`、`no_new_privs` を付ける `prctl`、3 番以降の fd に印を付ける `close_on_exec_from` |
-| `run` | `execve` |
+| `lock_down` | 設定に無い capability を bounding から外す `prctl`、`setresuid`、`capset`、`no_new_privs` を付ける `prctl` |
+| `run` | 3 番以降の fd に印を付ける `close_on_exec_from`、`execve` |
 | `find_child` | FIFO を 2 つ開く |
 | そのほか | 無し。1 バイトの読み書きや `rename` は、モデルの状態を変えない |
 
@@ -425,16 +426,26 @@ bounding からは、`config.json` に無い capability を外す。外すには
 
 | 何を | どこで |
 | --- | --- |
-| 3 番以降に close-on-exec を付ける `close_at_execve` | `runtime/child/open_files.lyr`。`lock_down` の最後に呼ぶ |
+| 3 番以降に close-on-exec を付ける `close_at_execve` | `runtime/child/open_files.lyr`。`execve` を呼ぶ関数の中にある |
 | 判定 `may_be_open` | `runtime/decisions/run.lyr` |
 | 判定が真のときに、`execve` の後の表が 0 番から 2 番だけになること `a_program_gets_three` | `runtime/decisions/open_files.lyr` |
-| `execve` の直前に読み直す `only_three` | `runtime/child/open_files.lyr`。`execve` を呼ぶ関数の中にある |
+| `execve` の直前に読み直す `only_three` | `runtime/child/open_files.lyr`。同じ関数の中で、印を付けた後に呼ぶ |
 
 - **閉じずに印を付ける理由**: 子は、`execve` の失敗を FIFO `outcome` で知らせる。そのため、`execve` までは自分の fd が要る。
-- **モデルの操作**: 印を付ける操作は `close_on_exec_from` で、Linux の `close_range` に `CLOSE_RANGE_CLOEXEC` を渡したものに当たる。
-- **実際の操作**: `/proc/self/fd` をたどり、fd ごとに `fcntl` を呼ぶ。`close_range` が Rosetta に無く、手元で試せないためだ。
-- **信頼すること**: たどっている間に、ほかの Task が子の fd の表を変えないこと。子は `CLONE_FILES` を付けずに作るので、表を共有する Task はいない。`/proc/self/fd` が、開いている fd をすべて示すことも信頼する。
-- **まだ言わないこと**: `ready_at_execve` は、fd について何も言わない。印が `execve` まで残ることは、実行時の読み直しだけで確かめている。
+- **モデルの操作**: 印を付ける操作は `close_on_exec_from` で、Linux の `close_range` に `CLOSE_RANGE_UNSHARE` と `CLOSE_RANGE_CLOEXEC` を渡したものに当たる。自分だけの新しい表を作り、そこに印を付ける。
+- **実際の操作**: `unshare(CLONE_FILES)` を呼んでから `/proc/self/fd` をたどり、fd ごとに `fcntl` を呼ぶ。`close_range` が Rosetta に無く、手元で試せないためだ。
+- **印を付ける場所**: `run` の最初で、`execve` の 1 つ前である。Lyren の標準ライブラリは close-on-exec を付けずにファイルを開くので、印の後に何かを開くと、その fd に印が付かないためだ。
+- **信頼すること**: `/proc/self/fd` が、開いている fd をすべて示すこと。また、印を付ける間と読み直す間に開くファイルを、`execve` の前に閉じること。
+
+印が `execve` まで残ることは、次の 3 つに分けて証明した。
+
+| 言うこと | 場所 |
+| --- | --- |
+| 印を付ける操作が成功すると、表は子だけのものになり、3 番以降のすべてに印が付く | `proofs/calls/marks.lyr`、`runtime/linux/mark_gate.lyr` |
+| ほかの Task が何を呼んでも、子だけの表は変わらず、共有もされない | `proofs/calls/another_leaves_them.lyr` |
+| 印を付けてから `execve` を呼ぶまで、子はほかの syscall を呼ばない | `runtime/proofs/just_before.lyr` |
+
+`runtime/linux/program_files.lyr` の `the_program_has_no_more` は、その `execve` が成功すると、プログラムの表に 3 番以降が無いことを言う。
 
 ### コンテナのプログラムが始まるときの状態
 
@@ -445,12 +456,14 @@ bounding からは、`config.json` に無い capability を外す。外すには
 | `isolated` | 子は、起動前には無かった User Namespace の下にいる。設定で分けた種類の Namespace は、どれもその下にある User Namespace が所有する |
 | `limited` | `no_new_privs` が付いていて、permitted が上限に収まっている |
 | `user` | 実 uid、実効 uid、保存 uid が、設定の対応表で `uid` が指すユーザーである |
+| `files` | 3 番以降の fd のすべてに close-on-exec が付いている |
 
 `runtime/linux/ready_at_execve.lyr` の `ready_at_execve` が、次のことを言う。対象は `lyrun_is_safe` と同じ実行 `lyrun_runs` である。
 
 > lyrun のどの実行でも、生きている Task がコンテナのために `execve` を呼ぶとき、その Task は `container_ready` を満たしている
 
 - **いつの話か**: `run` に着いた時ではなく、`execve` を呼ぶ時である。最後の判定は、その 2 つの間にあるためだ。
+- **`execve` に限る理由**: `run` は、`execve` の前に fd の印を付ける。その呼び出しの時点では、`files` はまだ成り立たない。
 - **生きている Task に限る理由**: モデルは、終わった Task の呼び出しも `ESRCH` の失敗として 1 手に数える。その Task には、言うべき状態が無い。
 - **分ける種類**: `isolated` は、設定が分けるとした種類についてだけ言う。分けなかった Network は、ホストと共有している。
 - **root の `limited`**: 上限は `config.json` の capability である。モデルにある 5 つの capability について言う。ほかの capability は、実際の Linux で動かすテストだけで確かめている。
@@ -489,7 +502,7 @@ bounding からは、`config.json` に無い capability を外す。外すには
 | 対応表が求めたとおりか | ○ 判定が真なら、その後も uid は設定のユーザーを指す | ○ 子が読み、`is_the_line` で判定する | ○ 違う対応表と、書かれていない対応表を試す | 読み方を信頼する。gid の証明は無い |
 | UTS を所有する User Namespace | ○ 判定が真なら安全である | ○ `may_rename` で判定する | ○ 誤った子の作り方を試す | 読み方を信頼する |
 | `execve` の後の capability | ○ 判定が真なら上限を超えない | ○ `execve` の直前に `may_run` で判定する | ○ 権限が多い子と、`no_new_privs` の無い子を試す | 読み方を信頼する |
-| 残った fd | | ○ `run` の直前に読む | | |
+| 残った fd | ○ `execve` を呼ぶとき、3 番以降のすべてに印が付いている | ○ `execve` の直前に `may_be_open` で判定する | ○ 余分な fd を開いたまま lyrun を呼ぶ | 読み方を信頼する |
 | 管理ディレクトリを他人が書けないこと | | ○ 所有者と権限を調べる | | root は信頼する |
 | `request` がプログラムに正しく反映されること | 段階 3 で足す | | ○ | |
 | `perform`、Handler | | | ○ 全命令の失敗を試す | ○ |

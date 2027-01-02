@@ -99,10 +99,16 @@ let {pub} calls_of : settings -> closed -> role -> instruction -> call_list :=
         )
       )
     )
-  | _ _ _ run -> then_call (after_a_yes (asked := may_i_run, next := execve), no_call)
+  | _ _ _ run        -> then_call (as_it_is (close_on_exec_from 3), just_execve)
   | _ _ _ find_child -> opens true (opens true no_call)
   | _ d me give_up   -> clears_up d me
   | _ _ _ _          -> no_call
+
+// Nothing comes between the mark and this, or it could open another file.
+let {pub} just_execve : call_list := then_call (
+  after_a_yes (asked := may_i_run, next := execve),
+  no_call,
+)
 
 let {pub} becomes_it_and_no_more : settings -> call_list :=
   | wanted ->
@@ -110,10 +116,7 @@ let {pub} becomes_it_and_no_more : settings -> call_list :=
       as_it_is (setresuid wanted.uid),
       then_call (
         as_it_is (capset (no_more_than (limit_of wanted))),
-        then_call (
-          as_it_is (prctl forbid_new_privileges),
-          then_call (as_it_is (close_on_exec_from 3), no_call),
-        ),
+        then_call (as_it_is (prctl forbid_new_privileges), no_call),
       ),
     )
 

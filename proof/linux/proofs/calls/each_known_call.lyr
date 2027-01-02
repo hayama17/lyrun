@@ -81,7 +81,7 @@ let {pub} for_each_known_call :
     (∀ (d : file_descriptor) -> claim (close d) (evaluate_close now o d)) ->
     (
       ∀ (first : nat) ->
-        claim (close_on_exec_from first) (evaluate_close_on_exec now o first)
+        claim (close_on_exec_from first) (evaluate_close_on_exec world now t o first)
     ) ->
     (
       ∀ (sets : capability_sets) -> claim (capset sets) (evaluate_capset now t o sets)

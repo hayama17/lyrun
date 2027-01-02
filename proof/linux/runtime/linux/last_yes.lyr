@@ -1,4 +1,4 @@
-// Whatever a process at run calls, it got a yes of may_i_run for it.
+// A process at run got a yes of may_i_run for its execve, and has no other call left.
 let env.core.(bool.(bool), universe.(type))
 
 let env.std.proof.truth.(carry)
@@ -7,12 +7,14 @@ let env.package.(
   model.history.(reachable),
   model.objects.(hostname, task_id, user_namespace_id),
   model.state.(linux_state),
-  model.syscalls.(syscall_outcome),
+  model.syscalls.(execve, syscall_outcome),
   runtime.call_by_call.(
     call_list, in_calls, may_i_run, planned_call, question, then_call,
   ),
   runtime.linux.asks_to_run.(at_run_it_asked),
-  runtime.linux.calls.(ends_now, its_calls, makes_call, outsider_calls, settings),
+  runtime.linux.calls.(
+    ends_now, its_calls, just_execve, makes_call, outsider_calls, settings,
+  ),
   runtime.linux.looked_back.(looked_back),
   runtime.linux.lyrun_runs.(closed_run, lyrun_runs),
   runtime.linux.meaning.(renames),
@@ -36,24 +38,29 @@ let {pub} the_last_yes :
     now.run.left w = then (run, otherwise, rest) ->
     now.doing w = then_call (c, later) ->
     ∀ (d : makes_call start says w c o now.run.linux next) ->
-    says may_i_run d.t now.run.linux.now := opaque
-      | {k : type 0} (same : k -> k -> bool) (key : user_namespace_id -> k)
-        (maker : user_namespace_id) (wanted : settings)
-        (says : question -> task_id -> linux_state -> type 0) (name : hostname)
-        (start : linux_state) (ps : process -> program)
-        (first : machine reachable start) (now : in_calls (machine reachable start))
-        (past : lyrun_runs same key maker wanted says name start ps first now) ->
-          at_run wanted says start now (
-            always_at_its_calls {
-              s := machine reachable start
-            } (outsider_calls start) (makes_call start says) (ends_now start) (
-              starts_child reachable (starts wanted.separate) start
-            ) (writes_name reachable (renames name) start) (
-              checks_name reachable (looked_back same key maker start) start
-            ) (its_calls wanted) ps first now (
-              closed_run.open same key maker wanted says name start ps first now past
-            )
+    d.c = execve ->
+    (
+      last   : then_call (c, later) = just_execve,
+      answer : says may_i_run d.t now.run.linux.now,
+    ) :=
+  opaque
+    | {k : type 0} (same : k -> k -> bool) (key : user_namespace_id -> k)
+      (maker : user_namespace_id) (wanted : settings)
+      (says : question -> task_id -> linux_state -> type 0) (name : hostname)
+      (start : linux_state) (ps : process -> program) (first : machine reachable start)
+      (now : in_calls (machine reachable start))
+      (past : lyrun_runs same key maker wanted says name start ps first now) ->
+        at_run wanted says start now (
+          always_at_its_calls {
+            s := machine reachable start
+          } (outsider_calls start) (makes_call start says) (ends_now start) (
+            starts_child reachable (starts wanted.separate) start
+          ) (writes_name reachable (renames name) start) (
+            checks_name reachable (looked_back same key maker start) start
+          ) (its_calls wanted) ps first now (
+            closed_run.open same key maker wanted says name start ps first now past
           )
+        )
 
 let at_run :
   ∀ (wanted : settings) (says : question -> task_id -> linux_state -> type 0)
@@ -64,14 +71,17 @@ let at_run :
     now.run.left w = then (run, otherwise, rest) ->
     now.doing w = then_call (c, later) ->
     ∀ (d : makes_call start says w c o now.run.linux next) ->
-    says may_i_run d.t now.run.linux.now := opaque
-      | wanted says start now its w otherwise rest c later o next turn due d ->
-        (
-          at_run_it_asked wanted says w (
-            its w (run, otherwise, rest) turn
-          ).all later c now.run.linux d.t d.c (its w (run, otherwise, rest) turn).its (
-            carry (
-              | (l : call_list) -> is_rest_of l (its w (run, otherwise, rest) turn).all
-            ) due (its w (run, otherwise, rest) turn).part
-          ) d.plan
-        ).answer
+    d.c = execve ->
+    (
+      last   : then_call (c, later) = just_execve,
+      answer : says may_i_run d.t now.run.linux.now,
+    ) :=
+  opaque
+    | wanted says start now its w otherwise rest c later o next turn due d is ->
+      at_run_it_asked wanted says w (
+        its w (run, otherwise, rest) turn
+      ).all later c now.run.linux d.t d.c (its w (run, otherwise, rest) turn).its (
+        carry (
+          | (l : call_list) -> is_rest_of l (its w (run, otherwise, rest) turn).all
+        ) due (its w (run, otherwise, rest) turn).part
+      ) d.plan is

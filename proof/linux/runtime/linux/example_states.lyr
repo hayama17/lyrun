@@ -6,8 +6,8 @@ let env.package.(
   model.execve.(with_close_on_exec_from),
   examples.booted.(acting, booted, one_descriptor),
   model.objects.(
-    files, name, namespace_kind, network, not_modelled, ns, task, task_object, user,
-    userns, uts,
+    file_table_id, files, name, namespace_kind, network, not_modelled, ns, task,
+    task_object, user, userns, uts,
   ),
   model.state.(linux_state),
   model.table.(some),
@@ -49,19 +49,23 @@ let {pub} after_maps : linux_state := put_uid_map after_clone (userns 1) (
   last_line (inside := 0, outside := 5, count := 1)
 )
 
-let {pub} the_child : bool -> task_object :=
-  | bound -> (
+let {pub} the_child : file_table_id -> bool -> task_object :=
+  | table bound -> (
     credential := acting (user 5) (userns 1) true,
     namespaces :=
       | (k : namespace_kind) -> ns 1,
-    file_table   := files 1,
+    file_table   := table,
     no_new_privs := bound,
   )
 
-let {pub} after_user : linux_state := put_task after_maps (task 1) (the_child false)
-
-let {pub} after_prctl : linux_state := put_task after_user (task 1) (the_child true)
-
-let {pub} after_lock_down : linux_state := put_file_table after_prctl (files 1) (
-  with_close_on_exec_from 3 one_descriptor
+let {pub} after_user : linux_state := put_task after_maps (task 1) (
+  the_child (files 1) false
 )
+
+let {pub} after_prctl : linux_state := put_task after_user (task 1) (
+  the_child (files 1) true
+)
+
+let {pub} after_mark : linux_state := put_task (
+  put_file_table after_prctl (files 2) (with_close_on_exec_from 3 one_descriptor)
+) (task 1) (the_child (files 2) true)

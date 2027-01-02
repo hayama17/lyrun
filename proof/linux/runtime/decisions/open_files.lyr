@@ -44,7 +44,7 @@ let this_one_is_closed :
     | n (some (file, false)) h ->
       absurd (some (file := file, close_on_exec := false) = none) h
 
-// The last call of lock_down gives that answer for every table.
+// The call before execve gives that answer for every table.
 let {pub} the_mark_is_enough :
   ∀ (table : file_table) -> all_may_be_open (with_close_on_exec_from 3 table) := opaque
     | table d -> marked d (table d)

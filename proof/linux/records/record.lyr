@@ -45,13 +45,16 @@ let {pub} sight : type 0 := (
 )
 
 // The model has the same answer, and the same is seen before and after. Linux can say
-// another reason for an error, so only the success counts.
-let {pub} agrees : linux_state -> event -> type 0 :=
-  | now e -> (
-    before : seen now e.before = e.before,
-    done   : went_well (evaluate_syscall e.world now e.by e.call).outcome = e.done,
-    after  : seen (later now e) e.after = e.after,
-  )
+// another reason for an error, so only the success counts. Three claims, since one that has
+// them all is too much for a check.
+let {pub} same_before : linux_state -> event -> type 0 :=
+  | now e -> seen now e.before = e.before
+
+let {pub} same_answer : linux_state -> event -> type 0 :=
+  | now e -> went_well (evaluate_syscall e.world now e.by e.call).outcome = e.done
+
+let {pub} same_after : linux_state -> event -> type 0 :=
+  | now e -> seen (later now e) e.after = e.after
 
 let {pub} later : linux_state -> event -> linux_state :=
   | now e -> state_after_syscall e.world now e.by e.call
@@ -80,7 +83,7 @@ let went_well : syscall_outcome -> bool := (
 )
 
 // The call is no attempt to change the name that was there first. The model allows such a
-// call to root, so agrees alone does not see it.
+// call to root, so the other claims do not see it.
 let {pub} spares_the_first : linux_state -> event -> bool :=
   | now e -> match e.call with
     | sethostname _         -> is_elsewhere now e.by

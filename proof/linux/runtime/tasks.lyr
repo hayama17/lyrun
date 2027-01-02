@@ -15,6 +15,10 @@ let {pub} machine :=
     now     : s,
     past    : reached start now,
     task_of : process -> option task_id,
+    // No task is two processes.
+    apart :
+      ∀ (v w : process) (t : task_id) ->
+        task_of v = some t -> task_of w = some t -> v = w,
   )
 
 // A process that has its task keeps it.

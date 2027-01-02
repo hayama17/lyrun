@@ -13,7 +13,7 @@ let env.package.(
   linux.abi.(linux),
   linux.memory.(text_at, texts_at),
   linux.trouble.(done, too_much, trouble),
-  child.open_files.(only_three),
+  child.open_files.(close_at_execve, only_three),
   child.user.(privileges),
 )
 let env.deps.linux.runtime.decisions.run.(may_run)
@@ -30,8 +30,10 @@ let {super} execve :
   u64 -> str -> ref (list string) -> ref (list string) ->
     () / fs.read, unsafe, diverge, fail trouble :=
   | limit program args env -> (
-    only_three ();
     let (bound, held) := privileges ();
+    // Last, since each question opens files of its own.
+    close_at_execve ();
+    only_three ();
     match may_run (| a b -> a ∧ b) fits bound held limit with
       | true  -> done (i64 (c_execve (text_at program) (texts_at args) (texts_at env)))
       | false -> fail too_much

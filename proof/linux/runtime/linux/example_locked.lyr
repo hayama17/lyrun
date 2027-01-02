@@ -1,5 +1,4 @@
-// lock_down goes through, one real call after another. Its last call is in
-// example_marked.lyr, since all of them are too much for one check.
+// lock_down goes through, one real call after another.
 let env.package.(
   model.history.(reachable),
   proofs.histories.(one_after_another),

@@ -302,7 +302,7 @@ state_after_syscall = operations を順に適用した状態
 | `open_namespace` | `/proc/PID/ns/*` を開く | 開いたファイルを作り、fd を 1 つ使う |
 | `open_other` | それ以外のファイルや FIFO を開く | 開いたファイルを作り、fd を 1 つ使う。close-on-exec は fd に付く。何を開いたかは区別しない |
 | `close` | `close(2)` | fd を 1 つ空ける |
-| `close_on_exec_from` | `close_range(2)` に `CLOSE_RANGE_CLOEXEC` を渡す | ある番号以降の fd すべてに close-on-exec を付ける |
+| `close_on_exec_from` | `close_range(2)` に `CLOSE_RANGE_UNSHARE` と `CLOSE_RANGE_CLOEXEC` を渡す | 自分だけの fd table を作り、ある番号以降の fd すべてに close-on-exec を付ける |
 | `capset` | `capset(2)` | permitted と effective を減らす。inheritable は増やせることもある |
 | `prctl` | `prctl(2)` の `PR_SET_NO_NEW_PRIVS`、`PR_CAPBSET_DROP`、`PR_CAP_AMBIENT` | `no_new_privs` を付ける。bounding から 1 つ落とす。ambient を変える |
 | `setresuid` | `setresuid(2)` に同じ番号を 3 つ渡す | ユーザーを変える。対応表に無い番号は `EINVAL` になる |
@@ -322,7 +322,7 @@ state_after_syscall = operations を順に適用した状態
 
 失敗には 2 種類ある。引き返せなくなる前の失敗は、何も変えない。その後の失敗は、Task を終わらせる。どちらになるかは Environment が決める。
 
-モデルは、fd table を必ず新しく作る。Linux は、共有していなければ元のものを使い続ける。その場合は元の表をほかの誰も見ていないので、違いは観測できない。
+モデルの `execve` と `close_on_exec_from` は、fd table を必ず新しく作る。Linux は、共有していなければ元のものを使い続ける。その場合は元の表をほかの誰も見ていないので、違いは観測できない。
 
 ### 証明したこと
 

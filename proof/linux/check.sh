@@ -80,9 +80,13 @@ refuse() {
   turn; refuse "the program runs without no_new_privs" runtime/decisions/run 's/both bound (fits held limit)/both (fits held limit) (fits held limit)/' runtime/decisions/limited_run ready_is_yes &
   turn; refuse "three files are four" runtime/decisions/open_files 's/no_more_than 2 (fd_number d)/no_more_than 3 (fd_number d)/' runtime/decisions/open_files this_one_is_closed &
   turn; refuse "a mark leaves out the first one" runtime/decisions/open_files 's/with_close_on_exec_from 3/with_close_on_exec_from 4/' runtime/decisions/open_files marked &
+  turn; refuse "the program runs without the mark" runtime/linux/calls 's/then_call (as_it_is (close_on_exec_from 3), just_execve)/just_execve/' runtime/linux/mark_gate run_is_longer &
+  turn; refuse "the child opens a file after the mark" runtime/linux/calls 's/then_call (as_it_is (close_on_exec_from 3), just_execve)/then_call (as_it_is (close_on_exec_from 3), opens false just_execve)/' runtime/linux/mark_gate the_mark_gives_it &
+  turn; refuse "the mark leaves the table to the others" model/syscalls '/^let {pub} with_file_table :/,/^$/s/file_table   := f/file_table   := o.file_table/' proofs/calls/marking marking_is_sound &
+  turn; refuse "another process is the same task" runtime/tasks 's/task_of w = some t -> v = w/task_of w = some t -> 0 = 0/' runtime/linux/its_own_files not_the_child &
   turn; refuse "nobody asks for the limit" runtime/decisions/run 's/both bound (fits held limit)/both bound bound/' runtime/decisions/limited_run ready_is_yes &
   turn; refuse "the child shares the namespaces of the host" runtime/linux/starts 's/new_namespace      := separate/new_namespace      := | (k : namespace_kind) -> false/;s/bool.(bool, true)/bool.(bool, false, true)/' runtime/linux/spawn fits &
-  turn; refuse "the program runs without the last question" runtime/linux/calls 's/after_a_yes (asked := may_i_run, next := execve)/as_it_is execve/' runtime/linux/asks_to_run at_run_it_asked &
+  turn; refuse "the program runs without the last question" runtime/linux/calls 's/after_a_yes (asked := may_i_run, next := execve)/as_it_is execve/' runtime/linux/asks_to_run asked_first &
   turn; refuse "the child becomes another user than the asked one" runtime/linux/calls 's/setresuid wanted.uid/setresuid 0/' runtime/linux/calls_stay locking_down_stays &
   turn; refuse "the child goes on without a look at the numbers" runtime/linux/calls 's/after_a_yes (asked := are_my_users_right, next := open_other false)/as_it_is (open_other false)/' runtime/linux/users_gate hear_mapped_has_the_gate &
   turn; refuse "the task itself goes on after its look" proofs/calls/other_tasks '/^let {pub} by_another :/,/^$/s/other : x = t -> 1 ≤ 0/other : 0 = 0/' proofs/calls/other_tasks another_call_keeps &

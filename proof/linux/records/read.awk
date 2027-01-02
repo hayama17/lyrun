@@ -61,12 +61,13 @@ $1 == "call" {
   }
   after = task(by, place($(at + 2)), after)
   print "let call_" i " : event := (by := task " by ", call := " call ", world := " new ", done := " yes(!error) ", before := " before ", after := " after ")"
-  print "let call_" i "_agrees : agrees now_" i " call_" i " := opaque (before := refl, done := refl, after := refl)"
+  for (k = split("same_before same_answer same_after", f, " "); k; k--)
+    print "let call_" i "_" f[k] " : " f[k] " now_" i " call_" i " := opaque refl"
   print "let call_" i "_spares_the_first : spares_the_first now_" i " call_" i " = true := opaque refl"
   print "let now_" i + 1 " := later now_" i " call_" i
 }
 BEGIN {
   print "let env.core.(bool.(false, true), proof.(refl))"
-  print "let env.package.(examples.booted.(booted), model.objects.(name, ns, task, userns), model.syscalls.(clone, sethostname, unshare, write_hostname_file), model.table.(some), records.record.(agrees, event, flags, later, name_of, no_more, seen, spares_the_first, task_in, world))"
+  print "let env.package.(examples.booted.(booted), model.objects.(name, ns, task, userns), model.syscalls.(clone, sethostname, unshare, write_hostname_file), model.table.(some), records.record.(event, flags, later, name_of, no_more, same_after, same_answer, same_before, seen, spares_the_first, task_in, world))"
 }
 END { if (!failed && !calls) { print "no calls" >"/dev/stderr"; exit 1 } }

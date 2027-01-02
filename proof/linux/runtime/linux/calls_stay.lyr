@@ -108,7 +108,7 @@ let {pub} every_list_stays :
       | _ _ _ hear_published   -> refl
       | _ _ _ take_permit      -> refl
       | wanted _ _ lock_down   -> locking_down_stays wanted
-      | _ _ _ run              -> (refl, refl)
+      | _ _ _ run              -> (refl, (refl, refl))
       | _ _ _ find_child       -> (refl, (refl, refl))
       | _ _ _ claim_permit     -> refl
       | _ _ _ send_permit      -> refl
@@ -172,7 +172,7 @@ let locking_down_stays :
             ) (
               a_drop_stays wanted.uid (wanted.capabilities setpcap) setpcap (
                 becomes_it_and_no_more wanted
-              ) ((refl, (refl, (refl, (refl, refl)))))
+              ) ((refl, (refl, (refl, refl))))
             )
           )
         )

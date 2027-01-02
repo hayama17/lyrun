@@ -1,0 +1,183 @@
+// The descriptors of the child from its close_on_exec_from up to its execve: nobody else has
+// its table, and nothing but the first three lasts.
+let env.core.(
+  bool.(bool),
+  proof.(refl),
+  universe.(type),
+)
+
+let env.std.proof.(path.(symm), truth.(by_case, carry, either, left, right))
+
+let env.package.(
+  model.history.(call_transition, reachable),
+  model.objects.(
+    active, file_table, file_table_id, finished, hostname, task_entry, task_id,
+    user_namespace_id, namespace_kind,
+  ),
+  model.operations.(apply_operations),
+  model.state.(linux_state),
+  model.syscalls.(
+    clone, evaluate_syscall, exit, sethostname, success, syscall, syscall_outcome,
+  ),
+  model.table.(has_entry, none, option, some),
+  proofs.calls.another_leaves_them.(another_leaves_them, has_it_alone),
+  proofs.calls.other_tasks.(another_call_keeps),
+  runtime.call_by_call.(planned_call, question),
+  runtime.decisions.open_files.(all_may_be_open),
+  runtime.linux.calls.(ends_now, makes_call, outsider_calls),
+  runtime.linux.looked_back.(looked_back),
+  runtime.linux.meaning.(renames),
+  runtime.linux.starts.(is_a_call, separating, starts),
+  runtime.permit.(child_process, process),
+  runtime.program.(ends, program),
+  runtime.proofs.just_before.(spared_by_others),
+  runtime.tasks.(checks_name, keeps_tasks, machine, starts_child, writes_name),
+)
+
+// The task has this table, or has ended.
+let {pub} has_the_table : file_table_id -> option task_entry -> type 0 :=
+  | f (some (active o)) -> o.file_table = f
+  | _ (some finished)   -> 0 = 0
+  | _ none              -> 1 ≤ 0
+
+let {pub} has_only_three :=
+  | {start : linux_state} (m : machine reachable start) : type 0 -> (
+    t      : task_id,
+    mine   : m.task_of child_process = some t,
+    f      : file_table_id,
+    table  : file_table,
+    uses   : has_the_table f (m.now.tasks t),
+    on     : has_it_alone t f table m.now,
+    closes : all_may_be_open table,
+  )
+
+let it_is_there :
+  ∀ (f : file_table_id) (e : option task_entry) -> has_the_table f e -> has_entry e :=
+  opaque
+    | _ none h     -> h
+    | _ (some _) _ -> refl
+
+let another_call_spares_it :
+  ∀ (start : linux_state) (a b : machine reachable start) (t : task_id) (call : syscall)
+      (outcome : syscall_outcome) ->
+    (a.task_of child_process = some t -> 1 ≤ 0) ->
+    call_transition t call outcome a.now b.now -> keeps_tasks reachable start a b ->
+    has_only_three a -> has_only_three b := opaque
+      | start a b t call outcome other did kept h -> (
+        t     := h.t,
+        mine  := kept child_process h.t h.mine,
+        f     := h.f,
+        table := h.table,
+        uses  := another_call_keeps h.t (has_the_table h.f) a.now b.now refl (
+          t     := t,
+          other :=
+            | (same : h.t = t) ->
+              other (
+                carry (| (y : task_id) -> a.task_of child_process = some y) same h.mine
+              ),
+          did := (call := call, outcome := outcome, did := did),
+        ) (it_is_there h.f (a.now.tasks h.t) h.uses) h.uses,
+        on := another_leaves_them h.t t h.f h.table call outcome a.now b.now (
+          | (same : t = h.t) ->
+            other (
+              carry (
+                | (y : task_id) -> a.task_of child_process = some y
+              ) (symm same) h.mine
+            )
+        ) (it_is_there h.f (a.now.tasks h.t) h.uses) did h.on,
+        closes := h.closes,
+      )
+
+// The task of another process is another task.
+let not_the_child :
+  ∀ (start : linux_state) (a : machine reachable start) (w : process) (t : task_id) ->
+    (w = child_process -> 1 ≤ 0) -> a.task_of w = some t ->
+    a.task_of child_process = some t -> 1 ≤ 0 := opaque
+      | start a w t other actor mine -> other (a.apart w child_process t actor mine)
+
+let {pub} an_outsider_spares_it :
+  ∀ (start : linux_state) (left_to_do : process -> program)
+      (a b : machine reachable start) ->
+    outsider_calls start left_to_do a b -> has_only_three a ->
+    either (left_to_do child_process = ends) (has_only_three b) := opaque
+      | start left_to_do a b d h ->
+        by_case (d.other child_process) (
+          | (over : left_to_do child_process = ends) ->
+            left {a := left_to_do child_process = ends} {b := has_only_three b} over
+        ) (
+          | (other : a.task_of child_process = some d.t -> 1 ≤ 0) ->
+            right {a := left_to_do child_process = ends} {b := has_only_three b} (
+              another_call_spares_it
+                start a b d.t d.did.call d.did.outcome other d.did.did d.kept h
+            )
+        )
+
+let {pub} a_call_spares_it :
+  ∀ (start : linux_state) (says : question -> task_id -> linux_state -> type 0)
+      (c : planned_call) (o : syscall_outcome) ->
+    spared_by_others {s := machine reachable start} has_only_three (
+      | (w : process) -> makes_call start says w c o
+    ) :=
+  opaque
+    | start says c o w a b other d ->
+      another_call_spares_it start a b d.t d.c o (
+        not_the_child start a w d.t other d.actor
+      ) d.did d.kept
+
+let {pub} an_end_spares_it :
+  ∀ (start : linux_state) ->
+    spared_by_others {s := machine reachable start} has_only_three (ends_now start) :=
+  opaque
+    | start w a b other d ->
+      another_call_spares_it start a b d.t exit success (
+        not_the_child start a w d.t other d.actor
+      ) d.did d.kept
+
+let {pub} a_start_spares_it :
+  ∀ (separate : namespace_kind -> bool) (start : linux_state) ->
+    spared_by_others {s := machine reachable start} has_only_three (
+      starts_child reachable (starts separate) start
+    ) :=
+  opaque
+    | separate start w a b other d ->
+      another_call_spares_it start a b d.t (clone (separating separate)) success (
+        not_the_child start a w d.t other d.actor
+      ) (
+        is_a_call evaluate_syscall apply_operations (
+          separating separate
+        ) d.t d.x a.now b.now d.did
+      ) d.kept
+
+let {pub} a_write_spares_it :
+  ∀ (name : hostname) (start : linux_state) ->
+    spared_by_others {s := machine reachable start} has_only_three (
+      writes_name reachable (renames name) start
+    ) :=
+  opaque
+    | name start w a b other d ->
+      another_call_spares_it start a b d.t (sethostname name) success (
+        not_the_child start a w d.t other d.actor
+      ) d.did d.kept
+
+let {pub} a_look_spares_it :
+  ∀ {k : type 0} (same : k -> k -> bool) (key : user_namespace_id -> k)
+      (maker : user_namespace_id) (start : linux_state) ->
+    spared_by_others {s := machine reachable start} has_only_three (
+      checks_name reachable (looked_back same key maker start) start
+    ) :=
+  opaque
+    | {k : type 0} (same : k -> k -> bool) (key : user_namespace_id -> k)
+      (maker : user_namespace_id) (start : linux_state) (w : process)
+      (a b : machine reachable start) (other : w = child_process -> 1 ≤ 0)
+      (d : checks_name reachable (looked_back same key maker start) start w a b)
+      (h : has_only_three a) -> (
+        t     := h.t,
+        mine  := d.kept child_process h.t h.mine,
+        f     := h.f,
+        table := h.table,
+        uses  := carry (
+          | (s : linux_state) -> has_the_table h.f (s.tasks h.t)
+        ) d.did.still h.uses,
+        on     := carry (has_it_alone h.t h.f h.table) d.did.still h.on,
+        closes := h.closes,
+      )

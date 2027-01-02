@@ -35,31 +35,28 @@ let {pub} the_program_is_limited :
     its_calls wanted w run all -> is_rest_of (then_call (c, rest)) all ->
     ∀ (d : makes_call start (answers by wanted start) w c success a b)
       (o new : task_object) ->
-    a.now.tasks d.t = some (active o) -> lookup_active_task b.now d.t = some new ->
+    d.c = execve -> a.now.tasks d.t = some (active o) ->
+    lookup_active_task b.now d.t = some new ->
     is_limited (limit_of wanted) o.credential.user_namespace_id new := opaque
-      | by wanted start right w all rest c a b its part d o new here there ->
+      | by wanted start right w all rest c a b its part d o new is here there ->
         asked_it by wanted start d.t d.c o new a.now b.now right (
           at_run_it_asked wanted (
             answers by wanted start
-          ) w all rest c a d.t d.c its part d.plan
-        ) d.did here there
+          ) w all rest c a d.t d.c its part d.plan is
+        ).answer is d.did here there
 
 let asked_it :
   ∀ (by : comparing) (wanted : settings) (start : linux_state) (t : task_id)
       (c : syscall) (o new : task_object) (now later : linux_state) ->
     compares_sets by.sets (| (set : capability -> bool) -> set) ->
-    (same : c = execve, answer : answers by wanted start may_i_run t now) ->
+    answers by wanted start may_i_run t now -> c = execve ->
     call_transition t c success now later -> now.tasks t = some (active o) ->
     lookup_active_task later t = some new ->
     is_limited (limit_of wanted) o.credential.user_namespace_id new := opaque
-      | by wanted start t c o new now later right asked did ->
+      | by wanted start t c o new now later right answer is did ->
         after_execve by wanted t o new now later right (
-          closed_answers.open by wanted start may_i_run t now asked.answer
-        ) (
-          carry (
-            | (x : syscall) -> call_transition t x success now later
-          ) asked.same did
-        )
+          closed_answers.open by wanted start may_i_run t now answer
+        ) (carry (| (x : syscall) -> call_transition t x success now later) is did)
 
 let after_execve :
   ∀ (by : comparing) (wanted : settings) (t : task_id) (o new : task_object)

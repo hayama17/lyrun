@@ -1,0 +1,150 @@
+// What close_on_exec_from does: the task gets a table of its own with the same files, and is
+// otherwise as it was.
+let env.core.(
+  bool.(bool, true),
+  num.(nat),
+  proof.(refl),
+  universe.(type),
+)
+
+let env.package.(
+  model.environment.(environment),
+  model.execve.(with_close_on_exec_from),
+  model.objects.(
+    active, credential, descriptor_entry, file_descriptor, file_table, namespace_kind,
+    task_id, task_object, user_namespace_id,
+  ),
+  model.state.(linux_state, object_id, the_file_table, the_open_file, the_task),
+  model.syscalls.(
+    all_candidate_ids_are_free, ebadf, enomem, errno, evaluate_close_on_exec,
+    marking_operations, reject_without_operations, require_condition_or_fail,
+    succeed_with_operations, syscall_result, with_file_table,
+  ),
+  model.table.(holds_if_present, none, option, some),
+  model.well_formed.(well_formed),
+  proofs.calls.at_home.(result_is_fine),
+  proofs.calls.offer.(offer_is_unused),
+  proofs.calls.privileges.(confined_in_place),
+  proofs.calls.rules.(
+    by_ask, by_find, from_file_table, from_task, refusal_is_sound,
+    syscall_proof_obligations,
+  ),
+  proofs.confinement.rules.(obeys, refusal_obeys),
+  proofs.confinement.stages.(leads),
+  proofs.holding.(closed_under_references),
+)
+
+let {pub} by_marking :
+  ∀ (claim : syscall_result -> type 0) (world : environment) (now : linux_state)
+      (t : task_id) (o : task_object) (first : nat) ->
+    (∀ (why : errno) -> claim (reject_without_operations why)) ->
+    (
+      ∀ (table : file_table) ->
+        now.file_tables o.file_table = some table ->
+        all_candidate_ids_are_free world now = true ->
+        claim (succeed_with_operations (marking_operations world t o first table))
+    ) ->
+    claim (evaluate_close_on_exec world now t o first) := opaque
+      | claim world now t o first refused done ->
+        by_find claim (now.file_tables o.file_table) ebadf (
+          | (table : file_table) ->
+            require_condition_or_fail (all_candidate_ids_are_free world now) enomem (
+              succeed_with_operations (marking_operations world t o first table)
+            )
+        ) (refused ebadf) (
+          | (table : file_table) (held : now.file_tables o.file_table = some table) ->
+            by_ask claim (all_candidate_ids_are_free world now) enomem (
+              succeed_with_operations (marking_operations world t o first table)
+            ) (refused enomem) (done table held)
+        )
+
+let {pub} marking_is_sound :
+  ∀ (set : object_id -> type 0) (world : environment) (now : linux_state) (t : task_id)
+      (o : task_object) (first : nat) ->
+    now.tasks t = some (active o) ->
+    syscall_proof_obligations set now t (0 = 0) (
+      evaluate_close_on_exec world now t o first
+    ) :=
+  opaque
+    | set world now t o first found ->
+      by_marking (
+        syscall_proof_obligations set now t (0 = 0)
+      ) world now t o first (refusal_is_sound set now t (0 = 0)) (
+        | (table : file_table) (held : now.file_tables o.file_table = some table)
+          (new : all_candidate_ids_are_free world now = true) -> (
+            unused := ((offer_is_unused world now new).file_table, refl),
+            refers :=
+              | (shut : closed_under_references set now) (caller : set (the_task t))
+                (s : 0 = 0)
+                (made : (set (the_file_table world.candidates.file_table), 0 = 0)) -> (
+                  | (x : file_descriptor) ->
+                    marked_or_not set first x (table x) (
+                      from_file_table set now o.file_table table held shut (
+                        from_task set now t o found shut caller
+                      ).file_table x
+                    ),
+                  (
+                    caller,
+                    (
+                      namespaces := (
+                        from_task set now t o found shut caller
+                      ).namespaces,
+                      user_namespace := (
+                        from_task set now t o found shut caller
+                      ).user_namespace,
+                      file_table := made.0,
+                    ),
+                  ),
+                ),
+            spaces :=
+              | (h : well_formed now) -> (refl, refl),
+          )
+      )
+
+let marked_or_not :
+  ∀ (set : object_id -> type 0) (first : nat) (x : file_descriptor)
+      (entry : option descriptor_entry) ->
+    its_file_is_in set entry ->
+    its_file_is_in set (
+      with_close_on_exec_from first (| (d : file_descriptor) -> entry) x
+    ) :=
+  opaque
+    | _ _ _ none h     -> h
+    | _ _ _ (some _) h -> h
+
+let its_file_is_in : (object_id -> type 0) -> option descriptor_entry -> type 0 :=
+  | set -> holds_if_present (| (e : descriptor_entry) -> set (the_open_file e.file))
+
+let {pub} marking_obeys :
+  ∀ (root : user_namespace_id) (kinds : namespace_kind -> type 0) (world : environment)
+      (now : linux_state) (t : task_id) (o : task_object) (first : nat) ->
+    obeys now root kinds t o (evaluate_close_on_exec world now t o first) := opaque
+      | root kinds world now t o first ->
+        by_marking (obeys now root kinds t o) world now t o first (
+          refusal_obeys now root kinds t o
+        ) (
+          | (table : file_table) (held : now.file_tables o.file_table = some table)
+            (new : all_candidate_ids_are_free world now = true) (later : linux_state)
+            (same : leads now (marking_operations world t o first table) later) -> (
+              (offer_is_unused world now new).file_table,
+              (
+                itself := refl,
+                fits   := confined_in_place now later root kinds o (
+                  with_file_table o world.candidates.file_table
+                ) refl refl,
+              ),
+            )
+        )
+
+let {pub} mark_is_fine :
+  ∀ (claim : credential -> type 0) (world : environment) (now : linux_state)
+      (t : task_id) (o : task_object) (first : nat) ->
+    claim o.credential ->
+    result_is_fine claim (evaluate_close_on_exec world now t o first) := opaque
+      | claim world now t o first was ->
+        by_marking (result_is_fine claim) world now t o first (
+          | (why : errno) -> refl
+        ) (
+          | (table : file_table) (held : now.file_tables o.file_table = some table)
+            (new : all_candidate_ids_are_free world now = true) -> (refl, was)
+        )

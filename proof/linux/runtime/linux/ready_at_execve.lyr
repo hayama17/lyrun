@@ -9,6 +9,8 @@ let env.core.(
 )
 
 let env.package.(
+  runtime.linux.before_execve.(the_child_has_only_three),
+  runtime.linux.its_own_files.(has_only_three),
   model.objects.(capability, hostname, user_namespace_id),
   model.state.(linux_state),
   model.well_formed.(well_formed),
@@ -54,10 +56,16 @@ let {pub} ready_at_execve :
           has_right_users by wanted start
         ) (
           has_become_the_user wanted.uid
-        ) needs_its_users is_run (container_ready wanted start) refl refl (
+        ) has_only_three needs_its_users is_run (
+          container_ready wanted start
+        ) refl refl (
           who_runs_is_inside same key maker wanted (answers by wanted start) name start
         ) (the_child_has_right_users same key maker wanted by name start sets whole) (
           the_child_has_become_the_user same key maker wanted (
             answers by wanted start
           ) name start (the_answers_bind by wanted start sets) whole
+        ) (
+          the_child_has_only_three same key maker wanted (
+            answers by wanted start
+          ) name start whole
         ) (it_is_ready by wanted start whole reads sets)

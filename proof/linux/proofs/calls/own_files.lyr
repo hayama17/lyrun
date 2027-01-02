@@ -1,0 +1,161 @@
+// A table of descriptors that one task has alone stays so, whatever the others call, and they
+// do not change it. Here is what one call does, see another_leaves_them.lyr for the state after.
+let env.core.(
+  bool.(bool, false),
+  num.(nat),
+  proof.(refl),
+  universe.(type),
+)
+
+let env.package.(
+  proofs.calls.setns.(entering_is_sound),
+  proofs.calls.clone_unshare.(clone_is_sound, unshare_is_sound),
+  model.access.(may_open_task_namespace, may_set_hostname, may_write_hostname_file),
+  model.environment.(environment),
+  model.objects.(
+    active, file_descriptor, file_table_id, file_target, hostname, namespace_file,
+    other_file, task_id, task_object, user_namespace_file,
+  ),
+  model.privileges.(capability_sets, privilege_change),
+  model.state.(
+    linux_state, object_id, the_file_table, the_namespace, the_open_file, the_task,
+    the_user_namespace,
+  ),
+  model.syscalls.(
+    clone_unshare_flags, dispatch_syscall, eacces, enoent, eperm, esrch, evaluate_open,
+    evaluate_syscall, lookup_active_task, namespace_selector, selected_namespace_target,
+    syscall,
+  ),
+  model.table.(some),
+  model.uid_maps.(uid_map),
+  model.well_formed.(target_within),
+  proofs.calls.bounds.(seal, sealed),
+  proofs.calls.caller.(closing_is_sound, exit_is_sound, rename_is_sound),
+  proofs.calls.each_call.(by_running, for_each_call),
+  proofs.calls.execve.(execve_is_sound),
+  proofs.calls.marking.(marking_is_sound),
+  proofs.calls.open_namespace.(open_is_sound),
+  proofs.calls.privileges.(limit_is_sound, prctl_is_sound, setresuid_is_sound),
+  proofs.calls.rules.(by_find, refusal_is_sound, syscall_proof_obligations),
+  proofs.calls.uid_map.(map_is_sound),
+  proofs.holding.(closed_under_references),
+)
+
+// Everything but the task x and the table f.
+let {pub} all_but : task_id -> file_table_id -> object_id -> type 0 :=
+  | x _ (the_task t)           -> t = x -> 1 ≤ 0
+  | _ f (the_file_table g)     -> g = f -> 1 ≤ 0
+  | _ _ (the_namespace _)      -> 0 = 0
+  | _ _ (the_user_namespace _) -> 0 = 0
+  | _ _ (the_open_file _)      -> 0 = 0
+
+let {pub} its_call_is_sound :
+  ∀ (x : task_id) (f : file_table_id) (world : environment) (now : linux_state)
+      (t : task_id) (call : syscall) ->
+    sealed (
+      syscall_proof_obligations (all_but x f) now t (0 = 0)
+    ) (evaluate_syscall world now t call) :=
+  opaque
+    | x f world now t call ->
+      by_running (
+        sealed (syscall_proof_obligations (all_but x f) now t (0 = 0))
+      ) now t (
+        | (o : task_object) -> dispatch_syscall world now t o call
+      ) (seal (refusal_is_sound (all_but x f) now t (0 = 0) esrch)) (
+        | (o : task_object) (found : now.tasks t = some (active o)) ->
+          each_is_sound x f world now t o found call
+      )
+
+let each_is_sound :
+  ∀ (x : task_id) (f : file_table_id) (world : environment) (now : linux_state)
+      (t : task_id) (o : task_object) ->
+    now.tasks t = some (active o) ->
+    ∀ (call : syscall) ->
+    sealed (
+      syscall_proof_obligations (all_but x f) now t (0 = 0)
+    ) (dispatch_syscall world now t o call) :=
+  opaque
+    | x f world now t o found ->
+      for_each_call (
+        sealed (syscall_proof_obligations (all_but x f) now t (0 = 0))
+      ) world now t o (
+        | (g : clone_unshare_flags) ->
+          seal (clone_is_sound (all_but x f) world now t o g found)
+      ) (
+        | (g : clone_unshare_flags) ->
+          seal (unshare_is_sound (all_but x f) world now t o g found)
+      ) (
+        | (d : file_descriptor) ->
+          seal (entering_is_sound (all_but x f) world now t o d found)
+      ) (
+        | (new : hostname) ->
+          seal (
+            rename_is_sound (all_but x f) now t o new eperm (
+              may_set_hostname now o
+            ) found
+          )
+      ) (
+        | (new : hostname) ->
+          seal (
+            rename_is_sound (all_but x f) now t o new eacces (
+              may_write_hostname_file world t o.credential
+            ) found
+          )
+      ) (
+        | (m : (target : task_id, lines : uid_map)) ->
+          seal (map_is_sound (all_but x f) world now t o m.target m.lines)
+      ) (
+        | (m : (target : task_id, which : namespace_selector)) ->
+          seal (
+            by_find (
+              syscall_proof_obligations (all_but x f) now t (0 = 0)
+            ) (lookup_active_task now m.target) enoent (
+              | (whom : task_object) ->
+                evaluate_open world now o (
+                  may_open_task_namespace world now t m.target
+                ) (selected_namespace_target whom m.which) false
+            ) (refusal_is_sound (all_but x f) now t (0 = 0) enoent) (
+              | (whom : task_object)
+                (there : lookup_active_task now m.target = some whom) ->
+                  open_is_sound (all_but x f) world now t o (0 = 0) (
+                    may_open_task_namespace world now t m.target
+                  ) (selected_namespace_target whom m.which) false found (
+                    | (shut : closed_under_references (all_but x f) now) (s : 0 = 0) ->
+                      whatever_it_names x f (selected_namespace_target whom m.which)
+                  )
+            )
+          )
+      ) (
+        | (close_on_exec : bool) ->
+          seal (
+            open_is_sound (all_but x f) world now t o (0 = 0) (
+              world.can_open_other t
+            ) other_file close_on_exec found (
+              | (shut : closed_under_references (all_but x f) now) (s : 0 = 0) -> refl
+            )
+          )
+      ) (
+        | (d : file_descriptor) -> seal (closing_is_sound (all_but x f) now t o d found)
+      ) (
+        | (first : nat) ->
+          seal (marking_is_sound (all_but x f) world now t o first found)
+      ) (
+        | (sets : capability_sets) ->
+          seal (limit_is_sound (all_but x f) now t o sets found)
+      ) (
+        | (change : privilege_change) ->
+          seal (prctl_is_sound (all_but x f) world now t o change found)
+      ) (
+        | (number : nat) ->
+          seal (setresuid_is_sound (all_but x f) world now t o number found)
+      ) (
+        seal (execve_is_sound (all_but x f) world now t o found)
+      ) (seal (exit_is_sound (all_but x f) now t))
+
+// A file leads to a namespace at most, also the one of the task x.
+let {pub} whatever_it_names :
+  ∀ (x : task_id) (f : file_table_id) (target : file_target) ->
+    target_within (all_but x f) target := opaque
+      | _ _ (namespace_file _)      -> refl
+      | _ _ (user_namespace_file _) -> refl
+      | _ _ other_file              -> refl

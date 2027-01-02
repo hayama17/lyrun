@@ -76,7 +76,7 @@ let {pub} for_each_call :
         )
     ) ->
     (∀ (d : file_descriptor) -> claim (evaluate_close now o d)) ->
-    (∀ (first : nat) -> claim (evaluate_close_on_exec now o first)) ->
+    (∀ (first : nat) -> claim (evaluate_close_on_exec world now t o first)) ->
     (∀ (sets : capability_sets) -> claim (evaluate_capset now t o sets)) ->
     (∀ (change : privilege_change) -> claim (evaluate_prctl world now t o change)) ->
     (∀ (number : nat) -> claim (evaluate_setresuid world now t o number)) ->

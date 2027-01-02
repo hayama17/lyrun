@@ -107,8 +107,9 @@ let one_gets_nothing_out :
           | (m : (f : file_table_id, o : file_table))
             (made : set (the_file_table m.f)) -> keep_file_table set now m.f m.o
         ) (
-          | (m : (f : file_table_id, o : file_table)) (made : 0 = 0) ->
-            keep_file_table set now m.f m.o
+          | (m : (f : file_table_id, o : file_table)) (made : 0 = 0)
+            (refs : (set (the_file_table m.f), file_table_within set m.o)) ->
+              keep_file_table set now m.f m.o refs.1
         ) (
           | (m : (f : open_file_id, o : open_file)) (made : set (the_open_file m.f)) ->
             keep_open_file set now m.f m.o

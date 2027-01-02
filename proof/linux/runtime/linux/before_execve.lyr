@@ -1,0 +1,77 @@
+// Whenever the child has only its execve left, it has the files that it got from the mark.
+let env.core.(
+  bool.(bool),
+  proof.(refl),
+  universe.(type),
+)
+
+let env.package.(
+  model.history.(reachable),
+  model.objects.(hostname, task_id, user_namespace_id),
+  model.state.(linux_state),
+  model.well_formed.(well_formed),
+  runtime.call_by_call.(in_calls, question),
+  runtime.linux.calls.(
+    ends_now, its_calls, just_execve, makes_call, outsider_calls, settings,
+  ),
+  runtime.linux.its_own_files.(
+    a_call_spares_it, a_look_spares_it, a_start_spares_it, a_write_spares_it,
+    an_end_spares_it, an_outsider_spares_it, has_only_three,
+  ),
+  runtime.linux.looked_back.(looked_back),
+  runtime.linux.lyrun_runs.(closed_run,   lyrun_runs),
+  runtime.linux.mark_gate.(run_is_longer, the_mark_gives_it),
+  runtime.linux.meaning.(renames),
+  runtime.linux.starts.(starts),
+  runtime.permit.(child_process, process),
+  runtime.program.(program,      then),
+  runtime.programs.(instruction, run),
+  runtime.proofs.just_before.(it_holds_just_before),
+  runtime.tasks.(checks_name, machine, starts_child, writes_name),
+)
+
+let {pub} holds_before_execve :=
+  | {k : type 0} (same : k -> k -> bool) (key : user_namespace_id -> k)
+    (maker : user_namespace_id) (wanted : settings)
+    (says : question -> task_id -> linux_state -> type 0) (name : hostname)
+    (start : linux_state) (claim : machine reachable start -> type 0) : type 0 ->
+      ∀ (ps : process -> program) (first : machine reachable start)
+          (now : in_calls (machine reachable start)) ->
+        lyrun_runs same key maker wanted says name start ps first now ->
+        ∀ (otherwise : instruction) (rest : program) ->
+        now.run.left child_process = then (run, otherwise, rest) ->
+        now.doing child_process = just_execve -> claim now.run.linux
+
+let {pub} the_child_has_only_three :
+  ∀ {k : type 0} (same : k -> k -> bool) (key : user_namespace_id -> k)
+      (maker : user_namespace_id) (wanted : settings)
+      (says : question -> task_id -> linux_state -> type 0) (name : hostname)
+      (start : linux_state) ->
+    well_formed start ->
+    holds_before_execve same key maker wanted says name start has_only_three := opaque
+      | {k : type 0} (same : k -> k -> bool) (key : user_namespace_id -> k)
+        (maker : user_namespace_id) (wanted : settings)
+        (says : question -> task_id -> linux_state -> type 0) (name : hostname)
+        (start : linux_state) (whole : well_formed start) (ps : process -> program)
+        (first : machine reachable start) (now : in_calls (machine reachable start))
+        (past : lyrun_runs same key maker wanted says name start ps first now)
+        (otherwise : instruction) (rest : program)
+        (turn : now.run.left child_process = then (run, otherwise, rest))
+        (due : now.doing child_process = just_execve) ->
+          it_holds_just_before {
+            s := machine reachable start
+          } (outsider_calls start) (makes_call start says) (ends_now start) (
+            starts_child reachable (starts wanted.separate) start
+          ) (writes_name reachable (renames name) start) (
+            checks_name reachable (looked_back same key maker start) start
+          ) (its_calls wanted) run just_execve has_only_three (run_is_longer wanted) (
+            the_mark_gives_it wanted says start whole
+          ) (an_outsider_spares_it start) (
+            a_call_spares_it start says
+          ) (an_end_spares_it start) (
+            a_start_spares_it wanted.separate start
+          ) (a_write_spares_it name start) (
+            a_look_spares_it same key maker start
+          ) ps first now (
+            closed_run.open same key maker wanted says name start ps first now past
+          ) (run, otherwise, rest) turn refl due

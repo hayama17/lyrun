@@ -1,16 +1,18 @@
 // container_ready is no empty promise: on a machine that has booted, the child is ready after
-// the calls in example_locked.lyr. That its execve succeeds is in example_execve.lyr.
+// the calls in example_locked.lyr and example_marked.lyr. That its execve succeeds is in example_execve.lyr.
 let env.core.(bool.(true), proof.(refl))
 
 let env.package.(
+  runtime.decisions.open_files.(the_mark_is_enough),
+  model.execve.(with_close_on_exec_from),
   model.container.(at_root),
   model.state.(id_used, the_user_namespace),
   proofs.launch.given.(new_root),
-  examples.booted.(booted),
-  model.objects.(capability, namespace_kind, network, task, userns, uts),
+  examples.booted.(booted, one_descriptor),
+  model.objects.(capability, files, namespace_kind, network, task, userns, uts),
   runtime.linux.calls.(settings),
   runtime.linux.container_ready.(container_ready),
-  runtime.linux.example_states.(after_lock_down, the_child),
+  runtime.linux.example_states.(after_mark, the_child),
   runtime.linux.starts.(are_separate, everything),
 )
 
@@ -22,17 +24,22 @@ let wanted : settings := (
     | (c : capability) -> true,
 )
 
-let {pub} the_child_is_ready : container_ready wanted booted after_lock_down (task 1) :=
+let {pub} the_child_is_ready : container_ready wanted booted after_mark (task 1) :=
   opaque (
-    o        := the_child true,
+    o        := the_child (files 2) true,
     here     := refl,
     isolated := it_is_isolated,
     limited  := (bound := refl, fits := refl),
     user     := (meant := refl, real := refl, saved := refl),
+    files    := (
+      table  := with_close_on_exec_from 3 one_descriptor,
+      held   := refl,
+      closes := the_mark_is_enough one_descriptor,
+    ),
   )
 
-let it_is_isolated :
-  new_root (are_separate everything) booted after_lock_down (task 1) := opaque (
+let it_is_isolated : new_root (are_separate everything) booted after_mark (task 1) :=
+  opaque (
     root := userns 1,
     new  :=
       | (there : id_used booted (the_user_namespace (userns 1))) -> there,
