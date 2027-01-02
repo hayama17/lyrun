@@ -20,6 +20,7 @@ let {pub} instruction : type 0 := (
   | find_child
   | claim_permit
   | send_permit
+  | hear_run
   | give_up
 )
 
@@ -44,6 +45,9 @@ let {pub} child_steps : (instruction -> instruction -> p -> p) -> p -> (p -> p) 
       )
     )
 
+// What is after send_permit changes nothing: start waits to say how the launch went.
 let {pub} start_steps : (instruction -> instruction -> p -> p) -> p -> p :=
   | do done ->
-    do find_child give_up (do claim_permit give_up (do send_permit give_up done))
+    do find_child give_up (
+      do claim_permit give_up (do send_permit give_up (do hear_run give_up done))
+    )

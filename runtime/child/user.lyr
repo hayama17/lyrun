@@ -1,0 +1,45 @@
+// Who the process is, and what it may still get.
+let env.core.(
+  effect.(diverge, fail),
+  num.(i32, i64, u32, u64),
+  ptr.(unsafe),
+  text.(str),
+)
+let env.package.(
+  linux.abi.(linux),
+  linux.memory.(text_at),
+  linux.trouble.(done, trouble),
+)
+
+let c_setgroups : u64 -> u64 -> i32 / unsafe := foreign (symbol := "setgroups", ..linux)
+
+let c_setresgid : u32 -> u32 -> u32 -> i32 / unsafe := foreign (
+  symbol := "setresgid",
+  ..linux
+)
+
+let c_setresuid : u32 -> u32 -> u32 -> i32 / unsafe := foreign (
+  symbol := "setresuid",
+  ..linux
+)
+
+let c_chdir : u64 -> i32 / unsafe := foreign (symbol := "chdir", ..linux)
+
+// prctl looks at its last argument even where it has no meaning, so that is always there.
+let c_prctl : i32 -> u64 -> u64 -> u64 -> u64 -> i32 / unsafe := foreign (
+  symbol := "prctl",
+  ..linux
+)
+
+let {super} become : u32 -> u32 -> () / unsafe, fail trouble :=
+  | uid gid -> (
+    done (i64 (c_setgroups 0 0));
+    done (i64 (c_setresgid gid gid gid));
+    done (i64 (c_setresuid uid uid uid))
+  )
+
+let {super} go_to : str -> () / unsafe, diverge, fail trouble :=
+  | path -> done (i64 (c_chdir (text_at path)))
+
+let {super} no_new_privs : () -> () / unsafe, fail trouble :=
+  | () -> done (i64 (c_prctl 38 1 0 0 0))

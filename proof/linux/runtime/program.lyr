@@ -56,7 +56,7 @@ let {pub} needs : role -> instruction -> facts :=
       only (same_role me) nobody nobody false false false false
     ) (
       only (same_role me) (same_role me) nobody false false false false
-    ) nothing it_is_found it_is_found nothing i
+    ) nothing it_is_found it_is_found nothing nothing i
 
 let {pub} gives : role -> instruction -> facts :=
   | me i ->
@@ -66,19 +66,19 @@ let {pub} gives : role -> instruction -> facts :=
       child_is_checked me
     ) nothing it_is_ready it_is_published nothing (
       only nobody (same_role me) nobody false false false false
-    ) nothing it_is_found nothing nothing nothing i
+    ) nothing it_is_found nothing nothing nothing nothing i
 
 let {pub} tells : role -> instruction -> facts :=
   | me i ->
     elim (
       | (i : instruction) -> facts
-    ) child_confined it_is_mapped nothing it_is_published nothing nothing nothing nothing nothing it_is_ready nothing nothing nothing nothing nothing nothing nothing nothing i
+    ) child_confined it_is_mapped nothing it_is_published nothing nothing nothing nothing nothing it_is_ready nothing nothing nothing nothing nothing nothing nothing nothing nothing i
 
 let {pub} hears : role -> instruction -> facts :=
   | me i ->
     elim (
       | (i : instruction) -> facts
-    ) nothing nothing it_is_ready nothing nothing child_confined it_is_mapped nothing nothing nothing it_is_published nothing nothing nothing nothing nothing nothing nothing i
+    ) nothing nothing it_is_ready nothing nothing child_confined it_is_mapped nothing nothing nothing it_is_published nothing nothing nothing nothing nothing nothing nothing nothing i
 
 // Only the child can look at its own namespaces.
 let {pub} child_is_checked : role -> facts :=
@@ -108,7 +108,7 @@ let {pub} move : instruction -> permit_move :=
   | i ->
     elim (
       | (i : instruction) -> permit_move
-    ) keeps keeps keeps shelves keeps keeps keeps keeps keeps keeps keeps takes keeps uses keeps claims sends keeps i
+    ) keeps keeps keeps shelves keeps keeps keeps keeps keeps keeps keeps takes keeps uses keeps claims sends keeps keeps i
 
 let {pub} uses_up : permit_move -> bool :=
   | m -> elim (| (m : permit_move) -> bool) false true false true false true m

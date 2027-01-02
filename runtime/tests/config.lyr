@@ -1,0 +1,124 @@
+// What lyrun takes and what it refuses, one line for each config.
+let env.core.(
+  effect.(attempt, diverge, fail, log, state),
+  failure.(oom),
+  mem.(alloc, ref),
+  option.(none, some),
+  result.(err, ok),
+  text.(str, string),
+)
+let env.std.(list, testing.(expect, it, suite))
+let env.package.config.(refusal, refused, request_of)
+
+let told : str -> string / state, alloc, diverge, fail oom :=
+  | source -> match with (attempt refusal) (request_of source) with
+    | err (refused why) -> why
+    | ok r -> (
+      let name := match ref r.hostname with
+        | some n -> string.view n
+        | none   -> "-";
+      "${name}, flags ${r.flags}, maps ${r.uid_map} and ${r.gid_map}, runs as ${r.uid} ${r.gid}, ${list.size r.args} args, ${list.size r.env} env, in ${r.cwd}"
+    )
+
+let config : str -> str -> str -> string / state, alloc, diverge, fail oom :=
+  | top process linux ->
+    "{\"ociVersion\":\"1.2.1\",\"root\":{\"path\":\"/\"},${top}\"process\":{\"cwd\":\"/\",\"noNewPrivileges\":true,${process}\"user\":{\"uid\":0,\"gid\":0}},\"linux\":{${linux}\"uidMappings\":[{\"containerID\":0,\"hostID\":5,\"size\":9}],\"gidMappings\":[{\"containerID\":0,\"hostID\":6,\"size\":9}]}}"
+
+let args := "\"args\":[\"/bin/sh\",\"-c\"],"
+
+let both := "\"namespaces\":[{\"type\":\"user\"},{\"type\":\"uts\"}],"
+
+let main :=
+  | () -> with suite
+    with it "a name and two arguments"
+      expect (
+        told (string.view (config "\"hostname\":\"inside\"," args both))
+      ) "inside, flags 335544320, maps 0 5 9 and 0 6 9, runs as 0 0, 2 args, 0 env, in /"
+    with it "a network and no name"
+      expect (
+        told (
+          string.view (
+            config
+              "" "\"env\":[\"A=1\"],\"args\":[\"/bin/sh\"],"
+              "\"namespaces\":[{\"type\":\"network\"},{\"type\":\"user\"}],"
+          )
+        )
+      ) "-, flags 1342177280, maps 0 5 9 and 0 6 9, runs as 0 0, 1 args, 1 env, in /"
+    with it "names of a later version"
+      expect (
+        told (string.view (config "\"new_in_1.9\":1,\"mounts\":[]," args both))
+      ) "-, flags 335544320, maps 0 5 9 and 0 6 9, runs as 0 0, 2 args, 0 env, in /"
+    with it "a name without uts"
+      expect (
+        told (
+          string.view (
+            config "\"hostname\":\"x\"," args "\"namespaces\":[{\"type\":\"user\"}],"
+          )
+        )
+      ) "hostname needs a uts namespace"
+    with it "no user namespace"
+      expect (
+        told (string.view (config "" args "\"namespaces\":[{\"type\":\"uts\"}],"))
+      ) "linux.namespaces has no user"
+    with it "two user namespaces"
+      expect (
+        told (
+          string.view (
+            config "" args "\"namespaces\":[{\"type\":\"user\"},{\"type\":\"user\"}],"
+          )
+        )
+      ) "linux.namespaces has user twice"
+    with it "a namespace by path"
+      expect (
+        told (
+          string.view (
+            config "" args "\"namespaces\":[{\"type\":\"user\",\"path\":\"/x\"}],"
+          )
+        )
+      ) "a namespace with a path is not supported"
+    with it "a namespace of another type"
+      expect (
+        told (
+          string.view (
+            config "" args "\"namespaces\":[{\"type\":\"user\"},{\"type\":\"cgroup\"}],"
+          )
+        )
+      ) "a namespace of this type is not supported"
+    with it "hooks"
+      expect (
+        told (string.view (config "\"hooks\":{\"prestart\":[{}]}," args both))
+      ) "hooks is not supported"
+    with it "seccomp"
+      expect (
+        told (
+          string.view (
+            config
+              "" args
+              "\"seccomp\":{\"defaultAction\":\"x\"},\"namespaces\":[{\"type\":\"user\"}],"
+          )
+        )
+      ) "seccomp is not supported"
+    with it "no program"
+      expect (
+        told (string.view (config "" "\"args\":[]," both))
+      ) "process.args has no program"
+    with it "a program without its directory"
+      expect (
+        told (string.view (config "" "\"args\":[\"sh\"]," both))
+      ) "process.args[0] does not start with /"
+    with it "a zero byte"
+      expect (
+        told (string.view (config "" "\"args\":[\"/bin/sh\\u0000x\"]," both))
+      ) "process.args has a zero byte"
+    with it "a number as an argument"
+      expect (
+        told (string.view (config "" "\"args\":[\"/bin/sh\",1]," both))
+      ) "process.args has something that is no text"
+    with it "a terminal"
+      expect (
+        told (string.view (config "" "\"terminal\":true,\"args\":[\"/bin/sh\"]," both))
+      ) "terminal is not supported"
+    with it "no JSON"
+      expect (told "{") "stops to be JSON at byte 1"
+    with it "nothing in it"
+      expect (told "{}") "ociVersion is missing"

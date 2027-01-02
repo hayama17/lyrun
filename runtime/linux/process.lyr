@@ -1,0 +1,81 @@
+// The life of a process: clone, kill and exit.
+let env.core.(
+  effect.(fail),
+  mem.(mut),
+  num.(i32, i64, u32, u64),
+  ptr.(ptr, ptr_mut, unsafe),
+  universe.(type),
+)
+let env.package.(linux.abi.(linux), linux.trouble.(checked, done, trouble))
+
+// The clone of C wants a stack and a function. This one goes on from here, as fork does. The
+// symbol could make any call, so it stays in this module.
+let c_syscall : i64 -> u64 -> u64 -> u64 -> u64 -> u64 -> i64 / unsafe := foreign (
+  symbol := "syscall",
+  ..linux
+)
+
+let c_waitpid : i32 -> ptr_mut i32 -> i32 -> i32 / unsafe := foreign (
+  symbol := "waitpid",
+  ..linux
+)
+
+let c_kill : i32 -> i32 -> i32 / unsafe := foreign (symbol := "kill", ..linux)
+
+let c_exit : u32 -> i64 / unsafe := foreign (symbol := "_exit", ..linux)
+
+let c_signal : u32 -> u64 -> u64 / unsafe := foreign (symbol := "signal", ..linux)
+
+let {pub} child : type 0 := (
+  | child_with i32
+)
+
+let {pub} born := (
+  | i_am_new
+  | parent_of child
+)
+
+// SIGCHLD, 17, tells the parent of the end.
+let {pub} clone : u64 -> born / unsafe, fail trouble :=
+  | flags -> match checked (c_syscall 56 (flags + 17) 0 0 0 0) with
+    | 0   -> i_am_new
+    | pid -> parent_of (child_with (i32 (pid & 0x7fffffff)))
+
+// Its number, for /proc.
+let {pub} name_of : child -> i32 :=
+  | (child_with pid) -> pid
+
+// Waits for the end, and gives the status.
+let {pub} ended : child -> i32 / unsafe, fail trouble :=
+  | (child_with pid) -> (
+    let status := mut (i32 0);
+    done (i64 (c_waitpid pid (ptr.from_mut status) 0));
+    (status >> 8) & 255
+  )
+
+let {pub} kill : child -> () / unsafe, fail trouble :=
+  | (child_with pid) -> (
+    done (i64 (c_kill pid 9));
+    let _ := ended (child_with pid);
+    ()
+  )
+
+let {pub} end_here : u32 -> () / unsafe :=
+  | status -> (
+    let _ := c_exit status;
+    ()
+  )
+
+// Telling something to nobody is trouble then, and not the end of the process.
+let {pub} ignore_sigpipe : () -> () / unsafe :=
+  | () -> (
+    let _ := c_signal 13 1;
+    ()
+  )
+
+// execve would hand on that the signal is ignored.
+let {pub} restore_sigpipe : () -> () / unsafe :=
+  | () -> (
+    let _ := c_signal 13 0;
+    ()
+  )

@@ -1,0 +1,49 @@
+// Namespaces that are held open, and what Linux says about them.
+let env.core.(
+  bool.(bool, false, true),
+  effect.(attempt, diverge, fail),
+  num.(i32, i64, u64),
+  ptr.(unsafe),
+  result.(err, ok),
+  text.(str),
+  universe.(type),
+)
+let env.package.(
+  linux.abi.(linux),
+  linux.memory.(text_at),
+  linux.stat.(key, key_of),
+  linux.trouble.(done, trouble, of_linux),
+)
+
+let c_open : u64 -> i32 -> i32 / unsafe := foreign (symbol := "open", ..linux)
+
+let c_ioctl : i32 -> u64 -> i32 / unsafe := foreign (symbol := "ioctl", ..linux)
+
+// The descriptor stays open, so that Linux gives its number and its inode to nobody else.
+let {pub} space : type 0 := (
+  | space_at i32
+)
+
+let {pub} space_of : str -> space / unsafe, diverge, fail trouble :=
+  | path -> held (c_open (text_at path) 0x80000)
+
+let held : i32 -> space / unsafe, fail trouble :=
+  | fd -> (
+    done (i64 fd);
+    space_at fd
+  )
+
+let {pub} identity : space -> key / unsafe, fail trouble :=
+  | (space_at fd) -> key_of fd
+
+// The user namespace that owns another one, by NS_GET_USERNS.
+let {pub} owner_of : space -> space / unsafe, fail trouble :=
+  | (space_at fd) -> held (c_ioctl fd 0xb701)
+
+// Whether NS_GET_PARENT shows the parent of a user namespace. Linux says EPERM if that
+// parent is not where the caller is, nor under it. Any other error says nothing.
+let {pub} parent_shown : space -> bool / unsafe, fail trouble :=
+  | (space_at fd) -> match with (attempt trouble) (held (c_ioctl fd 0xb702)) with
+    | ok _             -> true
+    | err (of_linux 1) -> false
+    | err e            -> fail e

@@ -19,7 +19,7 @@ let env.package.runtime.(
   programs.(
     instruction, spawn, write_maps, hear_ready, publish, kill_child, hear_born,
     hear_mapped, check_name, set_name, say_ready, hear_published, take_permit,
-    lock_down, run, find_child, claim_permit, send_permit, give_up,
+    lock_down, run, find_child, claim_permit, send_permit, hear_run, give_up,
   ),
   together.(rules),
 )
@@ -58,7 +58,7 @@ let {pub} does :=
         writes w a b
       ) (waits a b) (waits a b) (waits a b) (waits a b) (waits a b) (waits a b) (
         waits a b
-      ) (waits a b) (waits a b) i
+      ) (waits a b) (waits a b) (waits a b) i
 
 let {pub} machine_rules :
   ∀ {s : type 0} (waits : s -> s -> type 0)
@@ -119,7 +119,7 @@ let {pub} machine_rules :
                 | (h : waits a b) -> h
               ) (| (h : waits a b) -> h) (| (h : waits a b) -> h) (
                 | (h : waits a b) -> h
-              ) (| (h : waits a b) -> h) i,
+              ) (| (h : waits a b) -> h) (| (h : waits a b) -> h) i,
           makes :=
             | (w : process) (i : instruction) (a b : s)
               (d : does waits starts writes checks w i a b)
@@ -281,6 +281,13 @@ let makes_confined :
             | (d : waits a b) ->
               absurd (
                 either (
+                  hears (role_of w) hear_run (confined r) = true
+                ) (role_inside inside r b)
+              )
+          ) (
+            | (d : waits a b) ->
+              absurd (
+                either (
                   hears (role_of w) give_up (confined r) = true
                 ) (role_inside inside r b)
               )
@@ -421,6 +428,13 @@ let makes_checked :
             | (d : waits a b) ->
               absurd (
                 either (
+                  hears (role_of w) hear_run (checked r) = true
+                ) (role_inside vouched r b)
+              )
+          ) (
+            | (d : waits a b) ->
+              absurd (
+                either (
                   hears (role_of w) give_up (checked r) = true
                 ) (role_inside vouched r b)
               )
@@ -511,6 +525,8 @@ let told_is_given :
           nothing_told f (gives me claim_permit f = true)
         ) (
           nothing_told f (gives me send_permit f = true)
+        ) (
+          nothing_told f (gives me hear_run f = true)
         ) (nothing_told f (gives me give_up f = true)) i
 
 let nothing_told : ∀ (f : fact) (claim : type 0) -> nothing f = true -> claim := opaque

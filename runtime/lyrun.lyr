@@ -1,0 +1,71 @@
+// lyrun create ID BUNDLE
+// lyrun start ID
+let env.core.(
+  array.(slice),
+  bool.(bool, decide_bool, false, true),
+  effect.(attempt, diverge, effect, fail, state),
+  failure.(oom),
+  mem.(alloc, ref),
+  num.(u8, u32),
+  ptr.(unsafe),
+  result.(err, ok),
+  text.(str, string),
+)
+let env.std.(fs, host.(reason))
+let env.package.(
+  config.(refusal, refused, request_of),
+  creator.(create),
+  report.(no),
+  linux.process.(end_here),
+  starter.(start),
+  linux.trouble.(trouble, why),
+)
+
+let main :=
+  | () -> (
+    let _ := with unsafe;
+    match with (attempt oom) (asked ()) with
+      | ok status -> end_here status
+      | err _     -> end_here (no "no memory")
+  )
+
+let changes : effect := (io, fs.read, fs.write, state, alloc, unsafe, diverge, fail oom)
+
+// Lyren has no arguments in a Linux program that calls C. The first is the name of lyrun.
+let asked : () -> u32 / changes :=
+  | () -> match fs.read_to_string "/proc/self/cmdline" with
+    | err cause -> no "lyrun: no arguments: ${reason cause}"
+    | ok all    -> match string.view all with
+      | "${_}\0${given}" -> does given
+      | _                -> does ""
+
+// A zero ends each argument. A bundle with one in it would be two of them.
+let does : str -> u32 / changes :=
+  | "create\0${_}\0${_}\0${_}\0"               -> usage ()
+  | "create\0${id}\0${bundle}\0" when is_id id -> created id bundle
+  | "start\0${id}\0" when is_id id             -> start id
+  | _                                          -> usage ()
+
+let usage : () -> u32 / io, alloc :=
+  | () -> no "usage: lyrun create ID BUNDLE, or lyrun start ID"
+
+let created : str -> str -> u32 / changes :=
+  | id bundle -> match fs.read_to_string "${bundle}/config.json" with
+    | err cause -> no "lyrun: config.json: ${reason cause}"
+    | ok source -> match with (attempt refusal) (request_of (string.view source)) with
+      | err (refused what) -> no "lyrun: config.json: ${what}"
+      | ok wanted -> match with (attempt trouble) (create id wanted) with
+        | ok status -> status
+        | err e     -> no "lyrun: create: ${why e}"
+
+// It becomes the name of a directory, so neither a / nor a dot in front.
+let is_id : str -> bool :=
+  | ".${_}" -> false
+  | id -> decide_bool (0 < str.len id ∧ str.len id ≤ 255) ∧ all_plain (str.bytes id) 0
+
+let all_plain : ref (slice u8) -> u32 -> bool :=
+  | b i when i < slice.len b -> match b[i] with
+    | c when c - 48 < 10 ∨ c - 65 < 26 ∨ c - 97 < 26 -> all_plain b (i + 1)
+    | c when c = 43 ∨ c = 45 ∨ c = 46 ∨ c = 95       -> all_plain b (i + 1)
+    | _                                              -> false
+  | _ _ -> true

@@ -1,0 +1,62 @@
+// Why something was not done.
+let env.core.(
+  effect.(fail),
+  failure.(oom),
+  mem.(alloc, mut),
+  num.(i64, u32, u64),
+  ptr.(ptr, ptr_mut, unsafe),
+  result.(err, ok, result),
+  text.(string),
+)
+let env.std.host.(io_error, reason)
+let env.package.linux.abi.(linux)
+
+let c_errno : () -> u64 / unsafe := foreign (symbol := "__errno_location", ..linux)
+
+let c_read_errno : ptr_mut u32 -> u64 -> u64 -> u64 / unsafe := foreign (
+  symbol := "memcpy",
+  ..linux
+)
+
+let {pub} trouble := (
+  | of_linux u32
+  | of_file  io_error
+  | ended_early
+  | not_its_own
+  | not_my_part
+  | no_fifo
+  | not_private
+  | id_taken
+  | no_memory
+)
+
+let {pub} why : trouble -> string / alloc, fail oom :=
+  | of_linux n  -> "error ${n} of Linux"
+  | of_file e   -> reason e
+  | ended_early -> "the other process ended before it answered"
+  | not_its_own -> "the host name is not the container's own"
+  | not_my_part -> "this process has no such instruction"
+  | no_fifo     -> "this is no FIFO"
+  | not_private -> "/run/lyrun is no directory that only its user can write"
+  | id_taken    -> "there is a container with this ID"
+  | no_memory   -> "there is no memory"
+
+// What a function of C gave, if that is no error.
+let {pub} checked : i64 -> i64 / unsafe, fail trouble :=
+  | got when 0 ≤ got -> got
+  | _ -> (
+    let n := mut (u32 0);
+    let _ := c_read_errno (ptr.from_mut n) (c_errno ()) 4;
+    fail (of_linux n)
+  )
+
+let {pub} done : i64 -> () / unsafe, fail trouble :=
+  | got -> (
+    let _ := checked got;
+    ()
+  )
+
+// The same for what env.std.fs gives.
+let {pub} filed : result () io_error -> () / fail trouble :=
+  | ok _  -> ()
+  | err e -> fail (of_file e)

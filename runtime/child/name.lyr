@@ -1,0 +1,46 @@
+// The only way to sethostname. It asks for an own_name, and only a yes of may_rename makes
+// one. So no program, no config and no mistake elsewhere gets to the call without the check.
+let env.core.(
+  bool.(bool, false, true),
+  effect.(diverge, fail),
+  num.(i32, i64, u64),
+  ptr.(unsafe),
+  text.(str),
+  universe.(type),
+)
+let env.package.(
+  linux.abi.(linux),
+  linux.memory.(text_at),
+  linux.namespace.(identity, owner_of, parent_shown, space, space_of),
+  linux.stat.(same),
+  linux.trouble.(done, not_its_own, trouble),
+)
+let env.deps.linux.runtime.decisions.rename.(may_rename)
+
+// Lyren lets one module of a program bind a symbol of C, so nobody else can have this one.
+let c_sethostname : u64 -> u64 -> i32 / unsafe := foreign (
+  symbol := "sethostname",
+  ..linux
+)
+
+// It may be kept and used again: what it stands for lasts, see it_lasts in
+// proof/linux/runtime/decisions/lasting.lyr.
+let {super} own_name : type 0 := (
+  | checked
+)
+
+// maker is the user namespace of create. Whatever Linux does not show is trouble, and never
+// an own_name.
+let {super} may_i_rename : space -> own_name / unsafe, diverge, fail trouble :=
+  | maker -> (
+    let m     := identity maker;
+    let own   := identity (space_of "/proc/self/ns/user");
+    let owner := identity (owner_of (space_of "/proc/self/ns/uts"));
+    let below := parent_shown maker;
+    match may_rename same (| a b -> a ∧ b) (| a -> ¬a) m own owner below with
+      | true  -> checked
+      | false -> fail not_its_own
+  )
+
+let {super} rename_myself : own_name -> str -> () / unsafe, diverge, fail trouble :=
+  | checked name -> done (i64 (c_sethostname (text_at name) (u64 (str.len name))))

@@ -1,0 +1,83 @@
+// The directory of a container, where create, its child and start meet.
+//
+// go       the FIFO for the permit: start tells one byte, and the child waits for it
+// outcome  the FIFO for what became of run, see child.lyr
+// permit   the shelf: create makes it, and one start renames it to claimed
+let env.core.(
+  bool.(false, true),
+  effect.(attempt, diverge, fail),
+  failure.(oom),
+  mem.(alloc, ref),
+  num.(i32, u32, u64),
+  ptr.(unsafe),
+  result.(err, ok),
+  text.(str, string),
+)
+let env.std.(fs, host.(taken))
+let env.package.(
+  linux.abi.(linux),
+  linux.line.(make_fifo),
+  linux.memory.(text_at),
+  linux.stat.(private_directory),
+  linux.trouble.(filed, id_taken, not_private, of_file, trouble),
+)
+
+// env.std.fs cannot say who may write to a new directory. Below /run/lyrun that does not
+// matter.
+let c_mkdir : u64 -> u32 -> i32 / unsafe := foreign (symbol := "mkdir", ..linux)
+
+let {pub} home := (
+  place   : string,
+  go      : string,
+  outcome : string,
+  permit  : string,
+  claimed : string,
+)
+
+let {pub} home_of : str -> home / alloc, fail oom :=
+  | id ->
+    home (
+      place   := "/run/lyrun/${id}",
+      go      := "/run/lyrun/${id}/go",
+      outcome := "/run/lyrun/${id}/outcome",
+      permit  := "/run/lyrun/${id}/permit",
+      claimed := "/run/lyrun/${id}/claimed",
+    )
+
+// Who can take a permit or tell one starts a container, so nobody else may write there. A
+// directory can be made only once, so an ID is taken by one create.
+let {pub} make : ref home -> () / fs.read, fs.write, unsafe, diverge, fail trouble :=
+  | h -> (
+    let _ := c_mkdir (text_at "/run/lyrun") 448;
+    match private_directory "/run/lyrun" with
+      | true  -> ()
+      | false -> fail not_private;
+    match fs.create_dir h.place with
+      | ok _      -> ()
+      | err taken -> fail id_taken
+      | err e     -> fail (of_file e);
+    match with (attempt trouble) (make_fifos h) with
+      | ok _  -> ()
+      | err e -> (
+        forget h;
+        fail e
+      )
+  )
+
+let make_fifos : ref home -> () / unsafe, diverge, fail trouble :=
+  | h -> (
+    make_fifo (string.view h.go);
+    make_fifo (string.view h.outcome)
+  )
+
+let {pub} put_permit : ref home -> () / fs.write, fail trouble :=
+  | h -> filed (fs.create_new_text h.permit "")
+
+let {pub} claim_permit_in : ref home -> () / fs.write, fail trouble :=
+  | h -> filed (fs.rename h.permit h.claimed)
+
+let {pub} forget : ref home -> () / fs.read, fs.write :=
+  | h -> (
+    let _ := fs.remove_dir_all h.place;
+    ()
+  )

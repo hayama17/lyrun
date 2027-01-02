@@ -9,7 +9,7 @@ let env.core.(
 let env.package.runtime.(
   acting.(does),
   hostname.(start_program),
-  moment.(child_goes_on, create_goes_on, first_start, moment, start_goes_on),
+  moment.(child_goes_on, create_goes_on, first_start, moment, start_goes_on, wait_left),
   permit.(child_process, creator_process, held, on_shelf, process, starter_process),
   program.(ends, then),
   programs.(
@@ -60,9 +60,9 @@ let {pub} until_sent :
           ),
         )
       ) (
-        first_start (then (send_permit, give_up, ends)) (
+        first_start (then (send_permit, give_up, wait_left)) (
           first_start (
-            then (claim_permit, give_up, then (send_permit, give_up, ends))
+            then (claim_permit, give_up, then (send_permit, give_up, wait_left))
           ) (| (k : nat) -> start_program)
         )
       ) (held (starter_process 0)) false
@@ -109,7 +109,7 @@ let {pub} until_sent :
               )
             ) (
               first_start (
-                then (claim_permit, give_up, then (send_permit, give_up, ends))
+                then (claim_permit, give_up, then (send_permit, give_up, wait_left))
               ) (| (k : nat) -> start_program)
             ) (on_shelf) false
           )
@@ -126,9 +126,9 @@ let {pub} until_sent :
                 ),
               )
             ) (
-              first_start (then (send_permit, give_up, ends)) (
+              first_start (then (send_permit, give_up, wait_left)) (
                 first_start (
-                  then (claim_permit, give_up, then (send_permit, give_up, ends))
+                  then (claim_permit, give_up, then (send_permit, give_up, wait_left))
                 ) (| (k : nat) -> start_program)
               )
             ) (held (starter_process 0)) false
@@ -164,7 +164,7 @@ let {pub} until_sent :
                 )
               ) (
                 first_start (
-                  then (claim_permit, give_up, then (send_permit, give_up, ends))
+                  then (claim_permit, give_up, then (send_permit, give_up, wait_left))
                 ) (| (k : nat) -> start_program)
               ) (on_shelf) false
             )
@@ -348,7 +348,7 @@ let {pub} until_sent :
             ) (| (k : nat) -> start_program) (
               find_child,
               give_up,
-              then (claim_permit, give_up, then (send_permit, give_up, ends)),
+              then (claim_permit, give_up, then (send_permit, give_up, wait_left)),
             ) (on_shelf) (on_shelf) false refl (same c) refl refl,
           ),
           start_goes_on waits (
@@ -365,11 +365,11 @@ let {pub} until_sent :
             )
           ) (
             first_start (
-              then (claim_permit, give_up, then (send_permit, give_up, ends))
+              then (claim_permit, give_up, then (send_permit, give_up, wait_left))
             ) (| (k : nat) -> start_program)
           ) (
             claim_permit,
             give_up,
-            then (send_permit, give_up, ends),
+            then (send_permit, give_up, wait_left),
           ) (on_shelf) (held (starter_process 0)) false refl (same c) refl (refl, refl),
         )

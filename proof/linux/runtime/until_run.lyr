@@ -9,7 +9,7 @@ let env.core.(
 let env.package.runtime.(
   acting.(does),
   hostname.(start_program),
-  moment.(child_goes_on, first_start, moment, start_goes_on),
+  moment.(child_goes_on, first_start, moment, start_goes_on, wait_left),
   permit.(
     child_process, creator_process, held, on_its_way, process, spent, starter_process,
   ),
@@ -42,19 +42,19 @@ let {pub} until_run :
           ),
         )
       ) (
-        first_start (then (send_permit, give_up, ends)) (
+        first_start (then (send_permit, give_up, wait_left)) (
           first_start (
-            then (claim_permit, give_up, then (send_permit, give_up, ends))
+            then (claim_permit, give_up, then (send_permit, give_up, wait_left))
           ) (| (k : nat) -> start_program)
         )
       ) (held (starter_process 0)) false
     ) ->
     history waits (does waits starts writes checks) first (
       moment c told_run (ends) (ends) (
-        first_start (ends) (
-          first_start (then (send_permit, give_up, ends)) (
+        first_start (wait_left) (
+          first_start (then (send_permit, give_up, wait_left)) (
             first_start (
-              then (claim_permit, give_up, then (send_permit, give_up, ends))
+              then (claim_permit, give_up, then (send_permit, give_up, wait_left))
             ) (| (k : nat) -> start_program)
           )
         )
@@ -78,9 +78,9 @@ let {pub} until_run :
               ),
             )
           ) (
-            first_start (then (send_permit, give_up, ends)) (
+            first_start (then (send_permit, give_up, wait_left)) (
               first_start (
-                then (claim_permit, give_up, then (send_permit, give_up, ends))
+                then (claim_permit, give_up, then (send_permit, give_up, wait_left))
               ) (| (k : nat) -> start_program)
             )
           ) (held (starter_process 0)) false
@@ -91,10 +91,10 @@ let {pub} until_run :
         } {start := first} {
           now := (
             moment c told_lock_down (ends) (then (run, give_up, ends)) (
-              first_start (ends) (
-                first_start (then (send_permit, give_up, ends)) (
+              first_start (wait_left) (
+                first_start (then (send_permit, give_up, wait_left)) (
                   first_start (
-                    then (claim_permit, give_up, then (send_permit, give_up, ends))
+                    then (claim_permit, give_up, then (send_permit, give_up, wait_left))
                   ) (| (k : nat) -> start_program)
                 )
               )
@@ -103,10 +103,10 @@ let {pub} until_run :
         } {
           next := (
             moment c told_run (ends) (ends) (
-              first_start (ends) (
-                first_start (then (send_permit, give_up, ends)) (
+              first_start (wait_left) (
+                first_start (then (send_permit, give_up, wait_left)) (
                   first_start (
-                    then (claim_permit, give_up, then (send_permit, give_up, ends))
+                    then (claim_permit, give_up, then (send_permit, give_up, wait_left))
                   ) (| (k : nat) -> start_program)
                 )
               )
@@ -120,10 +120,14 @@ let {pub} until_run :
               moment c told_take_permit (ends) (
                 then (lock_down, give_up, then (run, give_up, ends))
               ) (
-                first_start (ends) (
-                  first_start (then (send_permit, give_up, ends)) (
+                first_start (wait_left) (
+                  first_start (then (send_permit, give_up, wait_left)) (
                     first_start (
-                      then (claim_permit, give_up, then (send_permit, give_up, ends))
+                      then (
+                        claim_permit,
+                        give_up,
+                        then (send_permit, give_up, wait_left),
+                      )
                     ) (| (k : nat) -> start_program)
                   )
                 )
@@ -132,10 +136,14 @@ let {pub} until_run :
           } {
             next := (
               moment c told_lock_down (ends) (then (run, give_up, ends)) (
-                first_start (ends) (
-                  first_start (then (send_permit, give_up, ends)) (
+                first_start (wait_left) (
+                  first_start (then (send_permit, give_up, wait_left)) (
                     first_start (
-                      then (claim_permit, give_up, then (send_permit, give_up, ends))
+                      then (
+                        claim_permit,
+                        give_up,
+                        then (send_permit, give_up, wait_left),
+                      )
                     ) (| (k : nat) -> start_program)
                   )
                 )
@@ -153,10 +161,14 @@ let {pub} until_run :
                     then (lock_down, give_up, then (run, give_up, ends)),
                   )
                 ) (
-                  first_start (ends) (
-                    first_start (then (send_permit, give_up, ends)) (
+                  first_start (wait_left) (
+                    first_start (then (send_permit, give_up, wait_left)) (
                       first_start (
-                        then (claim_permit, give_up, then (send_permit, give_up, ends))
+                        then (
+                          claim_permit,
+                          give_up,
+                          then (send_permit, give_up, wait_left),
+                        )
                       ) (| (k : nat) -> start_program)
                     )
                   )
@@ -167,10 +179,14 @@ let {pub} until_run :
                 moment c told_take_permit (ends) (
                   then (lock_down, give_up, then (run, give_up, ends))
                 ) (
-                  first_start (ends) (
-                    first_start (then (send_permit, give_up, ends)) (
+                  first_start (wait_left) (
+                    first_start (then (send_permit, give_up, wait_left)) (
                       first_start (
-                        then (claim_permit, give_up, then (send_permit, give_up, ends))
+                        then (
+                          claim_permit,
+                          give_up,
+                          then (send_permit, give_up, wait_left),
+                        )
                       ) (| (k : nat) -> start_program)
                     )
                   )
@@ -192,13 +208,13 @@ let {pub} until_run :
                       ),
                     )
                   ) (
-                    first_start (ends) (
-                      first_start (then (send_permit, give_up, ends)) (
+                    first_start (wait_left) (
+                      first_start (then (send_permit, give_up, wait_left)) (
                         first_start (
                           then (
                             claim_permit,
                             give_up,
-                            then (send_permit, give_up, ends),
+                            then (send_permit, give_up, wait_left),
                           )
                         ) (| (k : nat) -> start_program)
                       )
@@ -214,13 +230,13 @@ let {pub} until_run :
                       then (lock_down, give_up, then (run, give_up, ends)),
                     )
                   ) (
-                    first_start (ends) (
-                      first_start (then (send_permit, give_up, ends)) (
+                    first_start (wait_left) (
+                      first_start (then (send_permit, give_up, wait_left)) (
                         first_start (
                           then (
                             claim_permit,
                             give_up,
-                            then (send_permit, give_up, ends),
+                            then (send_permit, give_up, wait_left),
                           )
                         ) (| (k : nat) -> start_program)
                       )
@@ -243,12 +259,12 @@ let {pub} until_run :
                         ),
                       )
                     ) (
-                      first_start (then (send_permit, give_up, ends)) (
+                      first_start (then (send_permit, give_up, wait_left)) (
                         first_start (
                           then (
                             claim_permit,
                             give_up,
-                            then (send_permit, give_up, ends),
+                            then (send_permit, give_up, wait_left),
                           )
                         ) (| (k : nat) -> start_program)
                       )
@@ -267,13 +283,13 @@ let {pub} until_run :
                         ),
                       )
                     ) (
-                      first_start (ends) (
-                        first_start (then (send_permit, give_up, ends)) (
+                      first_start (wait_left) (
+                        first_start (then (send_permit, give_up, wait_left)) (
                           first_start (
                             then (
                               claim_permit,
                               give_up,
-                              then (send_permit, give_up, ends),
+                              then (send_permit, give_up, wait_left),
                             )
                           ) (| (k : nat) -> start_program)
                         )
@@ -295,15 +311,19 @@ let {pub} until_run :
                       ),
                     )
                   ) (
-                    first_start (then (send_permit, give_up, ends)) (
+                    first_start (then (send_permit, give_up, wait_left)) (
                       first_start (
-                        then (claim_permit, give_up, then (send_permit, give_up, ends))
+                        then (
+                          claim_permit,
+                          give_up,
+                          then (send_permit, give_up, wait_left),
+                        )
                       ) (| (k : nat) -> start_program)
                     )
                   ) (
                     send_permit,
                     give_up,
-                    ends,
+                    wait_left,
                   ) (
                     held (starter_process 0)
                   ) (on_its_way) false refl (same c) refl refl,
@@ -311,10 +331,14 @@ let {pub} until_run :
                 child_goes_on waits (
                   does waits starts writes checks
                 ) c c told_send_permit (ends) (
-                  first_start (ends) (
-                    first_start (then (send_permit, give_up, ends)) (
+                  first_start (wait_left) (
+                    first_start (then (send_permit, give_up, wait_left)) (
                       first_start (
-                        then (claim_permit, give_up, then (send_permit, give_up, ends))
+                        then (
+                          claim_permit,
+                          give_up,
+                          then (send_permit, give_up, wait_left),
+                        )
                       ) (| (k : nat) -> start_program)
                     )
                   )
@@ -331,10 +355,14 @@ let {pub} until_run :
               child_goes_on waits (
                 does waits starts writes checks
               ) c c told_hear_published (ends) (
-                first_start (ends) (
-                  first_start (then (send_permit, give_up, ends)) (
+                first_start (wait_left) (
+                  first_start (then (send_permit, give_up, wait_left)) (
                     first_start (
-                      then (claim_permit, give_up, then (send_permit, give_up, ends))
+                      then (
+                        claim_permit,
+                        give_up,
+                        then (send_permit, give_up, wait_left),
+                      )
                     ) (| (k : nat) -> start_program)
                   )
                 )
@@ -347,10 +375,10 @@ let {pub} until_run :
             child_goes_on waits (
               does waits starts writes checks
             ) c c told_take_permit (ends) (
-              first_start (ends) (
-                first_start (then (send_permit, give_up, ends)) (
+              first_start (wait_left) (
+                first_start (then (send_permit, give_up, wait_left)) (
                   first_start (
-                    then (claim_permit, give_up, then (send_permit, give_up, ends))
+                    then (claim_permit, give_up, then (send_permit, give_up, wait_left))
                   ) (| (k : nat) -> start_program)
                 )
               )
@@ -363,10 +391,10 @@ let {pub} until_run :
           child_goes_on waits (
             does waits starts writes checks
           ) c c told_lock_down (ends) (
-            first_start (ends) (
-              first_start (then (send_permit, give_up, ends)) (
+            first_start (wait_left) (
+              first_start (then (send_permit, give_up, wait_left)) (
                 first_start (
-                  then (claim_permit, give_up, then (send_permit, give_up, ends))
+                  then (claim_permit, give_up, then (send_permit, give_up, wait_left))
                 ) (| (k : nat) -> start_program)
               )
             )

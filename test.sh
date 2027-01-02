@@ -20,7 +20,8 @@ pass "proof holds" "$LYR" check --dependent proof/launch.lyr
 sed 's/: launch_transition confined running/: launch_transition rooted running/' proof/launch.lyr >"$work/hole.lyr"
 refuse "proof fails if exec may skip confine" "error[E37]" "$LYR" check --dependent "$work/hole.lyr"
 
-cp runtime/steps.lyr "$work"
+# Apart from the package in runtime/, where they would have other names.
+cp runtime/steps.lyr runtime/main.lyr "$work"
 pass "UTS proofs" bash proof/uts/check.sh
 pass "Linux model" bash proof/linux/check.sh
 
@@ -37,8 +38,8 @@ misuse "stage used twice" "An earlier use moved a" \
 misuse "stage left unused" "A linear value is left unused" \
   "isolate, pivot" "    let a := pivot (isolate ())\n    0"
 
-pass "check of the name" bash runtime/tests/check.sh
-pass "build" "$LYR" build --target x64_linux runtime/steps.lyr runtime/main.lyr --out out/lyrun.o
+pass "create and start" bash runtime/tests/check.sh
+pass "build" "$LYR" build --target x64_linux "$work/steps.lyr" "$work/main.lyr" --out out/lyrun.o
 [ $failed = 0 ] || exit 1
 container run --rm --arch amd64 --cap-add ALL -v "$PWD:/w" alpine:3.22 sh /w/runtime/check.sh || exit 1
 container run --rm --arch arm64 --rosetta --cap-add ALL -v "$PWD:/w" alpine:3.22 sh /w/runtime/observe.sh

@@ -1,0 +1,212 @@
+// What lyrun takes from a config.json. Everything of the OCI specification that it cannot do
+// is refused with a reason, and names that the specification does not have are ignored.
+let env.core.(
+  bool.(bool, false, true),
+  effect.(attempt, diverge, effect, fail, state),
+  failure.(oom),
+  mem.(alloc, ref),
+  num.(u32, u64),
+  option.(none, option, some),
+  result.(err, ok),
+  text.(str, string),
+)
+let env.std.(list, list.(cons, list, nil))
+let env.package.json.(
+  flag, items, member, members, null, parse, stray, stray_at, text, tree, whole,
+)
+
+let {pub} request := (
+  hostname : option string,
+  flags    : u64,
+  uid_map  : string,
+  gid_map  : string,
+  uid      : u32,
+  gid      : u32,
+  args     : list string,
+  env      : list string,
+  cwd      : string,
+)
+
+// Why a config is refused.
+let {pub} refusal := (
+  | refused string
+)
+
+let may_refuse : effect := (alloc, fail oom, fail refusal)
+
+let {pub} request_of : str -> request / state, alloc, diverge, fail oom, fail refusal :=
+  | source -> match with (attempt stray) (parse source) with
+    | err (stray_at i) -> fail (refused "stops to be JSON at byte ${i}")
+    | ok c             -> from_json (ref c)
+
+let no : str -> str -> a / may_refuse :=
+  | what why -> fail (said what why)
+
+// Apart from no, which is there once for each type that it stands for: the compiler runs out
+// of steps if each of them makes a text.
+let said : str -> str -> refusal / alloc, fail oom :=
+  | what why -> refused "${what} ${why}"
+
+let from_json : ref tree -> request / may_refuse :=
+  | c -> (
+    none_of c "domainname";
+    none_of c "hooks";
+    let version := the_text "ociVersion" c;
+    match version with
+      | "1.${_}" -> ()
+      | _        -> no "ociVersion" "is not 1.x";
+    let linux   := the "linux"   c;
+    let process := the "process" c;
+    let user    := the "user"    process;
+    none_of_these
+      linux
+      "cgroupsPath devices intelRdt maskedPaths memoryPolicy mountLabel netDevices personality readonlyPaths resources rootfsPropagation seccomp sysctl timeOffsets";
+    none_of_these
+      process
+      "apparmorProfile capabilities execCPUAffinity ioPriority oomScoreAdj rlimits scheduler selinuxLabel terminal";
+    none_of_these user "additionalGids umask";
+    // shortcut: no root file system and no mounts, until stage 3 of docs/runtime-plan.md.
+    none_of c "mounts";
+    match the_text "path" (the "root" c) with
+      | "/" -> ()
+      | _   -> no "root.path" "is not /, and another root is not supported yet";
+    match member "noNewPrivileges" process with
+      | some (flag true) -> ()
+      | _                -> no "process.noNewPrivileges" "is not true";
+    let kinds := kinds_of (kinds ()) (the_items "namespaces" linux);
+    match kinds.user with
+      | true  -> ()
+      | false -> no "linux.namespaces" "has no user";
+    request (
+      hostname := name_of kinds.uts c,
+      flags    := flags_of kinds.uts kinds.network,
+      uid_map  := the_map "uidMappings" linux,
+      gid_map  := the_map "gidMappings" linux,
+      uid      := the_number "uid" user,
+      gid      := the_number "gid" user,
+      args     := the_args (the_items "args" process),
+      env      := the_env process,
+      cwd      := a_path "process.cwd" (the_text "cwd" process),
+    )
+  )
+
+// A member that says nothing may stand there: null, false, and a list or an object without
+// anything in it.
+let none_of : ref tree -> str -> () / may_refuse :=
+  | c name -> match member name c with
+    | none                 -> ()
+    | some null            -> ()
+    | some (flag    false) -> ()
+    | some (items   nil)   -> ()
+    | some (members nil)   -> ()
+    | _                    -> no name "is not supported"
+
+// The names have a blank between them.
+let none_of_these : ref tree -> str -> () / may_refuse :=
+  | c "${name} ${later}" -> (
+    none_of c name;
+    none_of_these c later
+  )
+  | c name -> none_of c name
+
+let the : str -> ref {r} tree -> ref {r} tree / may_refuse :=
+  | name c -> match member name c with
+    | some x -> x
+    | none   -> no name "is missing"
+
+let the_items : str -> ref {r} tree -> ref {r} (list tree) / may_refuse :=
+  | name c -> match the name c with
+    | items xs -> xs
+    | _        -> no name "is no list"
+
+// C ends a text at a zero, so one inside would hide what comes after it.
+let the_text : str -> ref {r} tree -> str / may_refuse :=
+  | name c -> match the name c with
+    | text t -> without_zero name (string.view t)
+    | _      -> no name "is no text"
+
+let without_zero : str -> str -> str / may_refuse :=
+  | name "${_}\0${_}" -> no name "has a zero byte"
+  | _ t               -> t
+
+// 4294967295 says "no change" to setresuid.
+let the_number : str -> ref tree -> u32 / may_refuse :=
+  | name c -> match the name c with
+    | whole n when n < 4294967295 -> u32 n
+    | _                           -> no name "is no number that fits"
+
+let kinds := (
+  user    : bool := false,
+  uts     : bool := false,
+  network : bool := false,
+)
+
+let kinds_of : kinds -> ref (list tree) -> kinds / may_refuse :=
+  | seen nil -> seen
+  | seen (cons (n, rest)) -> (
+    let kind := the_text "type" n;
+    match member "path" n with
+      | none -> ()
+      | _    -> no "a namespace" "with a path is not supported";
+    kinds_of (
+      match (kind, seen.user, seen.uts, seen.network) with
+        | ("user", false, _, _)    -> (..seen, user    := true)
+        | ("uts", _, false, _)     -> (..seen, uts     := true)
+        | ("network", _, _, false) -> (..seen, network := true)
+        | ("user", _, _, _)        -> no "linux.namespaces" "has user twice"
+        | ("uts", _, _, _)         -> no "linux.namespaces" "has uts twice"
+        | ("network", _, _, _)     -> no "linux.namespaces" "has network twice"
+        | _                        -> no "a namespace" "of this type is not supported"
+    ) rest
+  )
+
+// What clone is asked for. The user namespace is always there.
+let flags_of : bool -> bool -> u64 :=
+  | uts network -> (
+    let a := match uts with
+      | true  -> 0x4000000
+      | false -> 0;
+    let b := match network with
+      | true  -> 0x40000000
+      | false -> 0;
+    0x10000000 + a + b
+  )
+
+let name_of : bool -> ref tree -> option string / may_refuse :=
+  | has_uts c -> match (member "hostname" c, has_uts) with
+    | (none, _)      -> none
+    | (some _, true) -> some "${the_text "hostname" c}"
+    | _              -> no "hostname" "needs a uts namespace"
+
+let the_map : str -> ref tree -> string / may_refuse :=
+  | name c -> match the_items name c with
+    | cons (m, nil) ->
+      "${the_number "containerID" m} ${the_number "hostID" m} ${the_number "size" m}"
+    | _             -> no name "has not one line"
+
+let the_args : ref (list tree) -> list string / may_refuse :=
+  | xs -> match xs with
+    | cons (text program, _) -> (
+      // shortcut: no search in PATH, until containerd calls lyrun in stage 5.
+      let _ := a_path "process.args[0]" (string.view program);
+      texts "process.args" xs
+    )
+    | _                      -> no "process.args" "has no program"
+
+let the_env : ref tree -> list string / may_refuse :=
+  | process -> match member "env" process with
+    | none            -> nil
+    | some (items xs) -> texts "process.env" xs
+    | _               -> no "env" "is no list"
+
+let texts : str -> ref (list tree) -> list string / may_refuse :=
+  | _ nil -> nil
+  | name (cons (text t, rest)) -> (
+    let one := "${without_zero name (string.view t)}";
+    cons (one, texts name rest)
+  )
+  | name _ -> no name "has something that is no text"
+
+let a_path : str -> str -> string / may_refuse :=
+  | _ "/${rest}" -> "/${rest}"
+  | name _       -> no name "does not start with /"

@@ -1,0 +1,25 @@
+// The step from lyrun to the program of the container.
+let env.core.(
+  effect.(diverge, fail),
+  mem.(ref),
+  num.(i32, i64, u32, u64),
+  ptr.(unsafe),
+  text.(str, string),
+)
+let env.std.list.(list)
+let env.package.(
+  linux.abi.(linux),
+  linux.memory.(text_at, texts_at),
+  linux.trouble.(done,   trouble),
+)
+
+let c_execve : u64 -> u64 -> u64 -> i32 / unsafe := foreign (
+  symbol := "execve",
+  ..linux
+)
+
+// Comes back only with trouble. The program is the first argument.
+let {super} execve :
+  str -> ref (list string) -> ref (list string) -> () / unsafe, diverge, fail trouble :=
+  | program args env ->
+    done (i64 (c_execve (text_at program) (texts_at args) (texts_at env)))

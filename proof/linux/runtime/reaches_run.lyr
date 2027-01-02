@@ -11,7 +11,7 @@ let env.package.runtime.(
   acting.(does),
   begins.(at_first, can_become),
   hostname.(given, programs, start_program),
-  moment.(first_start, moment),
+  moment.(first_start, moment, wait_left),
   no_step_yet.(no_step_yet),
   permit.(child_process, creator_process, process, spent),
   program.(ends, then),
@@ -49,10 +49,14 @@ let {pub} it_can_run :
           } {start := a} {
             now := (
               moment c told_run (ends) (ends) (
-                first_start (ends) (
-                  first_start (then (send_permit, give_up, ends)) (
+                first_start (wait_left) (
+                  first_start (then (send_permit, give_up, wait_left)) (
                     first_start (
-                      then (claim_permit, give_up, then (send_permit, give_up, ends))
+                      then (
+                        claim_permit,
+                        give_up,
+                        then (send_permit, give_up, wait_left),
+                      )
                     ) (| (k : nat) -> start_program)
                   )
                 )

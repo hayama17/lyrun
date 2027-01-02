@@ -1,0 +1,105 @@
+#!/bin/sh
+# launch.sh LYRUN, as root in a machine that may be broken: create and start for real.
+lyrun=$1
+work=$(mktemp -d); cd "$work" || exit 1
+hostname host
+
+bundle() { # args, hostname member, namespaces, cwd, size of the map
+  mkdir -p "b$n"
+  cat >"b$n/config.json" <<END
+{"ociVersion":"1.2.1","root":{"path":"/"},${2-\"hostname\":\"inside\",}
+ "process":{"cwd":"${4-/}","noNewPrivileges":true,"args":$1,"env":["A=yes"],"user":{"uid":0,"gid":0}},
+ "linux":{"namespaces":[{"type":"user"}${3-,{\"type\":\"uts\"\}}],
+  "uidMappings":[{"containerID":0,"hostID":1000,"size":${5-10}}],"gidMappings":[{"containerID":0,"hostID":1000,"size":10}]}}
+END
+}
+create() { timeout 9 "$lyrun" create "c$n" "b$n" 2>&1; echo "create $?"; }
+start() { timeout 9 "$lyrun" start "c$n" 2>&1; echo "start $?"; }
+left() { # what is still there of a container
+  [ -e "/run/lyrun/c$n" ] && echo "directory left"
+  ps -o args | grep -q "^$lyrun create c$n " && echo "process left"
+  echo "host is $(hostname)"
+}
+n=0
+check() { # title, what was wanted; what was found comes in
+  found=$(cat)
+  if [ "$found" = "$2" ]; then echo "ok   $1"; else echo "FAIL $1"; echo "$found" | sed 's/^/     /'; fi
+}
+next() { n=$((n + 1)); }
+
+next; bundle "[\"/bin/sh\",\"-c\",\"echo \$(hostname) \$(id -u) \$A >$work/out\"]"; chmod 777 "$work"
+{ create; cat out 2>&1 | sed 's/.*No such.*/not run yet/'; start; sleep 1; cat out; hostname; start; create; } |
+  check "create waits, one start runs, and the host keeps its name" "create 0
+not run yet
+start 0
+inside 0 yes
+host
+lyrun: start: find_child: error 6 of Linux
+start 1
+lyrun: create: there is a container with this ID
+create 1"
+
+next; bundle '["/bin/true"]' ''
+{ create; start; left | grep host; } | check "no name asked for" "create 0
+start 0
+host is host"
+
+next; bundle '["/bin/none"]'
+{ create; start; } | check "a program that is not there" "create 0
+lyrun: child: run: error 2 of Linux
+lyrun: start: hear_run: error 2 of Linux
+start 1"
+
+next; bundle '["/bin/true"]' '"hostname":"x",' '' / 0
+{ create; left; } | check "config refused: a name without uts" "lyrun: config.json: hostname needs a uts namespace
+create 1
+host is host"
+
+next; bundle '["/bin/true"]' '"hostname":"x",' ',{"type":"uts"}' / 0
+{ create; left; } | check "write_maps fails, and nothing is left" "lyrun: create: write_maps: the system could not do it
+create 1
+host is host"
+
+next; bundle '["/bin/true"]' "\"hostname\":\"$(head -c 99 /dev/zero | tr '\0' x)\","
+{ create; left; } | check "set_name fails, and nothing is left" "lyrun: child: set_name: error 22 of Linux
+lyrun: create: hear_ready: the other process ended before it answered
+create 1
+host is host"
+
+next; bundle '["/bin/true"]' '"hostname":"x",' ',{"type":"uts"}' /none
+{ create; start; } | check "lock_down fails" "create 0
+lyrun: child: lock_down: error 2 of Linux
+lyrun: start: hear_run: the other process ended before it answered
+start 1"
+
+next; bundle '["/bin/true"]'
+{ create; pkill -9 -f "create c$n "; sleep 1; start; } | check "the child was killed" "create 0
+lyrun: start: find_child: error 6 of Linux
+start 1"
+
+next; bundle '["/bin/true"]'
+{ create; rm "/run/lyrun/c$n/go"; echo >"/run/lyrun/c$n/go"; start; pkill -9 -f "create c$n "; } |
+  check "a file in the place of the FIFO" "create 0
+lyrun: start: find_child: this is no FIFO
+start 1"
+
+for i in 1 2 3 4 5 6 7 8; do
+  next; rm -f ran; bundle "[\"/bin/sh\",\"-c\",\"echo ran >>$work/ran\"]"; create >/dev/null
+  start >one & start >two & start >three & wait; sleep 0.2
+  echo "$(cat one two three | grep -c 'start 0') $(cat ran)"
+done | sort | uniq -c | sed 's/^ *//' | check "one of three starts at once wins" "8 1 ran"
+
+n=100 # a loop before a pipe has an n of its own
+for i in 1 2 3 4 5 6 7 8 9 10 11 12; do next; bundle '["/bin/true"]'; create; start; done | sort | uniq -c |
+  sed 's/^ *//' | check "a program that ends at once has started" "12 create 0
+12 start 0"
+
+n=200; bundle '["/bin/true"]'
+for i in .. a/b .hidden ''; do timeout 9 "$lyrun" create "$i" "b$n" 2>&1; done | uniq -c | sed 's/^ *//' |
+  check "no ID that leads elsewhere" "4 usage: lyrun create ID BUNDLE, or lyrun start ID"
+
+next; bundle '["/bin/true"]'
+{ chmod 777 /run/lyrun; create; chmod 700 /run/lyrun; chown 1 /run/lyrun; create; chown 0 /run/lyrun
+  mv /run/lyrun /run/other; ln -s /run/other /run/lyrun; create; rm /run/lyrun; mv /run/other /run/lyrun; } | sort | uniq -c |
+  sed 's/^ *//' | check "a directory that others could write" "3 create 1
+3 lyrun: create: /run/lyrun is no directory that only its user can write"

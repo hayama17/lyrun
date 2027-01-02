@@ -1,0 +1,29 @@
+// The lines for who is who in a user namespace. Linux takes them in one write or not at all.
+let env.core.(
+  effect.(attempt, fail),
+  failure.(oom),
+  mem.(alloc, ref),
+  result.(err, ok),
+  text.(string),
+)
+let env.std.fs
+let env.package.(
+  linux.process.(child, name_of),
+  linux.trouble.(filed, no_memory, trouble),
+)
+
+let {pub} write_maps_of :
+  child -> ref string -> ref string -> () / fs.write, alloc, fail trouble :=
+  | c users groups -> (
+    let (of_users, of_groups) := files_of c;
+    filed (fs.write_text of_users  users);
+    filed (fs.write_text of_groups groups)
+  )
+
+let files_of : child -> (string, string) / alloc, fail trouble :=
+  | c ->
+    match with (
+      attempt oom
+    ) ("/proc/${name_of c}/uid_map", "/proc/${name_of c}/gid_map") with
+      | ok files -> files
+      | err _    -> fail no_memory

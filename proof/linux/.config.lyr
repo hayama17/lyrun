@@ -1,3 +1,9 @@
-let env.std.build.(full, package)
+let env.std.build.(full, lib, package)
 
-let {pub} linux := package (dialect := full,)
+let {pub} linux := package (
+  targets := [
+    lib (name := "rename",   source := "runtime/decisions/rename.lyr"),
+    lib (name := "programs", source := "runtime/programs.lyr"),
+  ],
+  dialect := full,
+)

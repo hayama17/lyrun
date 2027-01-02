@@ -1,0 +1,109 @@
+// The programs as they are done: once as they should go, and once for each instruction that
+// can fail.
+let env.core.(
+  bool.(false, true),
+  effect.(diverge, fail),
+  failure.(oom),
+  mem.(alloc, ref),
+  num.(u32),
+  result.(err, ok),
+  text.(string),
+)
+let env.std.(
+  list.(cons, list, nil),
+  testing.(expect, it, suite),
+  writer.(collect, tell),
+)
+let env.package.(
+  perform.(
+    act, child_plan, create_plan, failed, finished, outcome, perform, plan, start_plan,
+    word,
+  ),
+  linux.trouble.(of_linux),
+)
+let env.deps.linux.runtime.programs.(instruction)
+
+// Lets that many instructions go well, and the one after them fail.
+let failing_after : u32 -> (() -> a / (act, e)) -> a / tell instruction, e :=
+  | 0 (act i k)    -> (
+    tell i;
+    k 99 (err (of_linux 5))
+  )
+  | left (act i k) -> (
+    tell i;
+    k (left - 1) (ok ())
+  )
+  | _ x -> x
+
+// The instructions in their order, and how it ended.
+let done : plan -> u32 -> string / alloc, diverge, fail oom :=
+  | p left -> (
+    let (got, told) := with collect
+      with failing_after left
+        perform p;
+    match got with
+      | finished      -> "${words told}finished"
+      | failed (i, e) -> "${words told}failed ${word i}"
+  )
+
+let words : ref (list instruction) -> string / alloc, fail oom :=
+  | nil             -> ""
+  | cons (i, later) -> "${word i} ${words later}"
+
+let main :=
+  | () -> with suite
+    with it "create"
+      expect (done create_plan 0) "spawn give_up failed spawn"
+      expect (done create_plan 1) "spawn write_maps kill_child failed write_maps"
+      expect (
+        done create_plan 2
+      ) "spawn write_maps hear_ready kill_child failed hear_ready"
+      expect (
+        done create_plan 3
+      ) "spawn write_maps hear_ready publish kill_child failed publish"
+      expect (done create_plan 90) "spawn write_maps hear_ready publish finished"
+    with it "child"
+      expect (done (child_plan true) 0) "hear_born give_up failed hear_born"
+      expect (
+        done (child_plan true) 1
+      ) "hear_born hear_mapped give_up failed hear_mapped"
+      expect (
+        done (child_plan true) 2
+      ) "hear_born hear_mapped check_name give_up failed check_name"
+      expect (
+        done (child_plan true) 3
+      ) "hear_born hear_mapped check_name set_name give_up failed set_name"
+      expect (
+        done (child_plan true) 4
+      ) "hear_born hear_mapped check_name set_name say_ready give_up failed say_ready"
+      expect (
+        done (child_plan true) 5
+      ) "hear_born hear_mapped check_name set_name say_ready hear_published give_up failed hear_published"
+      expect (
+        done (child_plan true) 6
+      ) "hear_born hear_mapped check_name set_name say_ready hear_published take_permit give_up failed take_permit"
+      expect (
+        done (child_plan true) 7
+      ) "hear_born hear_mapped check_name set_name say_ready hear_published take_permit lock_down give_up failed lock_down"
+      expect (
+        done (child_plan true) 8
+      ) "hear_born hear_mapped check_name set_name say_ready hear_published take_permit lock_down run give_up failed run"
+      expect (
+        done (child_plan true) 90
+      ) "hear_born hear_mapped check_name set_name say_ready hear_published take_permit lock_down run finished"
+    with it "start"
+      expect (done start_plan 0) "find_child give_up failed find_child"
+      expect (done start_plan 1) "find_child claim_permit give_up failed claim_permit"
+      expect (
+        done start_plan 2
+      ) "find_child claim_permit send_permit give_up failed send_permit"
+      expect (
+        done start_plan 3
+      ) "find_child claim_permit send_permit hear_run give_up failed hear_run"
+      expect (
+        done start_plan 90
+      ) "find_child claim_permit send_permit hear_run finished"
+    with it "a child without a name"
+      expect (
+        done (child_plan false) 90
+      ) "hear_born hear_mapped say_ready hear_published take_permit lock_down run finished"

@@ -1,0 +1,94 @@
+// Children that were made in all the ways that clone has, right and wrong, ask for their
+// name on a real Linux. It stands below child, since nobody else may ask for a name.
+let env.core.(
+  bool.(bool, false, true),
+  effect.(attempt, diverge, fail, log),
+  failure.(oom),
+  mem.(alloc),
+  num.(i32, i64, u32, u64),
+  ptr.(unsafe),
+  result.(err, ok),
+  text.(string),
+)
+let env.std.(fs, io.(println))
+let env.package.(
+  child.name.(may_i_rename, rename_myself),
+  linux.abi.(linux),
+  linux.namespace.(space, space_of),
+  linux.process.(clone, end_here, ended, i_am_new, kill, name_of, parent_of),
+  linux.trouble.(done, filed, not_its_own, of_linux, trouble),
+)
+
+let c_unshare : i32 -> i32 / unsafe := foreign (symbol := "unshare", ..linux)
+
+let c_sleep : u32 -> u32 / unsafe := foreign (symbol := "sleep", ..linux)
+
+let rename : space -> () / unsafe, diverge, fail trouble :=
+  | maker -> rename_myself (may_i_rename maker) "inside"
+
+// One more user namespace, so that the one of the clone is not its own any more.
+let move_on : () -> () / fs.write, unsafe, fail trouble :=
+  | () -> (
+    filed (fs.write_text "/proc/self/uid_map"   "0 0 1");
+    filed (fs.write_text "/proc/self/setgroups" "deny");
+    filed (fs.write_text "/proc/self/gid_map"   "0 0 1");
+    done (i64 (c_unshare 0x10000000))
+  )
+
+// 0 if the name was written, 200 if it is not its own, and else the error of Linux.
+let asked : bool -> space -> u32 / fs.write, unsafe, diverge :=
+  | moves maker -> match with (attempt trouble) (ask moves maker) with
+    | ok _             -> 0
+    | err (of_linux n) -> n
+    | err not_its_own  -> 200
+    | err _            -> 201
+
+let ask : bool -> space -> () / fs.write, unsafe, diverge, fail trouble :=
+  | true maker  -> (
+    move_on ();
+    rename maker
+  )
+  | false maker -> rename maker
+
+let child_gives :
+  u64 -> bool -> space -> i32 / fs.write, unsafe, diverge, fail trouble :=
+  | flags moves maker -> match clone flags with
+    | i_am_new    -> (
+      end_here (asked moves maker);
+      0
+    )
+    | parent_of c -> ended c
+
+// This process takes a user namespace below its own for that of the maker. Its name is the
+// one of the host, and that belongs to where the process is.
+let turned_around :
+  () -> u32 / fs.write, alloc, unsafe, diverge, fail oom, fail trouble :=
+  | () -> match clone 0x10000000 with
+    | i_am_new    -> (
+      let _ := c_sleep 9;
+      0
+    )
+    | parent_of c -> (
+      let got := asked false (space_of (string.view "/proc/${name_of c}/ns/user"));
+      kill c;
+      got
+    )
+
+let all : () -> () / log, fs.write, alloc, unsafe, diverge, fail oom, fail trouble :=
+  | () -> (
+    let maker := space_of "/proc/self/ns/user";
+    println "user and uts: ${child_gives 0x14000000 false maker}";
+    println "user alone: ${child_gives 0x10000000 false maker}";
+    println "uts alone: ${child_gives 0x4000000 false maker}";
+    println "nothing new: ${child_gives 0 false maker}";
+    println "moved on: ${child_gives 0x14000000 true maker}";
+    println "maker below: ${turned_around ()}"
+  )
+
+let main :=
+  | () -> (
+    let _ := with unsafe;
+    match with (attempt oom) (with (attempt trouble) (all ())) with
+      | ok (ok _) -> ()
+      | _         -> println "no end"
+  )

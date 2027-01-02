@@ -1,0 +1,113 @@
+// The lines on which processes tell each other one byte: pipes and FIFOs. Only this module
+// makes them, so nobody can write to any other file with tell. /proc/sys/kernel/hostname is
+// a file too. Each is closed by execve.
+let env.core.(
+  bool.(false, true),
+  effect.(attempt, diverge, fail),
+  mem.(mut),
+  num.(i32, i64, u8, u32, u64),
+  option.(none, option, some),
+  ptr.(ptr, ptr_mut, unsafe),
+  result.(err, ok),
+  text.(str),
+  universe.(type),
+)
+let env.package.(
+  linux.abi.(linux),
+  linux.memory.(text_at),
+  linux.stat.(is_fifo),
+  linux.trouble.(checked, done, no_fifo, of_linux, trouble),
+)
+
+let c_pipe : ptr_mut u64 -> i32 -> i32 / unsafe := foreign (symbol := "pipe2", ..linux)
+
+let c_mkfifo : u64 -> u32 -> i32 / unsafe := foreign (symbol := "mkfifo", ..linux)
+
+let c_open : i32 -> u64 -> i32 -> i32 / unsafe := foreign (symbol := "openat", ..linux)
+
+let c_fcntl : i32 -> i32 -> u64 -> i32 / unsafe := foreign (symbol := "fcntl", ..linux)
+
+let c_read : i32 -> ptr_mut u8 -> u64 -> i64 / unsafe := foreign (
+  symbol := "read",
+  ..linux
+)
+
+let c_write : i32 -> ptr u8 -> u64 -> i64 / unsafe := foreign (
+  symbol := "write",
+  ..linux
+)
+
+let c_close : i32 -> i32 / unsafe := foreign (symbol := "close", ..linux)
+
+let {pub} ear : type 0 := (
+  | ear_at i32
+)
+
+let {pub} mouth : type 0 := (
+  | mouth_at i32
+)
+
+// First the end to hear on, and then the one to tell on.
+let {pub} pipe : () -> (ear, mouth) / unsafe, fail trouble :=
+  | () -> (
+    let ends := mut (u64 0);
+    done (i64 (c_pipe (ptr.from_mut ends) 0x80000));
+    (ear_at (i32 (ends & 0x7fffffff)), mouth_at (i32 ((ends >> 32) & 0x7fffffff)))
+  )
+
+let {pub} make_fifo : str -> () / unsafe, diverge, fail trouble :=
+  | path -> done (i64 (c_mkfifo (text_at path) 384))
+
+// It holds the other end too, so neither opening nor hearing ends because nobody else is
+// there.
+let {pub} ear_held : str -> ear / unsafe, diverge, fail trouble :=
+  | path -> ear_at (fifo path 0x80002)
+
+// The same for the one that tells.
+let {pub} mouth_held : str -> mouth / unsafe, diverge, fail trouble :=
+  | path -> mouth_at (fifo path 0x80002)
+
+// Fails if nobody holds the other end.
+let {pub} mouth_to : str -> mouth / unsafe, diverge, fail trouble :=
+  | path -> mouth_at (fifo path 0x80801)
+
+// Opens at once, and hearing waits.
+let {pub} ear_to : str -> ear / unsafe, diverge, fail trouble :=
+  | path -> (
+    let fd := fifo path 0x80800;
+    done (i64 (c_fcntl fd 4 0));
+    ear_at fd
+  )
+
+let fifo : str -> i32 -> i32 / unsafe, diverge, fail trouble :=
+  | path how -> (
+    let fd := c_open (0 - 100) (text_at path) how;
+    done (i64 fd);
+    match is_fifo fd with
+      | true  -> fd
+      | false -> fail no_fifo
+  )
+
+let {pub} tell : mouth -> u8 -> () / unsafe, fail trouble :=
+  | (mouth_at fd) byte -> (
+    let from := mut byte;
+    done (c_write fd (ptr.as_const (ptr.from_mut from)) 1)
+  )
+
+// Waits for one byte. There is none if nobody is left who could tell one.
+let {pub} hear : ear -> option u8 / unsafe, diverge, fail trouble :=
+  | (ear_at fd) -> (
+    let into := mut (u8 0);
+    match with (attempt trouble) (checked (c_read fd (ptr.from_mut into) 1)) with
+      | ok 0             -> none
+      | ok _             -> some into
+      | err (of_linux 4) -> hear (ear_at fd)
+      | err e            -> fail e
+  )
+
+let {pub} closed : ear -> mouth -> () / unsafe :=
+  | (ear_at a) (mouth_at b) -> (
+    let _ := c_close a;
+    let _ := c_close b;
+    ()
+  )

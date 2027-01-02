@@ -14,8 +14,8 @@ let env.package.(
     child_process, creator_process, permit_moves, permit_place, process, ran_after,
     role_of, starter_process,
   ),
-  runtime.program.(adds, covers, fact, facts, hears, move, program, tells, then),
-  runtime.programs.(instruction),
+  runtime.program.(adds, covers, ends, fact, facts, hears, move, program, tells, then),
+  runtime.programs.(give_up, hear_run, instruction),
   runtime.together.(acts, others_wait, step, together),
 )
 
@@ -36,6 +36,9 @@ let {pub} programs_of : program -> program -> (nat -> program) -> process -> pro
 let {pub} first_start : program -> (nat -> program) -> nat -> program :=
   | p starts k ->
     elim (| (k : nat) -> program) p (| (k : nat) (r : program) -> starts (k + 1)) k
+
+// What the start has left when it has sent the permit.
+let {pub} wait_left : program := then (hear_run, give_up, ends)
 
 let {pub} create_goes_on :
   ∀ {s : type 0} (waits : s -> s -> type 0)

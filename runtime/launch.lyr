@@ -1,0 +1,48 @@
+// What create and its child share. All of it is made before the clone, so that nothing can go
+// wrong in between.
+let env.core.(
+  effect.(diverge, fail),
+  ptr.(unsafe),
+  text.(str, string),
+)
+let env.package.(
+  config.(request),
+  home.(home),
+  linux.line.(ear, ear_held, mouth, mouth_held, pipe),
+  linux.namespace.(space, space_of),
+  linux.trouble.(trouble),
+)
+
+// What one side has of the two pipes.
+let {pub} side := (
+  hears : ear,
+  tells : mouth,
+)
+
+let {pub} launch := (
+  wanted  : request,
+  home    : home,
+  maker   : space,
+  go      : ear,
+  outcome : mouth,
+  create  : side,
+  child   : side,
+)
+
+let {pub} launch_of : request -> home -> launch / unsafe, diverge, fail trouble :=
+  | wanted h -> (
+    let (child_hears, create_tells) := pipe ();
+    let (create_hears, child_tells) := pipe ();
+    let maker := space_of "/proc/self/ns/user";
+    let go    := ear_held (string.view h.go);
+    let ended := mouth_held (string.view h.outcome);
+    launch (
+      wanted  := wanted,
+      home    := h,
+      maker   := maker,
+      go      := go,
+      outcome := ended,
+      create  := side (hears := create_hears, tells := create_tells),
+      child   := side (hears := child_hears,  tells := child_tells),
+    )
+  )

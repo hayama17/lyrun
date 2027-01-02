@@ -1,0 +1,114 @@
+// Does a program, one instruction after another. What an instruction does is up to the
+// handler of act, so a test can do the same program without Linux.
+let env.core.(
+  array.(array),
+  bool.(bool, false, true),
+  effect.(diverge),
+  mem.(mut),
+  num.(u32),
+  result.(err, ok, result),
+  text.(str),
+)
+let env.package.linux.trouble.(trouble)
+let env.deps.linux.runtime.programs.(
+  check_name, child_steps, claim_permit, create_steps, find_child, give_up, hear_born,
+  hear_mapped, hear_published, hear_ready, hear_run, instruction, kill_child, lock_down,
+  publish, run, say_ready, send_permit, set_name, spawn, start_steps, take_permit,
+  write_maps,
+)
+
+let {pub} act : instruction -> result () trouble / act
+
+// The last instruction stands first.
+let {pub} plan := (
+  used  : u32,
+  steps : array (instruction, instruction) 16,
+)
+
+let {pub} outcome := (
+  | finished
+  | failed (instruction, trouble)
+)
+
+let {pub} create_plan : plan := create_steps put empty
+
+let {pub} child_plan : bool -> plan :=
+  | true  -> child_steps put empty with_name
+  | false -> child_steps put empty without_name
+
+let {pub} start_plan : plan := start_steps put empty
+
+let {pub} perform : plan -> outcome / act, diverge :=
+  | p -> from p p.used
+
+let from : plan -> u32 -> outcome / act, diverge :=
+  | p n when 0 < n ∧ n ≤ 16 -> (
+    let (now, after) := p.steps[n - 1];
+    match act now with
+      | ok _  -> from p (n - 1)
+      | err e -> (
+        let _ := act after;
+        failed (now, e)
+      )
+  )
+  | _ _ -> finished
+
+// The programs have less than 16 instructions. One more would be lost, and the test of the
+// programs sees that.
+let put : instruction -> instruction -> plan -> plan :=
+  | i o (plan (used := n, steps := old)) when n < 16 -> (
+    let steps := mut old;
+    steps[n] := (i, o);
+    plan (used := n + 1, steps := steps)
+  )
+  | _ _ rest -> rest
+
+let empty : plan := plan (
+  used  := 0,
+  steps := [
+    (give_up, give_up),
+    (give_up, give_up),
+    (give_up, give_up),
+    (give_up, give_up),
+    (give_up, give_up),
+    (give_up, give_up),
+    (give_up, give_up),
+    (give_up, give_up),
+    (give_up, give_up),
+    (give_up, give_up),
+    (give_up, give_up),
+    (give_up, give_up),
+    (give_up, give_up),
+    (give_up, give_up),
+    (give_up, give_up),
+    (give_up, give_up),
+  ],
+)
+
+let with_name : plan -> plan :=
+  | rest -> put check_name give_up (put set_name give_up rest)
+
+let without_name : plan -> plan :=
+  | rest -> rest
+
+// For messages.
+let {pub} word : instruction -> str :=
+  | spawn          -> "spawn"
+  | write_maps     -> "write_maps"
+  | hear_ready     -> "hear_ready"
+  | publish        -> "publish"
+  | kill_child     -> "kill_child"
+  | hear_born      -> "hear_born"
+  | hear_mapped    -> "hear_mapped"
+  | check_name     -> "check_name"
+  | set_name       -> "set_name"
+  | say_ready      -> "say_ready"
+  | hear_published -> "hear_published"
+  | take_permit    -> "take_permit"
+  | lock_down      -> "lock_down"
+  | run            -> "run"
+  | find_child     -> "find_child"
+  | claim_permit   -> "claim_permit"
+  | send_permit    -> "send_permit"
+  | hear_run       -> "hear_run"
+  | give_up        -> "give_up"

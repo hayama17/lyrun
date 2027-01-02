@@ -7,7 +7,7 @@
 検討に使ったコードは commit `1e98102` の `docs/probe/decision/` にある。今のコードは次の場所にある。
 
 - 判定と証明: `proof/linux/runtime/decisions/`
-- 実行側の関門: `runtime/name.lyr`
+- 実行側の関門: `runtime/child/name.lyr`
 - 実際の Linux での試験: `runtime/tests/check.sh`
 
 ## 組み込んで変わったこと

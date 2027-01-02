@@ -1,4 +1,4 @@
-# 引き継ぎ（2027-01-01）
+# 引き継ぎ（2027-01-02）
 
 ## 目標
 
@@ -11,7 +11,8 @@
 
 ## 今の状態
 
-- `lyrun ROOTFS COMMAND` でコンテナを 1 つ起動できる。`create` / `start` などはまだ無い
+- `lyrun ROOTFS COMMAND` でコンテナを 1 つ起動できる
+- OCI の `config.json` から `create` と `start` ができる新しい lyrun が `runtime/lyrun.lyr` にある。rootfs はまだ扱わない
 - `./test.sh` は 29 項目すべて合格した。確認したのは Mac 上の `container`（Rosetta）だけで、実機の x86-64 では動かしていない
 - GitHub の repo は https://github.com/hayama17/lyrun で、公開している
 - 説明用のスライド: https://claude.ai/artifact/SBDkVWQHNSAQZHKqNJUhhc
@@ -78,7 +79,7 @@ Runtime と Properties まで書いた。起動が成功すれば、コンテナ
 - コンテナの Task が届く範囲は、User Namespace の木の中の場所で定義した（`model/container.lyr` の `confined`）
 - ソケットで fd を送る操作は、先に足さなくてよいと判断した。`confined` は、持っている fd について何も言わないためだ
 
-Runtime の設計は [docs/runtime-design.md](docs/runtime-design.md) で確定した。[docs/runtime-plan.md](docs/runtime-plan.md) の段階 0 は終わり、証明は `proof/linux/runtime/` にある。段階 1 は、名前を書く前の判定を証明と実行で共有するところまで終わった。次は `config.json` の読み取りと `perform` を作る。下の照合の手順 3〜5 も、`clone` と `sethostname` については段階 1 で行う。
+Runtime の設計は [docs/runtime-design.md](docs/runtime-design.md) で確定した。[docs/runtime-plan.md](docs/runtime-plan.md) の段階 0 は終わり、証明は `proof/linux/runtime/` にある。段階 1 は、`create` と `start` が動くところまで終わった。残りは、`clone` と `sethostname` の照合と、実機の CI である。下の照合の手順 3〜5 も、`clone` と `sethostname` については段階 1 で行う。
 
 今は、`runtime/` の C をモデルに照らす作業をしている。5 つの手順のうち、2 つめまで終わった。
 
@@ -95,9 +96,14 @@ Runtime の設計は [docs/runtime-design.md](docs/runtime-design.md) で確定�
 - PID と Mount の Namespace をモデルに足す
 - `execve` と UID の対応表を足す
 
-Lyren に欲しい機能は、GitHub の issue #1〜#10 に書いた。
+Lyren に欲しい機能は、GitHub の issue #1〜#11 に書いた。優先順位はラベル `priority: high`、`medium`、`low` で付けた。
 
 ## Lyren で分かったこと
+
+- C を呼ぶプログラムでも、`env.std.fs` と `println` は使える。引数は `/proc/self/cmdline` から読む
+- C を呼ぶプログラムでは、`host.exit` と `testing.suite` の main を使えない
+- lyrun 全体と標準の JSON ライブラリを一緒にビルドすると、`coda_lower` の上限に当たる。`ptr.from_mut` などの呼び出しが原因らしく、調べている
+- Handler の節から `fail oom` は漏らせない。節の中で `attempt` する
 
 - C を呼ぶ Linux のプログラムでは、引数などのプロセスの機能を Lyren から使えない。`main` を C で包んで受け取っている
 - C の関数が返すポインタは使えない。スライスを C に渡せるのは Apple silicon だけ

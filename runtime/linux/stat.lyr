@@ -1,0 +1,112 @@
+// What fstat says about an open file.
+let env.core.(
+  bool.(bool, decide_bool),
+  effect.(diverge, fail),
+  mem.(mut),
+  num.(i32, i64, u32, u64),
+  ptr.(ptr, ptr_mut, unsafe),
+  text.(str),
+)
+let env.package.(
+  linux.abi.(linux),
+  linux.memory.(text_at),
+  linux.trouble.(done, trouble),
+)
+
+let fields := (
+  device    : u64,
+  inode     : u64,
+  links     : u64,
+  mode      : u32,
+  user      : u32,
+  group     : u32,
+  pad       : u32,
+  special   : u64,
+  size      : u64,
+  block     : u64,
+  blocks    : u64,
+  read      : u64,
+  read_n    : u64,
+  written   : u64,
+  written_n : u64,
+  changed   : u64,
+  changed_n : u64,
+  rest_a    : u64,
+  rest_b    : u64,
+  rest_c    : u64,
+)
+
+let stat := layout c fields
+
+let c_fstat : i32 -> ptr_mut stat -> i32 / unsafe := foreign (
+  symbol := "fstat",
+  ..linux
+)
+
+let c_user : () -> u32 / unsafe := foreign (symbol := "geteuid", ..linux)
+
+let c_lstat : u64 -> ptr_mut stat -> i32 / unsafe := foreign (
+  symbol := "lstat",
+  ..linux
+)
+
+let no_stat : stat := stat (
+  device    := 0,
+  inode     := 0,
+  links     := 0,
+  mode      := 0,
+  user      := 0,
+  group     := 0,
+  pad       := 0,
+  special   := 0,
+  size      := 0,
+  block     := 0,
+  blocks    := 0,
+  read      := 0,
+  read_n    := 0,
+  written   := 0,
+  written_n := 0,
+  changed   := 0,
+  changed_n := 0,
+  rest_a    := 0,
+  rest_b    := 0,
+  rest_c    := 0,
+)
+
+let stat_of : i32 -> stat / unsafe, fail trouble :=
+  | fd -> (
+    let s := mut no_stat;
+    done (i64 (c_fstat fd (ptr.from_mut s)));
+    s
+  )
+
+// How Linux names a file that is held open: the device and the inode number.
+let {pub} key := (
+  device : u64,
+  inode  : u64,
+)
+
+let {pub} key_of : i32 -> key / unsafe, fail trouble :=
+  | fd -> (
+    let s := stat_of fd;
+    key (device := s.device, inode := s.inode)
+  )
+
+let {pub} same : key -> key -> bool :=
+  | a b -> decide_bool (a.device = b.device ∧ a.inode = b.inode)
+
+let {pub} is_fifo : i32 -> bool / unsafe, fail trouble :=
+  | fd -> (
+    let s := stat_of fd;
+    decide_bool (s.mode & 0xf000 = 0x1000)
+  )
+
+// A directory, and no link to one, that nobody but the user of this process may write to. 18
+// is write for the group and for others.
+let {pub} private_directory : str -> bool / unsafe, diverge, fail trouble :=
+  | path -> (
+    let s  := mut no_stat;
+    let me := c_user ();
+    done (i64 (c_lstat (text_at path) (ptr.from_mut s)));
+    decide_bool (s.user = me ∧ s.mode & 0xf012 = 0x4000)
+  )

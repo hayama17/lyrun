@@ -4,7 +4,7 @@
 進め方は [runtime-plan.md](runtime-plan.md) に、Linux の形式モデルは [linux-model.md](linux-model.md) に書いた。
 
 証明は `proof/linux/runtime/` に、技術検証は [docs/probe/lyren/](probe/lyren/README.md) にある。
-実行側は、計画の段階 1 で作っている。今あるのは、名前を書く前の判定と、その後の `sethostname` である。
+実行側は `runtime/` にある。計画の段階 1 の `create` と `start` が動く。残りは [runtime-plan.md](runtime-plan.md) に書いた。
 
 ## 決めたこと
 
@@ -67,15 +67,18 @@ Linux Model に意味の無い条件は、この形にできない。その検�
 | 場所 | 防ぎ方 |
 | --- | --- |
 | 証明 | `verify` を通る**すべての**プログラムについて、`set_name` を行おうとするプロセスは判定済みであると証明した。途中の失敗や、どの順番で進んだ場合も含む。定理は `every_name_was_checked` である |
-| 実行 | `sethostname` を呼ぶ関数は、判定が真のときだけ得られる値 `own_name` を求める。この値は、`runtime/name.lyr` の外では作れない |
+| 実行 | `sethostname` を呼ぶ関数は、判定が真のときだけ得られる値 `own_name` を求める。この値は、`runtime/child/name.lyr` の外では作れない |
 
 実行側の関門は、プログラムや `config.json` が間違っていても働く。次の書き方がビルドで落ちることを、`runtime/tests/check.sh` で確かめている。
 
 - `own_name` を自分で作る
 - 別のモジュールで `sethostname` を束縛する
-- `linux.lyr` の中の `syscall` や、任意のファイルへの書き込みを使う
+- `runtime/linux/` の中の `syscall` を使う
+- 子がファイルに書く。`/proc/sys/kernel/hostname` への書き込みでも、名前は変わるためだ
+- FIFO でもパイプでもない fd に書く
 
-C の関数を束縛するファイルが増えると、この関門は迂回できる。束縛が 2 つのファイルにしか無いことも、同じ試験で確かめる。段階 3 で消す `steps.lyr` は除く。
+`runtime/child/` の中の操作は、`child.lyr` からしか呼べない。Lyren の公開範囲 `{super}` で絞っている。
+ただし、C の関数を束縛するファイルを新しく足せば、この関門は迂回できる。足すときは、人が読んで確かめる。
 
 ## 全体の構成
 
@@ -105,13 +108,18 @@ flowchart TD
 | 部品 | 責務 | 置き場所 |
 | --- | --- | --- |
 | `programs.lyr` | 命令の型と、create、子、start のプログラム | `proof/linux/runtime/programs.lyr` |
-| `request` | `config.json` を読み、対応しない設定を拒否する | `runtime/config.lyr` |
+| コマンド | 引数を読み、`create` か `start` を始める | `runtime/lyrun.lyr` |
+| `request` | `config.json` を読み、対応しない設定を拒否する | `runtime/config.lyr`、`json.lyr` |
 | `verify` と Runtime Model | 事実、許可、プロセスの合成、安全の定義 | `proof/linux/runtime/` |
 | Linux Model | Linux のオブジェクト、権限、syscall | `proof/linux/` |
 | `perform` と配列 | 命令を順に `act` で起こす。失敗したら後始末の命令に移る | `runtime/perform.lyr` |
 | 判定 | 観測した値から、危険な操作をしてよいかを決める。証明と実行の両方が読む | `proof/linux/runtime/decisions/` |
-| 関門 | 観測して判定を呼ぶ。真のときだけ、その操作を行える値を返す | `runtime/name.lyr` |
-| Handler | 命令を syscall に変える。`unsafe` はここと `main` にだけ置く | `runtime/creator.lyr`、`child.lyr`、`starter.lyr` |
+| 関門 | 観測して判定を呼ぶ。真のときだけ、その操作を行える値を返す | `runtime/child/name.lyr` |
+| Handler | 命令を、下の部品の呼び出しに変える | `runtime/creator.lyr`、`child.lyr`、`starter.lyr` |
+| 子だけの操作 | 名前、ユーザー、`execve` | `runtime/child/` |
+| Linux の部品 | C の関数を包む。通信、Namespace、プロセス、ファイルの持ち主、失敗の理由に分ける | `runtime/linux/` |
+| 管理ディレクトリ | 置き場所、FIFO、起動の許可 | `runtime/home.lyr` |
+| 対応表 | `uid_map` と `gid_map` を書く | `runtime/maps.lyr` |
 | 試験用の Handler | 命令を記録し、指定した命令を失敗させる | `runtime/tests/` |
 
 ## プログラムと命令
@@ -163,13 +171,49 @@ sequenceDiagram
   S->>S: claim_permit（棚から許可を取る。1 人だけ成功する）
   S->>K: send_permit（FIFO）
   K->>K: take_permit、lock_down、run
-  K-->>S: 実行に成功したか（方法は段階 1 で決める）
+  K-->>S: hear_run（FIFO が閉じれば成功、エラー番号が届けば失敗）
   Note over S: start は終わる
 ```
 
 - 棚は、管理ディレクトリの中のファイルで表す。`rename` で取るので、2 つの start が同時に来ても片方しか成功しない。
 - 許可を取った start が死ぬと、そのコンテナは起動できない。二重に起動するより安全な側を選んだ。利用者は `delete` してから作り直す。
-- 今の start のプログラムは、`send_permit` で終わる。このままでは、コンテナのプログラムの `execve` が失敗しても、start は成功と報告する。段階 1 で直す。
+- start は、最後の命令 `hear_run` で、`execve` の結果を待つ。次の節に書いた。
+
+### start が実行の成功を確かめる方法
+
+子は、結果を知らせる FIFO `outcome` を、`O_CLOEXEC` を付けて開いている。`execve` が成功すると、この fd は閉じる。
+
+1. 子は、`execve` の直前に 1 バイトを書く。
+2. `execve` が失敗したら、エラー番号をもう 1 バイト書く。
+3. start は、FIFO が閉じるまで読む。
+
+| start が読んだもの | 意味 | 報告 |
+| --- | --- | --- |
+| 何も届かずに閉じた | 子が `execve` の前に死んだ | 失敗 |
+| 1 バイトで閉じた | `execve` に成功した | 成功 |
+| 2 バイト届いた | `execve` に失敗した | 理由を出して失敗 |
+
+区別できない場合が 1 つ残る。子が 1 バイト目と `execve` の間で強制終了されると、すぐに終わったプログラムと同じに見え、成功と報告する。
+
+ほかに、次のことを決めた。
+
+- start は、待つ時間に上限を設けない。止まった子をいつまで待つかは、呼んだ側が決める。
+- start が待つ間に死んでも、許可は `claimed` という名前で残る。次の start は許可を取れず、二重には起動しない。
+- 「実行に成功した」は、Runtime Model の事実にしない。テストで確かめる。
+
+### 管理ディレクトリ
+
+コンテナごとに `/run/lyrun/ID/` を作る。
+
+| 名前 | 役割 |
+| --- | --- |
+| `go` | 許可を送る FIFO |
+| `outcome` | 実行の結果を知らせる FIFO |
+| `permit` | 起動の許可を置く棚 |
+| `claimed` | 取られた許可。start が `permit` の名前を変えて作る |
+
+`create` は、`/run/lyrun` を `0700` で作る。前からあるときは、所有者が自分で、ほかのユーザーが書き込めないことを確かめる。
+Linux Model にファイルの権限が無いので、この検査は検証済みではない。テストで確かめている。
 
 ## 実行側の構造
 
@@ -178,7 +222,10 @@ sequenceDiagram
 - 子は、プログラムが終わると `exit_group` で終わる。作成側の続きに戻ることはない。
 - 命令をまたいで使う fd は、数として持つ。Handler は線形の値を状態に持てないためだ。
 - 1 つの命令の中で開いて閉じる fd は、線形型で持つ。閉じ忘れと二重の close が型エラーになる。
-- カーネルに渡すメモリは `malloc` で取り、番地を `u64` で扱う。これを行う関数は 1 つのファイルに閉じ込める。
+- 文字列をカーネルに渡すメモリは `calloc` で取り、番地を `u64` で扱う。これを行うのは `runtime/linux/memory.lyr` だけである。
+- 失敗は、型 `trouble` の値を `fail` で運ぶ。Handler が `attempt` で受け、`act` の答えに変える。
+- 通信の読む端と書く端は、別の型 `ear` と `mouth` で表す。取り違えるとビルドが落ちる。
+- ファイルの読み書きは、標準の `env.std.fs` で行う。権限を指定するディレクトリの作成、所有者の確認、FIFO は C の関数を使う。標準に無いためだ。
 
 ## 証明すること
 
@@ -223,7 +270,7 @@ lyrun の 3 本のプログラムだけでなく、`verify` を通るすべて�
 | 起動前の Linux の状態が `well_formed` である | `safe_on_linux` と `checked_on_linux` の前提 | 残す |
 | 起動前に、作成側の User Namespace がある | `checked_on_linux` の前提 | 残す。create が fd を開いておくことで満たす |
 | 読んだ番号が同じことと、同じ User Namespace であることが一致する | `checked_on_linux` の前提 `tells_apart` | 残す。比べる間は fd を開いておく |
-| 15 個の命令、失敗した命令、途中の死は「何でもよい到達」である | `acting.lyr` の `does`、`together.lyr` の `stops` | 段階 2 で syscall の意味に置き換える |
+| 16 個の命令、失敗した命令、途中の死は「何でもよい到達」である | `acting.lyr` の `does`、`together.lyr` の `stops` | 段階 2 で syscall の意味に置き換える |
 | 外のプロセスは、メッセージを作らず、起動の許可も動かさない | `together.lyr` の `drifts` | 残す。管理ディレクトリの保護で満たす |
 | 起動の許可は 1 つだけで、初めは create が持つ | `begins.lyr` の `at_first` | 残す。管理ディレクトリを新しく作ることで満たす |
 | プロセスと Task の対応は、`clone` が成功したときに決まり、その後は変わらない | `tasks.lyr` の `keeps_tasks` | 残す。pid の取り違えを防ぐことで満たす |
@@ -238,7 +285,7 @@ lyrun の 3 本のプログラムだけでなく、`verify` を通るすべて�
 | `programs.lyr` を full 方言に直す 1 行の書き換えが、意味を変えない | 記録の Handler による試験 |
 | `request` が、`config.json` を正しく表す | 設定の組み合わせの試験。名前の有無だけは、段階 3 で証明する |
 | 管理ディレクトリを、root 以外が書けない | 実行時検査 |
-| `name.lyr` が、正しいファイルから値を読む | 作り方を変えた子と、作成側が下にいる場合の試験 |
+| `runtime/child/name.lyr` が、正しいファイルから値を読む | 作り方を変えた子と、作成側が下にいる場合の試験 |
 | `NS_GET_PARENT` の `EPERM` が、親が見える範囲に無いことを意味する | 実際の Linux での試験 |
 | 実行側の `same`、`both`、`not` が、等しさ、かつ、否定である | 読んで確かめる。判定の試験でも使う |
 | Lyren の検査器とコンパイラ、libc、カーネル、ホストの root | なし |
@@ -249,7 +296,7 @@ lyrun の 3 本のプログラムだけでなく、`verify` を通るすべて�
 | --- | --- |
 | 不要になった | 作成側の名前を守るために、Handler が `clone` に正しいフラグを渡すこと |
 | 不要になった | 作成側の名前を守るために、`config.json` の解釈と、プログラムの選択が正しいこと |
-| 新しく要る | 上の表の、`name.lyr` が読むファイル、`NS_GET_PARENT` の意味、`same`、`both`、`not` の 3 つ |
+| 新しく要る | 上の表の、`runtime/child/name.lyr` が読むファイル、`NS_GET_PARENT` の意味、`same`、`both`、`not` の 3 つ |
 | 新しく要る | 読んだ番号についての `tells_apart` |
 | 新しく要る | 判定の外で C の関数を束縛しないこと |
 
@@ -261,7 +308,7 @@ lyrun の 3 本のプログラムだけでなく、`verify` を通るすべて�
 
 ### 何でもよい到達という仮定
 
-`spawn`、`check_name`、`set_name` 以外の 15 個の命令には、次を仮定している。失敗した命令と、途中で死んだプロセスも同じである。
+`spawn`、`check_name`、`set_name` 以外の 16 個の命令には、次を仮定している。失敗した命令と、途中で死んだプロセスも同じである。
 
 > 実行後の Linux の状態は、Linux Model の syscall を 0 回以上行って届く状態である。プロセスと Task の対応は変わらない。
 
@@ -270,15 +317,16 @@ lyrun の 3 本のプログラムだけでなく、`verify` を通るすべて�
 - パイプ、FIFO、普通のファイルを開くと、fd の表が変わる。Linux Model に、その操作が無い。
 - `execve` は capability を計算し直す。Linux Model に、その操作が無い。
 - uid の対応表が Linux Model の状態に無い。書いても、モデルでは何も起きなかったことになる。
+- `setresuid` は、uid と capability を変える。Linux Model に、その操作が無い。
 
-この 3 つを Linux Model に足して、仮定を証明に置き換える。計画の段階 2 で行う。
+この 4 つを Linux Model に足して、仮定を証明に置き換える。計画の段階 2 で行う。
 構造は変えなくてよい。命令の意味を「何でもよい到達」から「この syscall」に差し替えるだけで済む。
 
 ### 言わないこと
 
 - Mount Namespace を Linux Model に足すまで、ホストのファイルから隔離されているとは言わない。
 - 起動がいつか終わることは言わない。
-- start が成功と報告したとき、コンテナのプログラムが始まっていることは、まだ言えない。
+- start が成功と報告したとき、コンテナのプログラムが始まっていることは、定理としては言わない。テストで確かめる。
 - カーネルのバグ、サイドチャネル、資源の使い切りは扱わない。
 
 ## 何で確かめるか
@@ -286,7 +334,7 @@ lyrun の 3 本のプログラムだけでなく、`verify` を通るすべて�
 | 対象 | 証明 | 実行時検査 | テスト | 信頼 |
 | --- | --- | --- | --- | --- |
 | 命令の順番、許可、後始末 | ○ | | | |
-| `execve` に成功したかの報告 | | 段階 1 で決める | ○ 失敗と、直前の強制終了を試す | |
+| `execve` に成功したかの報告 | | ○ `hear_run` で結果を待つ | ○ 失敗と、直前の強制終了を試す | |
 | `clone`、`sethostname` の効果 | ○ | | 記録と照合（段階 1 から） | |
 | ファイル、`uid_map`、`execve` の効果 | 段階 2 で足す | | 記録と照合 | |
 | 対応表が求めたとおりか | | ○ 子が `/proc/self/uid_map` を読む | | |
@@ -302,6 +350,8 @@ lyrun の 3 本のプログラムだけでなく、`verify` を通るすべて�
 その事実を `set_name` の前提にすれば、検査を飛ばしたプログラムは `verify` を通らない。
 
 ## 最初のリリースが対応する設定
+
+今の段階 1 は、`user`、`uts`、`network` の Namespace だけを作る。`root.path` は `/` だけを受け付ける。
 
 | 設定 | 扱い |
 | --- | --- |
@@ -328,7 +378,7 @@ OCI の仕様にある項目で対応しないものは、エラーにする。
 | 依存型と帰納的な定義 | 動く | Linux Model、Runtime Model |
 | ユーザーが定義する effect と Handler | ネイティブで動く | `act` と、役割ごとの Handler |
 | 線形型 | ネイティブで動く。順番の誤り 3 通りが型エラーになった | 1 つの命令の中の fd |
-| `config.json` の読み取り | 標準の JSON ライブラリが動く | `request` |
+| `config.json` の読み取り | 標準の JSON ライブラリは、単独では動く。lyrun 全体と一緒にビルドすると、コンパイラの上限に当たる | `request`。今は自前の `runtime/json.lyr` を使う |
 | C の関数の束縛 | 整数と、整数へのポインタなら動く | libc の `syscall`、`malloc` など |
 
 ### 組み合わせて実現できること
@@ -345,7 +395,7 @@ OCI の仕様にある項目で対応しないものは、エラーにする。
 | --- | --- |
 | 証明側は、effect のある呼び出しを扱えない | 証明ではプログラムをデータとして扱う |
 | 選択の書き方が、2 つの方言で違う | 選択を共有ファイルの外に出す |
-| 共有したプログラムは、木のまま実行側に渡せない | 32 命令まで入る配列で受ける |
+| 共有したプログラムは、木のまま実行側に渡せない | 16 命令まで入る配列で受ける |
 | `comptime` の値を証明に使えない | `verify` は証明側でだけ行う |
 | full 方言では、コンストラクタごとに添字が違う型が未対応 | 段階を型の添字で表すことはしない |
 | x86-64 の Linux でだけ C の関数を呼べる | 対象を x86-64 に限る |
@@ -363,7 +413,8 @@ OCI の仕様にある項目で対応しないものは、エラーにする。
 | 今の独自実装 | 置き換える機能 | issue |
 | --- | --- | --- |
 | 命令の型 1 行を書き換える処理 | 両方の方言での、型の公開の仕方の統一 | [#6](https://github.com/hayama17/lyrun/issues/6) |
-| `malloc` と番地の扱い | C に渡せるスライス | [#10](https://github.com/hayama17/lyrun/issues/10) |
+| `calloc` と番地の扱い | C に渡せるスライス | [#10](https://github.com/hayama17/lyrun/issues/10) |
+| `mkdir`、`lstat`、FIFO のための C の関数 | `env.std.fs` の拡張 | [#11](https://github.com/hayama17/lyrun/issues/11) |
 | libc の `syscall` | syscall を直接呼ぶ機能 | [#8](https://github.com/hayama17/lyrun/issues/8) |
 | 上限に収めるための、証明ファイルの分割 | 検査器の上限の緩和か、必要な宣言だけを読む機能 | [#2](https://github.com/hayama17/lyrun/issues/2) |
 
@@ -407,9 +458,7 @@ OCI の仕様にある項目で対応しないものは、エラーにする。
 | 課題 | 構造を変えない理由 | 段階 |
 | --- | --- | --- |
 | 実機の x86-64 で動かしていない | 影響は Handler の中に収まる | 1 |
-| FIFO と `rename` による許可の受け渡しを、実装していない | モデルが求めるのは 1 人だけが成功することで、手段は差し替えられる | 1 |
-| start が `execve` の失敗を知らず、実行の成功を確かめていない | start と子のプログラムに命令を足す形になる。今の定理の主張は変わらない | 1 |
-| ファイル、`uid_map`、`execve` が Linux Model に無い | 命令の意味を差し替えるだけで済む | 2 |
+| ファイル、`uid_map`、`execve`、`setresuid` が Linux Model に無い | 命令の意味を差し替えるだけで済む | 2 |
 | `request` とプログラムの対応を証明していない | 選択は「名前の有無」の 1 つだけである | 3 |
 | rootfs、capability の処理を新しい構造に移していない | 命令を足す形になる | 3 |
 | `kill` と `delete` のときの pid の取り違え | 起動のプログラムの外にある。pidfd と開始時刻で防ぐ | 5 |

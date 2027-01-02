@@ -1,0 +1,99 @@
+// What create does for each instruction.
+let env.core.(
+  bool.(bool, false, true),
+  effect.(attempt, diverge, fail, state),
+  failure.(oom),
+  mem.(alloc, mut, ref),
+  num.(u32),
+  option.(none, option, some),
+  ptr.(unsafe),
+  result.(err, ok),
+  text.(str, string),
+)
+let env.std.fs
+let env.package.(
+  child.(live, told),
+  config.(request),
+  home.(forget, home_of, make, put_permit),
+  launch.(launch, launch_of),
+  linux.line.(closed, tell),
+  maps.(write_maps_of),
+  perform.(act, create_plan, perform),
+  linux.process.(
+    born, child, clone, end_here, i_am_new, ignore_sigpipe, kill, parent_of,
+  ),
+  report.(status_of),
+  linux.trouble.(ended_early, not_my_part, trouble),
+)
+let env.deps.linux.runtime.programs.(
+  give_up, hear_ready, instruction, kill_child, publish, spawn, write_maps,
+)
+
+let {pub} create :
+  str -> request ->
+    u32
+      / io, fs.read, fs.write, alloc, state, unsafe, diverge, fail oom, fail trouble :=
+  | id wanted -> (
+    ignore_sigpipe ();
+    let h := home_of id;
+    make h;
+    let l := launch_of wanted h;
+    let c : option child := mut none;
+    let got := with as_creator l c
+      perform create_plan;
+    status_of "create" got
+  )
+
+let as_creator :
+  ref launch -> mut {r} (option child) -> (() -> a / (act, e)) ->
+    a / io, fs.read, fs.write, alloc, unsafe, diverge, state r, e :=
+  | l c -> (
+    | (act i k) -> k (with (attempt trouble) (step l c i))
+    | x         -> x
+  )
+
+let step :
+  ref launch -> mut {r} (option child) -> instruction ->
+    () / io, fs.read, fs.write, alloc, unsafe, diverge, state r, fail trouble :=
+  | l c i -> match i with
+    | spawn -> (
+      c := some (child_of l);
+    )
+    | write_maps -> (
+      write_maps_of (the c) l.wanted.uid_map l.wanted.gid_map;
+      tell l.create.tells 0
+    )
+    | hear_ready -> told l.create.hears
+    | publish    -> (
+      put_permit l.home;
+      // The permit is on the shelf now, and a start may take it. If the child is gone, that
+      // start finds out.
+      let _ := with attempt trouble
+        tell l.create.tells 0;
+      ()
+    )
+    | kill_child -> (
+      forget l.home;
+      kill (the c)
+    )
+    | give_up    -> forget l.home
+    | _          -> fail not_my_part
+
+// No instruction that needs the child comes before spawn.
+let the : ref (option child) -> child / fail trouble :=
+  | (some x) -> x
+  | none     -> fail not_my_part
+
+// One clone. The child does its own program with its own handler and never comes back here.
+// Each side closes what the other one has, or it would not see that the other one is gone.
+let child_of : ref launch -> child / io, alloc, unsafe, diverge, fail trouble :=
+  | l -> match clone l.wanted.flags with
+    | parent_of c -> (
+      closed l.child.hears l.child.tells;
+      c
+    )
+    | i_am_new    -> (
+      closed l.create.hears l.create.tells;
+      end_here (live l);
+      fail ended_early
+    )

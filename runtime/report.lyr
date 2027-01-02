@@ -1,0 +1,25 @@
+// What lyrun says at its end: nothing, or a line on what went wrong. Both give the status.
+let env.core.(
+  effect.(attempt),
+  failure.(oom),
+  mem.(alloc, ref),
+  num.(u32),
+  text.(str, string),
+)
+let env.std.host.(warn)
+let env.package.(perform.(failed, finished, outcome, word), linux.trouble.(why))
+
+let {pub} no : ref string -> u32 / io, alloc :=
+  | what -> (
+    let _ := with attempt oom
+      warn what;
+    1
+  )
+
+let {pub} status_of : str -> outcome -> u32 / io, alloc :=
+  | _ finished -> 0
+  | who (failed (i, e)) -> (
+    let _ := with attempt oom
+      no "lyrun: ${who}: ${word i}: ${why e}";
+    1
+  )

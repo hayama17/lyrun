@@ -1,0 +1,12 @@
+// The proofs and the runtime are two packages, so the runtime can read the definitions that
+// the proofs are about.
+let env.std.build.(full, member, native, profile, workspace)
+
+let {pub} lyrun := workspace (
+  members := [
+    member (name := "linux",   path := "proof/linux"),
+    member (name := "runtime", path := "runtime"),
+  ],
+  profiles := [profile (name := "dev", backend := native)],
+  dialect  := full,
+)

@@ -1,0 +1,69 @@
+// What start does for each instruction.
+let env.core.(
+  effect.(attempt, diverge, fail, state),
+  failure.(oom),
+  mem.(alloc, mut, ref),
+  num.(u32, u8),
+  option.(none, option, some),
+  ptr.(unsafe),
+  result.(err, ok),
+  text.(str, string),
+)
+let env.std.fs
+let env.package.(
+  home.(claim_permit_in, home, home_of),
+  linux.line.(ear, ear_to, hear, mouth, mouth_to, tell),
+  perform.(act, perform, start_plan),
+  linux.process.(ignore_sigpipe),
+  report.(status_of),
+  linux.trouble.(ended_early, not_my_part, of_linux, trouble),
+)
+let env.deps.linux.runtime.programs.(
+  claim_permit, find_child, give_up, hear_run, instruction, send_permit,
+)
+
+let {pub} start : str -> u32 / io, fs.write, alloc, state, unsafe, diverge, fail oom :=
+  | id -> (
+    ignore_sigpipe ();
+    let h := home_of id;
+    let found : option (mouth, ear) := mut none;
+    let got := with as_starter h found
+      perform start_plan;
+    status_of "start" got
+  )
+
+let as_starter :
+  ref home -> mut {r} (option (mouth, ear)) -> (() -> a / (act, e)) ->
+    a / fs.write, unsafe, diverge, state r, e :=
+  | h found -> (
+    | (act i k) -> k (with (attempt trouble) (step h found i))
+    | x         -> x
+  )
+
+let step :
+  ref home -> mut {r} (option (mouth, ear)) -> instruction ->
+    () / fs.write, unsafe, diverge, state r, fail trouble :=
+  | h found i -> match i with
+    | find_child   -> (
+      // From here on outcome has a writer, the child, for as long as it has not run.
+      let go := mouth_to (string.view h.go);
+      found := some (go, ear_to (string.view h.outcome));
+    )
+    | claim_permit -> claim_permit_in h
+    | send_permit  -> match found with
+      | some (go, _) -> tell go 0
+      | none         -> fail not_my_part
+    | hear_run     -> match found with
+      | some (_, outcome) -> how_it_went outcome
+      | none              -> fail not_my_part
+    | give_up -> ()
+    | _       -> fail not_my_part
+
+// Waits until execve closed the line of the child. A child that was killed between its first
+// byte and execve looks the same as one whose program ended at once.
+let how_it_went : ear -> () / unsafe, diverge, fail trouble :=
+  | outcome -> match hear outcome with
+    | none   -> fail ended_early
+    | some _ -> match hear outcome with
+      | none   -> ()
+      | some e -> fail (of_linux (u32 e))
