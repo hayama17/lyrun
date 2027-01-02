@@ -45,7 +45,8 @@ start 0
 host is host"
 
 next; bundle '["/bin/none"]'
-{ create; start; } | check "a program that is not there" "create 0
+# The child and start both speak, and either can be first.
+{ create; start; } | sort | check "a program that is not there" "create 0
 lyrun: child: run: error 2 of Linux
 lyrun: start: hear_run: error 2 of Linux
 start 1"
