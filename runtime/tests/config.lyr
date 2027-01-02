@@ -8,7 +8,7 @@ let env.core.(
   text.(str, string),
 )
 let env.std.(list, testing.(expect, it, suite))
-let env.package.config.(refusal, refused, request_of)
+let env.package.config.(new_mount, refusal, refused, request_of)
 
 let told : str -> string / state, alloc, diverge, fail oom :=
   | source -> match with (attempt refusal) (request_of "/b" source) with
@@ -19,6 +19,31 @@ let told : str -> string / state, alloc, diverge, fail oom :=
         | none   -> "-";
       "${name}, flags ${r.flags}, maps ${r.uid_map} and ${r.gid_map}, runs as ${r.uid} ${r.gid} with ${r.capabilities}, ${list.size r.args} args, ${list.size r.env} env, in ${r.cwd} of ${r.root}"
     )
+
+let seen : str -> string / state, alloc, diverge, fail oom :=
+  | source -> match with (attempt refusal) (request_of "/b" source) with
+    | err (refused why) -> why
+    | ok r -> (
+      let all := list.look (
+        | (before : string) (m : ref new_mount) ->
+          "${before}${m.kind} on ${m.to} ${m.flags} ${m.data} "
+      ) "" r.mounts;
+      "${all}and ${list.size r.hidden} hidden, ${list.size r.readonly} readonly"
+    )
+
+// A root and the mounts of a config. options has the list of one tmpfs.
+let sees : str -> str -> string / state, alloc, diverge, fail oom :=
+  | mounts linux -> (
+    let kinds := "${linux}${all}";
+    with_path "/r" (string.view (config mounts args (string.view kinds)))
+  )
+
+let tmpfs : str -> string / state, alloc, diverge, fail oom :=
+  | options -> (
+    let mounts :=
+      "\"mounts\":[{\"destination\":\"/run\",\"type\":\"tmpfs\",\"options\":[${options}]}],";
+    sees (string.view mounts) ""
+  )
 
 let config : str -> str -> str -> string / state, alloc, diverge, fail oom :=
   | top process linux ->
@@ -141,6 +166,64 @@ let main :=
         told (string.view (rooted "/r" both))
       ) "/root/path needs a mount and a pid namespace"
       expect (told (string.view (rooted "" all))) "/root/path is empty"
+    with it "the mounts of a root without any"
+      expect (
+        seen (string.view (sees "" ""))
+      ) "proc on /proc 14  tmpfs on /dev 10 mode=755,size=64k and 0 hidden, 0 readonly"
+      expect (seen (string.view (config "" args both))) "and 0 hidden, 0 readonly"
+    with it "a mount with options"
+      expect (
+        seen (
+          string.view (
+            tmpfs "\"nosuid\",\"strictatime\",\"mode=755\",\"size=65536k\",\"ro\""
+          )
+        )
+      ) "tmpfs on /run 16777219 mode=755,size=65536k, and 0 hidden, 0 readonly"
+    with it "options that are not supported"
+      expect (
+        seen (string.view (tmpfs "\"bind\""))
+      ) "a mount has an option that is not supported"
+      expect (
+        seen (string.view (tmpfs "\"mode=755,uid=0\""))
+      ) "a mount has an option with a comma"
+    with it "a mount of a directory of the host"
+      expect (
+        seen (
+          string.view (
+            sees
+              "\"mounts\":[{\"destination\":\"/h\",\"type\":\"bind\",\"source\":\"/\"}],"
+              ""
+          )
+        )
+      ) "a mount of this type is not supported"
+    with it "a mount without its namespace"
+      expect (
+        seen (
+          string.view (
+            sees "\"mounts\":[{\"destination\":\"/sys\",\"type\":\"sysfs\"}]," ""
+          )
+        )
+      ) "a mount needs the network namespace"
+    with it "paths to hide"
+      expect (
+        seen (
+          string.view (
+            sees "" "\"maskedPaths\":[\"/a\",\"/b\"],\"readonlyPaths\":[\"/c\"],"
+          )
+        )
+      ) "proc on /proc 14  tmpfs on /dev 10 mode=755,size=64k and 2 hidden, 1 readonly"
+      expect (
+        seen (string.view (sees "" "\"maskedPaths\":[\"a\"],"))
+      ) "/linux/maskedPaths does not start with /"
+    with it "mounts over the files of the host"
+      expect (
+        seen (
+          string.view (
+            config
+              "\"mounts\":[{\"destination\":\"/run\",\"type\":\"tmpfs\"}]," args both
+          )
+        )
+      ) "/mounts needs a root other than /"
     with it "no program"
       expect (
         told (string.view (config "" "\"args\":[]," both))

@@ -56,7 +56,7 @@ mounted
 5
 0"
 
-# A root of its own. Nothing of the host is there but the four devices. The link would lead a
+# A root of its own. Nothing of the host is there but the six devices. The link would lead a
 # mount to the host, were it looked up before the switch.
 next; mkdir -p "b$n/rootfs/inner" "b$n/rootfs/tmp" /inner; cp -a /bin /lib "b$n/rootfs"; ln -s /inner "b$n/rootfs/proc"
 chown -hR 1000:1000 "b$n/rootfs"; touch /outside
@@ -75,8 +75,10 @@ tmp
 3
 /
 /dev
+/dev/full
 /dev/null
 /dev/random
+/dev/tty
 /dev/urandom
 /dev/zero
 /inner
@@ -86,6 +88,43 @@ refused
 /
 0
 0"
+
+# Linux refuses a new /sys too while parts of this one are hidden.
+awk '$5 ~ "^/sys/" { print $5 }' /proc/self/mountinfo | sort -r | while read -r m; do umount "$m"; done
+# What ctr asks for. A wish for a mount of the host would be refused, see config.lyr.
+next; mkdir -p "b$n/rootfs/tmp" "b$n/rootfs/etc/ro" "b$n/rootfs/etc/dir/inner"; cp -a /bin /lib "b$n/rootfs"; echo secret >"b$n/rootfs/etc/hidden"; echo open >"b$n/rootfs/etc/ro/file"
+chown -hR 1000:1000 "b$n/rootfs"
+cat >"b$n/rootfs/look" <<'END'
+exec >>/tmp/out 2>&1; b=/bin/busybox
+$b awk '$5 != "/" && $5 !~ "^/dev/(null|zero|full|random|urandom|tty)$" { print $5, $6 }' /proc/self/mountinfo | $b sed 's/,relatime//' | $b sort
+echo "hidden: $(cat /etc/hidden) $($b wc -c </proc/timer_list) $(ls /etc/dir)"
+(echo x >/etc/ro/file) 2>/dev/null || echo "no write"; cat /etc/ro/file
+(echo x >/proc/sys/kernel/hostname) 2>/dev/null || echo "no write"
+: </dev/ptmx && echo "a terminal"; echo "by its link" >>/dev/fd/1; echo x >/dev/shm/x && echo "shared memory"
+END
+root=rootfs bundle '["/bin/sh","/look"]' '"mounts":[{"destination":"/proc","type":"proc","options":["nosuid","noexec","nodev"]},{"destination":"/dev","type":"tmpfs","options":["nosuid","strictatime","mode=755","size=65536k"]},{"destination":"/dev/pts","type":"devpts","options":["nosuid","noexec","newinstance","ptmxmode=0666","mode=0620","gid=5"]},{"destination":"/dev/shm","type":"tmpfs","options":["nosuid","noexec","nodev","mode=1777","size=65536k"]},{"destination":"/dev/mqueue","type":"mqueue","options":["nosuid","noexec","nodev"]},{"destination":"/sys","type":"sysfs","options":["nosuid","noexec","nodev","ro"]},{"destination":"/run","type":"tmpfs","options":["nosuid","strictatime","mode=755","size=65536k"]}],' \
+  ',{"type":"network"},{"type":"mount"},{"type":"ipc"},{"type":"pid"}],"maskedPaths":["/etc/hidden","/proc/timer_list","/etc/dir","/not/there"],"readonlyPaths":["/proc/sys","/etc/ro","/not/there"'
+{ create; start; sleep 1; cat "b$n/rootfs/tmp/out"; } | check "the mounts that ctr asks for" "create 0
+start 0
+/dev rw,nosuid
+/dev/mqueue rw,nosuid,nodev,noexec
+/dev/pts rw,nosuid,noexec
+/dev/shm rw,nosuid,nodev,noexec
+/etc/dir ro,nosuid,nodev,noexec
+/etc/hidden rw,nosuid
+/etc/ro ro
+/proc rw,nosuid,nodev,noexec
+/proc/sys ro,nosuid,nodev,noexec
+/proc/timer_list rw,nosuid
+/run rw,nosuid
+/sys ro,nosuid,nodev,noexec
+hidden:  0 
+no write
+open
+no write
+a terminal
+by its link
+shared memory"
 
 next; root=none bundle '["/bin/true"]' '' ',{"type":"mount"},{"type":"pid"}'
 { create; left; } | check "no such root" "lyrun: child: say_ready: error 2 of Linux

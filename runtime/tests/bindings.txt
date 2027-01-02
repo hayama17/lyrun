@@ -9,6 +9,8 @@ child/root.lyr mount
 child/root.lyr realpath
 child/root.lyr setfsgid
 child/root.lyr setfsuid
+child/root.lyr statfs
+child/root.lyr symlink
 child/root.lyr syscall
 child/root.lyr umount2
 child/tests/name.lyr sleep

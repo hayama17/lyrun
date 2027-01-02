@@ -18,10 +18,22 @@ let env.std.(
   text.(words),
 )
 
+// A new file system for the container. None of these shows a file of the host.
+let {pub} new_mount := (
+  kind  : string,
+  to    : string,
+  flags : u64,
+  data  : string,
+)
+
 let {pub} request := (
   bundle : string,
   // Where the files of the container are, or / for those of the host.
-  root     : string,
+  root : string,
+  // The rest of what it sees, and only with a root of its own.
+  mounts   : list new_mount,
+  hidden   : list string,
+  readonly : list string,
   hostname : option string,
   flags    : u64,
   uid_map  : string,
@@ -50,13 +62,11 @@ let may_refuse : effect := (alloc, fail oom, fail refusal)
 let no : str -> str -> a / may_refuse :=
   | what why -> fail (refused "${what} ${why}")
 
-// shortcut: no mounts but the fixed ones of child/root.lyr, until stage 5 of
-// docs/runtime-plan.md.
 let unsupported := """
-  /domainname /hooks /mounts /root/readonly
-  /linux/cgroupsPath /linux/devices /linux/intelRdt /linux/maskedPaths
+  /domainname /hooks /root/readonly
+  /linux/cgroupsPath /linux/devices /linux/intelRdt
   /linux/memoryPolicy /linux/mountLabel /linux/netDevices /linux/personality
-  /linux/readonlyPaths /linux/resources /linux/rootfsPropagation /linux/seccomp
+  /linux/resources /linux/rootfsPropagation /linux/seccomp
   /linux/sysctl /linux/timeOffsets
   /process/apparmorProfile /process/execCPUAffinity
   /process/ioPriority /process/oomScoreAdj /process/rlimits /process/scheduler
@@ -89,10 +99,16 @@ let from_json : str -> ref json -> request / may_refuse :=
     match count "user" kinds with
       | 1 -> ()
       | _ -> no "/linux/namespaces" "has not one user";
-    let uts := count "uts" kinds;
+    let uts      := count "uts" kinds;
+    let own_root := match the_text "/root/path" c with
+      | "/" -> false
+      | _   -> true;
     request (
       bundle   := "${bundle}",
       root     := the_root bundle (count "mount" kinds) (count "pid" kinds) c,
+      mounts   := the_mounts own_root kinds c,
+      hidden   := the_paths own_root "/linux/maskedPaths"   c,
+      readonly := the_paths own_root "/linux/readonlyPaths" c,
       hostname := name_of uts c,
       // The user namespace is always there.
       flags := 0x10000000
@@ -175,6 +191,116 @@ let the_root : str -> u32 -> u32 -> ref json -> string / may_refuse :=
 let from_bundle : str -> str -> string / alloc, fail oom :=
   | _ "/${path}" -> "/${path}"
   | bundle path  -> "${bundle}/${path}"
+
+let the_mounts : bool -> ref (list json) -> ref json -> list new_mount / may_refuse :=
+  | own kinds c -> match (own, listed "/mounts" c) with
+    | (false, none)    -> nil
+    | (true,  none)    -> usual ()
+    | (true,  some xs) -> each_mount kinds xs
+    | (false, some _)  -> no "/mounts" "needs a root other than /"
+
+let usual : () -> list new_mount / alloc, fail oom :=
+  | () -> (
+    let proc := new_mount (
+      kind  := "${"proc"}",
+      to    := "${"/proc"}",
+      flags := 14,
+      data  := "",
+    );
+    let dev := new_mount (
+      kind  := "${"tmpfs"}",
+      to    := "${"/dev"}",
+      flags := 10,
+      data  := "${"mode=755,size=64k"}",
+    );
+    cons (proc, cons (dev, nil))
+  )
+
+// None if it is not there or says nothing.
+let listed : str -> ref {r} json -> option (ref {r} (list json)) / may_refuse :=
+  | name c -> match json.find name c with
+    | none             -> none
+    | some null        -> none
+    | some (items nil) -> none
+    | some (items xs)  -> some xs
+    | _                -> no name "is no list"
+
+let the_paths : bool -> str -> ref json -> list string / may_refuse :=
+  | own name c -> match (own, listed name c) with
+    | (_, none)       -> nil
+    | (true, some xs) -> paths name xs
+    | _               -> no name "needs a root other than /"
+
+let paths : str -> ref (list json) -> list string / may_refuse :=
+  | _ nil -> nil
+  | name (cons (text t, rest)) -> (
+    let one := a_path name (without_zero name (string.view t));
+    cons (one, paths name rest)
+  )
+  | name _ -> no name "has something that is no text"
+
+let each_mount : ref (list json) -> ref (list json) -> list new_mount / may_refuse :=
+  | _ nil -> nil
+  | kinds (cons (m, rest)) -> (
+    let one := a_mount kinds m;
+    cons (one, each_mount kinds rest)
+  )
+
+// Everything of the host would come by bind, and that is not here. Linux wants the
+// namespace that a file system shows.
+let a_mount : ref (list json) -> ref json -> new_mount / may_refuse :=
+  | kinds m -> (
+    let kind := the_text "/type" m;
+    match kind with
+      | "proc"   -> ()
+      | "tmpfs"  -> ()
+      | "devpts" -> ()
+      | "mqueue" -> needs "ipc"     kinds
+      | "sysfs"  -> needs "network" kinds
+      | _        -> no "a mount" "of this type is not supported";
+    let (flags, data) := match listed "/options" m with
+      | none    -> (0, "")
+      | some xs -> options_of xs;
+    new_mount (
+      kind  := "${kind}",
+      to    := a_path "/mounts/destination" (the_text "/destination" m),
+      flags := flags,
+      data  := data,
+    )
+  )
+
+let needs : str -> ref (list json) -> () / may_refuse :=
+  | kind kinds -> match count kind kinds with
+    | 1 -> ()
+    | _ -> fail (refused "a mount needs the ${kind} namespace")
+
+let options_of : ref (list json) -> (u64, string) / may_refuse :=
+  | nil -> (0, "")
+  | cons (text t, rest) -> (
+    let (flags, data) := options_of rest;
+    match flag_of (string.view t) with
+      | 0   -> (flags, "${string.view t},${data}")
+      | bit -> (flags | bit, data)
+  )
+  | _                   -> no "a mount" "has an option that is no text"
+
+// The bit of Linux, or 0 for what goes to the file system itself.
+let flag_of : str -> u64 / may_refuse :=
+  | "ro"            -> 1
+  | "nosuid"        -> 2
+  | "nodev"         -> 4
+  | "noexec"        -> 8
+  | "noatime"       -> 1024
+  | "relatime"      -> 0x200000
+  | "strictatime"   -> 0x1000000
+  | "${_},${_}"     -> no "a mount" "has an option with a comma"
+  | "${_}\0${_}"    -> no "a mount" "has an option with a zero byte"
+  | "newinstance"   -> 0
+  | "mode=${_}"     -> 0
+  | "size=${_}"     -> 0
+  | "gid=${_}"      -> 0
+  | "ptmxmode=${_}" -> 0
+  | _               -> no "a mount" "has an option that is not supported"
 
 let name_of : u32 -> ref json -> option string / may_refuse :=
   | uts c -> match (json.member "hostname" c, uts) with

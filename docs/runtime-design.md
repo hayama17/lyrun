@@ -456,10 +456,15 @@ bounding からは、`config.json` に無い capability を外す。外すには
 
 1. マウントの変更がホストに伝わらないようにし、rootfs を自分自身に bind mount する
 2. ホストの `/dev` に移ってから、`pivot_root` で root を切り替える
-3. 新しい `/proc` と `/dev` をマウントし、`/dev` に `null`、`zero`、`random`、`urandom` を置く
-4. 古い root を外す
+3. 設定の `mounts` を、書かれた順にマウントする。`mounts` が無ければ `/proc` と `/dev` だけをマウントする
+4. `/dev` に `null`、`zero`、`full`、`random`、`urandom`、`tty` を bind し、`fd`、`stdin`、`stdout`、`stderr`、`ptmx` の symlink を置く
+5. `maskedPaths` を隠す。ファイルには `/dev/null` を、フォルダには空の `tmpfs` をかぶせる
+6. `readonlyPaths` を読み取り専用にする
+7. 古い root を外す
 
 - **`/proc` と `/dev` を切り替えの後に作る理由**: rootfs の中の `/proc` が symlink だと、切り替えの前ではホストのパスに行き着く。切り替えの後なら、行き着く先は rootfs の中である。
+- **ホストの `null` で隠す理由**: コンテナの `/dev/null` は、rootfs の作り方しだいで別のものを指しうる。
+- **`/sys` が拒否される場合**: ホストの `/sys` の一部が隠れていると、Linux は User Namespace の中の新しい `/sys` を拒否する。そのとき `create` は失敗する。
 - **`setfsuid` を呼ぶ理由**: Linux は、コンテナに無いユーザーが `/dev` にファイルを作ることを断る。Linux Model は、ファイル用のユーザーが実効ユーザーと同じだと仮定している。`lock_down` までの間は、この仮定が成り立たない。その間に、子はファイルを開かない。
 - **まだモデルに無いこと**: マウント、root、cwd。ここで呼ぶ syscall は、`runtime/linux/calls.lyr` の列にも無い。
 
@@ -586,7 +591,9 @@ bounding からは、`config.json` に無い capability を外す。外すには
 | `process.args`、`env`、`cwd` | 対応する |
 | `process.noNewPrivileges` | `true` を必須にする |
 | `uidMappings`、`gidMappings` | 1 行だけ |
-| seccomp、cgroup、hooks、追加の `mounts` | 拒否する |
+| `mounts` | `proc`、`tmpfs`、`devpts`、`mqueue`、`sysfs` に対応する。`mqueue` には `ipc`、`sysfs` には `network` の Namespace が要る。ホストのフォルダの bind は拒否する |
+| `linux.maskedPaths`、`linux.readonlyPaths` | 対応する。無いパスは無視する |
+| seccomp、cgroup、hooks | 拒否する |
 
 OCI の仕様にある項目で対応しないものは、エラーにする。
 仕様に無い未知の項目は、[仕様の定め](https://github.com/opencontainers/runtime-spec/blob/main/config.md#extensibility)に従って無視する。

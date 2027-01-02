@@ -79,7 +79,7 @@ let step :
       | _                       -> fail not_its_own
     // shortcut: the switch is no instruction of its own, until the proofs have one for it.
     | say_ready   -> (
-      enter_root (string.view l.wanted.root) l.wanted.uid l.wanted.gid;
+      enter_root l.wanted;
       tell l.child.tells 0
     )
     | hear_published -> told l.child.hears

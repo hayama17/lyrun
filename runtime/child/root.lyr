@@ -1,14 +1,18 @@
 // The child leaves the files of the host. None of this is in the model of Linux yet.
 let env.core.(
-  effect.(diverge, fail),
+  effect.(attempt, diverge, fail),
+  mem.(ref),
   num.(i32, i64, u32, u64),
   ptr.(unsafe),
-  text.(str),
+  result.(err, ok),
+  text.(str, string),
 )
+let env.std.list.(cons, list, nil)
 let env.package.(
+  config.(new_mount, request),
   linux.abi.(linux),
-  linux.memory.(text_at),
-  linux.trouble.(done, trouble),
+  linux.memory.(number_in, room,     text_at),
+  linux.trouble.(done,     of_linux, trouble),
 )
 
 let c_mount : u64 -> u64 -> u64 -> u64 -> u64 -> i32 / unsafe := foreign (
@@ -36,34 +40,100 @@ let c_syscall : i64 -> u64 -> u64 -> u64 -> u64 -> u64 -> i64 / unsafe := foreig
   ..linux
 )
 
+let c_symlink : u64 -> u64 -> i32 / unsafe := foreign (symbol := "symlink", ..linux)
+
+let c_statfs : u64 -> u64 -> i32 / unsafe := foreign (symbol := "statfs", ..linux)
+
 // The paths below the new root are looked up only after the switch: a link in the root file
 // system could lead them to the host before.
-let {super} enter_root : str -> u32 -> u32 -> () / unsafe, diverge, fail trouble :=
-  | "/" _ _ -> ()
-  | root uid gid -> (
+let {super} enter_root : ref request -> () / unsafe, diverge, fail trouble :=
+  | r when string.view r.root = "/" -> ()
+  | r -> (
     // Private and recursive, so the host sees none of the mounts.
     mounted "none" "/" "none" 0x44000 "";
     // The path may be relative, and the next step leaves the directory it starts from.
-    let new := found (c_realpath (text_at root) 0);
+    let new := found (c_realpath (text_at (string.view r.root)) 0);
     done (i64 (c_mount new new (text_at "none") 0x5000 (text_at "")));
     // The devices come from here. The switch moves only who stands at the root itself.
     done (i64 (c_chdir (text_at "/dev")));
     done (c_syscall 155 new new 0 0 0);
     // Linux makes no file for a user that the container has not. lock_down sets all the users.
-    let _ := c_setfsgid gid;
-    let _ := c_setfsuid uid;
-    // They are there already, or the mounts fail.
-    let _ := c_mkdir (text_at "/proc") 0x16d;
-    let _ := c_mkdir (text_at "/dev")  0x1ed;
-    mounted "proc"  "/proc" "proc"  14 "";
-    mounted "tmpfs" "/dev"  "tmpfs" 10 "mode=755,size=64k";
-    device "null"    "/dev/null";
-    device "zero"    "/dev/zero";
-    device "random"  "/dev/random";
-    device "urandom" "/dev/urandom";
+    let _ := c_setfsgid r.gid;
+    let _ := c_setfsuid r.uid;
+    each_new r.mounts;
+    devices ();
+    each_hidden   r.hidden;
+    each_readonly r.readonly;
     // The old root lies on top of the new one.
     done (i64 (c_umount (text_at "/") 2));
     done (i64 (c_chdir (text_at "/")))
+  )
+
+let each_new : ref (list new_mount) -> () / unsafe, diverge, fail trouble :=
+  | nil -> ()
+  | cons (m, rest) -> (
+    let to := string.view m.to;
+    // It is there already, or the mount fails.
+    let _ := c_mkdir (text_at to) 0x1ed;
+    mounted (string.view m.kind) to (string.view m.kind) m.flags (string.view m.data);
+    each_new rest
+  )
+
+let devices : () -> () / unsafe, diverge, fail trouble :=
+  | () -> (
+    let _ := c_mkdir (text_at "/dev") 0x1ed;
+    device "null"    "/dev/null";
+    device "zero"    "/dev/zero";
+    device "full"    "/dev/full";
+    device "random"  "/dev/random";
+    device "urandom" "/dev/urandom";
+    device "tty"     "/dev/tty";
+    link "/proc/self/fd"   "/dev/fd";
+    link "/proc/self/fd/0" "/dev/stdin";
+    link "/proc/self/fd/1" "/dev/stdout";
+    link "/proc/self/fd/2" "/dev/stderr";
+    link "pts/ptmx"        "/dev/ptmx"
+  )
+
+// The root file system may have a /dev of its own, with these in it.
+let link : str -> str -> () / unsafe, diverge :=
+  | to at -> (
+    let _ := c_symlink (text_at to) (text_at at);
+    ()
+  )
+
+// The null device comes from the host: that of the container could be a link by now.
+let each_hidden : ref (list string) -> () / unsafe, diverge, fail trouble :=
+  | nil -> ()
+  | cons (path, rest) -> (
+    let to := string.view path;
+    match with (attempt trouble) (mounted "null" to "none" 0x1000 "") with
+      | ok _              -> ()
+      | err (of_linux 2)  -> ()
+      // No file can lie on a directory.
+      | err (of_linux 20) -> mounted "tmpfs" to "tmpfs" 15 ""
+      | err e             -> fail e;
+    each_hidden rest
+  )
+
+let each_readonly : ref (list string) -> () / unsafe, diverge, fail trouble :=
+  | nil -> ()
+  | cons (path, rest) -> (
+    let to := string.view path;
+    match with (attempt trouble) (mounted to to "none" 0x5000 "") with
+      | ok _             -> no_writes to
+      | err (of_linux 2) -> ()
+      | err e            -> fail e;
+    each_readonly rest
+  )
+
+// Linux takes the flags that are not repeated here away from the mount.
+let no_writes : str -> () / unsafe, diverge, fail trouble :=
+  | path -> (
+    let about := room 120;
+    done (i64 (c_statfs (text_at path) about));
+    // nosuid, nodev and noexec have the same bits in both calls.
+    mounted "none" path "none" (0x1021 | (number_in (about + 80) & 14)) ""
   )
 
 let found : u64 -> u64 / unsafe, fail trouble :=
@@ -75,8 +145,8 @@ let found : u64 -> u64 / unsafe, fail trouble :=
 
 let device : str -> str -> () / unsafe, diverge, fail trouble :=
   | from to -> (
-    // A plain file, for the mount to lie on.
-    done (i64 (c_mknod (text_at to) 0x81b6 0));
+    // A plain file, for the mount to lie on. It is there already, or the mount fails.
+    let _ := c_mknod (text_at to) 0x81b6 0;
     mounted from to "none" 0x1000 ""
   )
 
