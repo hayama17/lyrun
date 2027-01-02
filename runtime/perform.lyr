@@ -1,10 +1,8 @@
 // Does a program, one instruction after another. What an instruction does is up to the
 // handler of act, so a test can do the same program without Linux.
 let env.core.(
-  array.(array),
   bool.(bool, false, true),
   effect.(diverge),
-  mem.(mut),
   num.(u32),
   result.(err, ok, result),
   text.(str),
@@ -19,77 +17,55 @@ let env.deps.linux.runtime.programs.(
 
 let {pub} act : instruction -> result () trouble / act
 
-// The last instruction stands first.
-let {pub} plan := (
-  used  : u32,
-  steps : array (instruction, instruction) 16,
-)
-
 let {pub} outcome := (
   | finished
   | failed (instruction, trouble)
 )
 
-let {pub} create_plan : plan := create_steps put empty
+let {pub} program := (instruction -> instruction -> found -> found) -> found -> found
 
-let {pub} child_plan : bool -> plan :=
-  | true  -> child_steps put empty with_name
-  | false -> child_steps put empty without_name
-
-let {pub} start_plan : plan := start_steps put empty
-
-let {pub} perform : plan -> outcome / act, diverge :=
-  | p -> from p p.used
-
-let from : plan -> u32 -> outcome / act, diverge :=
-  | p n when 0 < n ∧ n ≤ 16 -> (
-    let (now, after) := p.steps[n - 1];
-    match act now with
-      | ok _  -> from p (n - 1)
-      | err e -> (
-        let _ := act after;
-        failed (now, e)
-      )
-  )
-  | _ _ -> finished
-
-// The programs have less than 16 instructions. One more would be lost, and the test of the
-// programs sees that.
-let put : instruction -> instruction -> plan -> plan :=
-  | i o (plan (used := n, steps := old)) when n < 16 -> (
-    let steps := mut old;
-    steps[n] := (i, o);
-    plan (used := n + 1, steps := steps)
-  )
-  | _ _ rest -> rest
-
-let empty : plan := plan (
-  used  := 0,
-  steps := [
-    (give_up, give_up),
-    (give_up, give_up),
-    (give_up, give_up),
-    (give_up, give_up),
-    (give_up, give_up),
-    (give_up, give_up),
-    (give_up, give_up),
-    (give_up, give_up),
-    (give_up, give_up),
-    (give_up, give_up),
-    (give_up, give_up),
-    (give_up, give_up),
-    (give_up, give_up),
-    (give_up, give_up),
-    (give_up, give_up),
-    (give_up, give_up),
-  ],
+// How many instructions a program has, and one of them with what follows if it fails.
+let {pub} found := (
+  size  : u32,
+  now   : instruction,
+  after : instruction,
 )
 
-let with_name : plan -> plan :=
-  | rest -> put check_name give_up (put set_name give_up rest)
+let {pub} create_program : program := create_steps
 
-let without_name : plan -> plan :=
-  | rest -> rest
+let {pub} child_program : bool -> program :=
+  | true do done  ->
+    child_steps do done (
+      | (rest : found) -> do check_name give_up (do set_name give_up rest)
+    )
+  | false do done -> child_steps do done (| (rest : found) -> rest)
+
+let {pub} start_program : program := start_steps
+
+// A program is no list that could be kept, so each step looks its instruction up again. That
+// way it can have any length.
+let {pub} perform : program -> outcome / act, diverge :=
+  | p -> from p (at 0 p).size
+
+// A program is read from behind, so the last instruction is at 0.
+let from : program -> u32 -> outcome / act, diverge :=
+  | _ 0 -> finished
+  | p n -> (
+    let f := at (n - 1) p;
+    match act f.now with
+      | ok _  -> from p (n - 1)
+      | err e -> (
+        let _ := act f.after;
+        failed (f.now, e)
+      )
+  )
+
+let at : u32 -> program -> found :=
+  | n p -> p (pick n) (found (size := 0, now := give_up, after := give_up))
+
+let pick : u32 -> instruction -> instruction -> found -> found :=
+  | n i o f when f.size = n -> found (size := n + 1, now := i, after := o)
+  | _ _ _ f                 -> (..f, size := f.size + 1)
 
 // For messages.
 let {pub} word : instruction -> str :=

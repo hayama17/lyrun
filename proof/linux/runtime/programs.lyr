@@ -1,5 +1,5 @@
 // The programs of a container, and the only place that says what they do. The proofs read them
-// as the type program, and the native code as an array. See docs/runtime-design.md.
+// as the type program, and the native code looks up one instruction at a time. See docs/runtime-design.md.
 let env.core.universe.(type)
 
 let {pub} instruction : type 0 := (

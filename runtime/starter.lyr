@@ -13,7 +13,7 @@ let env.std.fs
 let env.package.(
   home.(claim_permit_in, home, home_of),
   linux.line.(ear, ear_to, hear, mouth, mouth_to, tell),
-  perform.(act, perform, start_plan),
+  perform.(act, perform, start_program),
   linux.process.(ignore_sigpipe),
   report.(status_of),
   linux.trouble.(ended_early, not_my_part, of_linux, trouble),
@@ -28,7 +28,7 @@ let {pub} start : str -> u32 / io, fs.write, alloc, state, unsafe, diverge, fail
     let h := home_of id;
     let found : option (mouth, ear) := mut none;
     let got := with as_starter h found
-      perform start_plan;
+      perform start_program;
     status_of "start" got
   )
 

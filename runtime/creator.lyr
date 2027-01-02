@@ -18,7 +18,7 @@ let env.package.(
   launch.(launch, launch_of),
   linux.line.(closed, tell),
   maps.(write_maps_of),
-  perform.(act, create_plan, perform),
+  perform.(act, create_program, perform),
   linux.process.(
     born, child, clone, end_here, i_am_new, ignore_sigpipe, kill, parent_of,
   ),
@@ -40,7 +40,7 @@ let {pub} create :
     let l := launch_of wanted h;
     let c : option child := mut none;
     let got := with as_creator l c
-      perform create_plan;
+      perform create_program;
     status_of "create" got
   )
 

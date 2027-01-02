@@ -94,13 +94,13 @@ flowchart TD
   end
 
   subgraph native["実行（full 方言）"]
-    table["命令の配列"] --> perform["perform<br>effect act を起こす"]
+    table["プログラムを読む関数"] --> perform["perform<br>effect act を起こす"]
     perform --> real["役割ごとの Handler<br>syscall を発行"]
     perform --> record["試験用の Handler<br>記録と、失敗の注入"]
   end
 
   shared -->|"program として読む"| verify
-  shared -->|"配列として読む"| table
+  shared -->|"n 番目の命令として読む"| table
   real --> kernel["Linux"]
   linux_model -.->|"記録と照合して確かめる"| kernel
 ```
@@ -112,7 +112,7 @@ flowchart TD
 | `request` | `config.json` を読み、対応しない設定を拒否する | `runtime/config.lyr` |
 | `verify` と Runtime Model | 事実、許可、プロセスの合成、安全の定義 | `proof/linux/runtime/` |
 | Linux Model | Linux のオブジェクト、権限、syscall | `proof/linux/` |
-| `perform` と配列 | 命令を順に `act` で起こす。失敗したら後始末の命令に移る | `runtime/perform.lyr` |
+| `perform` | 命令を順に `act` で起こす。失敗したら後始末の命令に移る | `runtime/perform.lyr` |
 | 判定 | 観測した値から、危険な操作をしてよいかを決める。証明と実行の両方が読む | `proof/linux/runtime/decisions/` |
 | 関門 | 観測して判定を呼ぶ。真のときだけ、その操作を行える値を返す | `runtime/child/name.lyr` |
 | Handler | 命令を、下の部品の呼び出しに変える | `runtime/creator.lyr`、`child.lyr`、`starter.lyr` |
@@ -135,7 +135,8 @@ let {pub} create_steps : (instruction -> instruction -> p -> p) -> p -> p :=
     )
 ```
 
-`p` は結果の型を表す文字である。証明側は `p` に `program` を入れ、実行側は配列を入れる。
+`p` は結果の型を表す文字である。証明側は `p` に `program` を入れ、実行側は「n 番目の命令」を入れる。
+実行側は、命令を 1 つ進めるたびにプログラムを読み直す。長さの上限は無い。
 証明側は、このファイルから `program` を作って検証する。別に書いた写しは無い。
 
 選択は共有ファイルの外で行う。`hostname` があれば `check_name` と `set_name` を足す関数を、なければ何もしない関数を、子のプログラムに渡す。
@@ -281,7 +282,7 @@ lyrun の 3 本のプログラムだけでなく、`verify` を通るすべて�
 | --- | --- |
 | Linux Model が、実際の Linux と合っている | 記録との照合。`clone` と `sethostname` は段階 1、残りは段階 4 |
 | Handler が、命令のとおりの syscall を発行する | 記録との照合と、失敗の注入 |
-| 命令の配列への変換と `perform` が、プログラムのとおりに動く | 記録の Handler による試験 |
+| `perform` が、プログラムのとおりに動く | 記録の Handler による試験 |
 | `programs.lyr` を full 方言に直す 1 行の書き換えが、意味を変えない | 記録の Handler による試験 |
 | `request` が、`config.json` を正しく表す | 設定の組み合わせの試験。名前の有無だけは、段階 3 で証明する |
 | 管理ディレクトリを、root 以外が書けない | 実行時検査 |
@@ -342,7 +343,7 @@ lyrun の 3 本のプログラムだけでなく、`verify` を通るすべて�
 | `no_new_privs`、capability、残った fd | | ○ `run` の直前に読む | | |
 | 管理ディレクトリを他人が書けないこと | | ○ 所有者と権限を調べる | | root は信頼する |
 | `request` がプログラムに正しく反映されること | 段階 3 で足す | | ○ | |
-| 配列への変換、`perform`、Handler | | | ○ 全命令の失敗を試す | ○ |
+| `perform`、Handler | | | ○ 全命令の失敗を試す | ○ |
 | Linux Model と実際の Linux の一致 | | | ○ | ○ |
 | Lyren の検査器とコンパイラ、カーネル | | | | ○ |
 
@@ -395,7 +396,7 @@ OCI の仕様にある項目で対応しないものは、エラーにする。
 | --- | --- |
 | 証明側は、effect のある呼び出しを扱えない | 証明ではプログラムをデータとして扱う |
 | 選択の書き方が、2 つの方言で違う | 選択を共有ファイルの外に出す |
-| 共有したプログラムは、木のまま実行側に渡せない | 16 命令まで入る配列で受ける |
+| 共有したプログラムは、木のまま実行側に渡せない | 木を作らず、n 番目の命令を引く関数として読む |
 | `comptime` の値を証明に使えない | `verify` は証明側でだけ行う |
 | full 方言では、コンストラクタごとに添字が違う型が未対応 | 段階を型の添字で表すことはしない |
 | x86-64 の Linux でだけ C の関数を呼べる | 対象を x86-64 に限る |
@@ -406,7 +407,7 @@ OCI の仕様にある項目で対応しないものは、エラーにする。
 ### 独自に実装するもの
 
 - 命令の型、`verify`、Runtime Model。effect の型は、命令の順番や許可の使い切りを保証しない
-- 配列への変換と `perform`
+- `perform`
 - Handler と、メモリを扱う小さな関数
 
 ### 将来、言語の機能で置き換えられるもの
