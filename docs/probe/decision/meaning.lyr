@@ -1,0 +1,123 @@
+// What may_rename says about a state of Linux, for any way to name user namespaces that
+// tells them apart.
+let env.core.(
+  bool.(bool, false, true),
+  proof.(elim, refl),
+  universe.(type),
+)
+
+let env.std.proof.(
+  path.(symm),
+  truth.(absurd, and, carry, first, inverse, second, together),
+)
+
+let env.package.(
+  decision.rename.(may_rename),
+  model.objects.(namespace, task_entry, task_id, task_object, user_namespace_id, uts),
+  model.state.(linux_state),
+  model.table.(impossible, option, there_and),
+)
+
+let {pub} lives_in : linux_state -> task_id -> user_namespace_id -> type 0 :=
+  | now t u ->
+    there_and (
+      | (life : task_entry) ->
+        elim (| (life : task_entry) -> type 0) (
+          | (o : task_object) -> o.credential.user_namespace_id = u
+        ) (1 ≤ 0) life
+    ) (now.tasks t)
+
+let {pub} name_owned_by : linux_state -> task_id -> user_namespace_id -> type 0 :=
+  | now t u ->
+    there_and (
+      | (life : task_entry) ->
+        elim (| (life : task_entry) -> type 0) (
+          | (o : task_object) ->
+            there_and (
+              | (s : namespace uts) -> s.owner_user_namespace_id = u
+            ) (now.namespaces uts (o.namespaces uts))
+        ) (1 ≤ 0) life
+    ) (now.tasks t)
+
+// The claim that the answer stands for.
+let {pub} its_own :
+  user_namespace_id -> user_namespace_id -> user_namespace_id -> type 0 :=
+  | maker own owner -> (moved : own = maker -> 1 ≤ 0, owned : owner = own)
+
+// Two names are the same if and only if they name one namespace. fstat gives such names for
+// namespaces that are held open.
+let {pub} tells_apart :
+  ∀ {k : type 0} -> (k -> k -> bool) -> (user_namespace_id -> k) -> type 0 :=
+  | {k : type 0} (same : k -> k -> bool) (name : user_namespace_id -> k) -> (
+    only_one : ∀ (u v : user_namespace_id) -> same (name u) (name v) = true -> u = v,
+    itself   : ∀ (u : user_namespace_id) -> same (name u) (name u) = true,
+  )
+
+let {pub} answer :
+  ∀ {k : type 0} ->
+    (k -> k -> bool) -> (user_namespace_id -> k) -> user_namespace_id ->
+    user_namespace_id -> user_namespace_id -> bool :=
+  | {k : type 0} (same : k -> k -> bool) (name : user_namespace_id -> k)
+    (maker own owner : user_namespace_id) ->
+      may_rename same and inverse (name maker) (name own) (name owner)
+
+let {pub} yes_is_right :
+  ∀ {k : type 0} (same : k -> k -> bool) (name : user_namespace_id -> k)
+      (maker own owner : user_namespace_id) ->
+    tells_apart same name -> answer same name maker own owner = true ->
+    its_own maker own owner := opaque
+      | {k : type 0} (same : k -> k -> bool) (name : user_namespace_id -> k)
+        (maker own owner : user_namespace_id) (apart : tells_apart same name)
+        (yes : answer same name maker own owner = true) -> (
+          moved :=
+            | (stayed : own = maker) ->
+              not_both (same (name own) (name maker)) (
+                carry (
+                  | (u : user_namespace_id) -> same (name own) (name u) = true
+                ) stayed (apart.itself own)
+              ) (
+                first (
+                  inverse (same (name own) (name maker))
+                ) (same (name owner) (name own)) yes
+              ),
+          owned := apart.only_one owner own (
+            second (
+              inverse (same (name own) (name maker))
+            ) (same (name owner) (name own)) yes
+          ),
+        )
+
+let {pub} right_is_yes :
+  ∀ {k : type 0} (same : k -> k -> bool) (name : user_namespace_id -> k)
+      (maker own owner : user_namespace_id) ->
+    tells_apart same name -> its_own maker own owner ->
+    answer same name maker own owner = true := opaque
+      | {k : type 0} (same : k -> k -> bool) (name : user_namespace_id -> k)
+        (maker own owner : user_namespace_id) (apart : tells_apart same name)
+        (h : its_own maker own owner) ->
+          together (
+            inverse (same (name own) (name maker))
+          ) (same (name owner) (name own)) (
+            no_if_not (same (name own) (name maker)) (
+              | (yes : same (name own) (name maker) = true) ->
+                h.moved (apart.only_one own maker yes)
+            )
+          ) (
+            carry (
+              | (u : user_namespace_id) -> same (name owner) (name u) = true
+            ) h.owned (apart.itself owner)
+          )
+
+let not_both : ∀ (b : bool) -> b = true -> inverse b = true -> 1 ≤ 0 := opaque
+  | b ->
+    elim (| (b : bool) -> b = true -> inverse b = true -> 1 ≤ 0) (
+      | (p : false = true) (q : true = true) -> absurd (1 ≤ 0) p
+    ) (| (p : true = true) (q : false = true) -> absurd (1 ≤ 0) q) b
+
+let no_if_not : ∀ (b : bool) -> (b = true -> 1 ≤ 0) -> inverse b = true := opaque
+  | b ->
+    elim (
+      | (b : bool) -> (b = true -> 1 ≤ 0) -> inverse b = true
+    ) (| (h : false = true -> 1 ≤ 0) -> refl) (
+      | (h : true = true -> 1 ≤ 0) -> impossible (false = true) (h refl)
+    ) b

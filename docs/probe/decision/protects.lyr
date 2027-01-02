@@ -1,0 +1,214 @@
+// Once the answer was yes, no name that the task writes is the name of the host. It does not
+// matter when it writes, nor which flags the clone had.
+let env.core.(
+  bool.(bool, true),
+  proof.(elim, refl),
+  universe.(type),
+)
+
+let env.std.proof.(path.(symm, trans), truth.(by_case, carry))
+
+let env.package.(
+  decision.birth.(arrived, birth_arrives, birth_is_reachable, born),
+  decision.meaning.(
+    answer, its_own, lives_in, name_owned_by, tells_apart, yes_is_right,
+  ),
+  model.container.(at_root, belongs_under, confined, object_confined, under),
+  model.history.(call_transition, reachable),
+  model.objects.(
+    hostname, namespace, namespace_id, namespace_kind, network, task_entry, task_id,
+    task_object, user_namespace, user_namespace_id, uts,
+  ),
+  model.state.(id_unused, id_used, linux_state, the_namespace, the_user_namespace),
+  model.syscalls.(clone_unshare_flags, sethostname, success),
+  model.table.(has_entry, impossible, option, there_and),
+  model.well_formed.(well_formed),
+  proofs.confinement.history.(history_keeps),
+  proofs.histories.(one_after_another),
+  proofs.launch.not_under.(is_outside),
+  theorems.isolation.(confinement_lasts, outside_lasts, the_outside_is_safe),
+)
+
+let {pub} only_uts : namespace_kind -> type 0 :=
+  | k -> elim (| (k : namespace_kind) -> type 0) (0 = 0) (1 ≤ 0) k
+
+// The moments: a the clone, b the look, c any later one, and d after the name was written.
+let {pub} yes_protects_the_host :
+  ∀ {k : type 0} (same : k -> k -> bool) (name : user_namespace_id -> k)
+      (start a b c d : linux_state) (flags : clone_unshare_flags) (t x : task_id)
+      (maker own owner : user_namespace_id) (new : hostname) ->
+    tells_apart same name -> well_formed start -> reachable start a ->
+    lives_in a t maker -> born flags t x a b -> lives_in b x own ->
+    name_owned_by b x owner -> answer same name maker own owner = true ->
+    reachable b c -> call_transition x (sethostname new) success c d ->
+    ∀ (m : namespace_id uts) ->
+    id_used start (the_namespace (k := uts, n := m)) ->
+    d.namespaces uts m = c.namespaces uts m := opaque
+      | {k : type 0} (same : k -> k -> bool) (name : user_namespace_id -> k)
+        (start a b c d : linux_state) (flags : clone_unshare_flags) (t x : task_id)
+        (maker own owner : user_namespace_id) (new : hostname)
+        (apart : tells_apart same name) (h : well_formed start)
+        (past : reachable start a) (home : lives_in a t maker)
+        (did : born flags t x a b) (here : lives_in b x own)
+        (whose : name_owned_by b x owner)
+        (yes : answer same name maker own owner = true) (then : reachable b c)
+        (wrote : call_transition x (sethostname new) success c d) ->
+          nothing_of_the_start start b c d x own new h (
+            one_after_another start a b past (birth_is_reachable flags t x a b did)
+          ) (
+            is_new start a b t x maker own past home here (
+              yes_is_right same name maker own owner apart yes
+            ).moved (birth_arrives flags t x a b did)
+          ) (
+            holds_its_own b x own here (
+              carry (
+                name_owned_by b x
+              ) (yes_is_right same name maker own owner apart yes).owned whose
+            )
+          ) then wrote
+
+let is_new :
+  ∀ (start a b : linux_state) (t x : task_id) (maker own : user_namespace_id) ->
+    reachable start a -> lives_in a t maker -> lives_in b x own ->
+    (own = maker -> 1 ≤ 0) -> arrived a b t x ->
+    id_unused start (the_user_namespace own) := opaque
+      | start a b t x maker own past home here moved came ->
+        by_case came.from (
+          | (stayed : lives_in a t came.u) ->
+            impossible (id_unused start (the_user_namespace own)) (
+              moved (
+                trans (
+                  one_home b x own came.u here came.here
+                ) (one_home a t came.u maker stayed home)
+              )
+            )
+        ) (
+          | (fresh : id_unused a (the_user_namespace came.u))
+            (there : id_used start (the_user_namespace own)) ->
+              carry (
+                | (u : user_namespace_id) -> id_unused a (the_user_namespace u)
+              ) (symm (one_home b x own came.u here came.here)) fresh (
+                carry (| (e : option user_namespace) -> has_entry e) (
+                  symm ((history_keeps start a past).spaces own there)
+                ) there
+              )
+        )
+
+let nothing_of_the_start :
+  ∀ (start b c d : linux_state) (x : task_id) (own : user_namespace_id)
+      (new : hostname) ->
+    well_formed start -> reachable start b ->
+    id_unused start (the_user_namespace own) -> confined b own only_uts x ->
+    reachable b c -> call_transition x (sethostname new) success c d ->
+    ∀ (m : namespace_id uts) ->
+    id_used start (the_namespace (k := uts, n := m)) ->
+    d.namespaces uts m = c.namespaces uts m := opaque
+      | start b c d x own new h past fresh mine then wrote m there ->
+        the_outside_is_safe c d own only_uts x (
+          call    := sethostname new,
+          outcome := success,
+          did     := wrote,
+        ) (confinement_lasts b c own only_uts x then mine) uts m refl (
+          outside_lasts start c own uts m h (one_after_another start b c past then) (
+            is_outside start h own fresh uts m there
+          )
+        )
+
+let one_home :
+  ∀ (now : linux_state) (t : task_id) (u v : user_namespace_id) ->
+    lives_in now t u -> lives_in now t v -> u = v := opaque
+      | now t u v ->
+        elim (
+          | (e : option task_entry) -> in_entry e u -> in_entry e v -> u = v
+        ) (| (p q : 1 ≤ 0) -> impossible (u = v) p) (
+          | (life : task_entry) ->
+            elim (| (life : task_entry) -> in_life life u -> in_life life v -> u = v) (
+              | (o : task_object) (p : o.credential.user_namespace_id = u)
+                (q : o.credential.user_namespace_id = v) -> trans (symm p) q
+            ) (| (p q : 1 ≤ 0) -> impossible (u = v) p) life
+        ) (now.tasks t)
+
+let in_entry : option task_entry -> user_namespace_id -> type 0 :=
+  | e u -> there_and (| (life : task_entry) -> in_life life u) e
+
+let in_life : task_entry -> user_namespace_id -> type 0 :=
+  | life u ->
+    elim (| (life : task_entry) -> type 0) (
+      | (o : task_object) -> o.credential.user_namespace_id = u
+    ) (1 ≤ 0) life
+
+let holds_its_own :
+  ∀ (now : linux_state) (x : task_id) (own : user_namespace_id) ->
+    lives_in now x own -> name_owned_by now x own -> confined now own only_uts x :=
+  opaque
+    | now x own ->
+      elim (
+        | (e : option task_entry) ->
+          in_entry e own -> owned_in now e own ->
+            there_and (
+              | (life : task_entry) ->
+                elim (| (life : task_entry) -> type 0) (
+                  object_confined now own only_uts
+                ) (0 = 0) life
+            ) e
+      ) (| (p q : 1 ≤ 0) -> p) (
+        | (life : task_entry) ->
+          elim (
+            | (life : task_entry) ->
+              in_life life own -> owned_in_life now life own ->
+                elim (| (life : task_entry) -> type 0) (
+                  object_confined now own only_uts
+                ) (0 = 0) life
+          ) (
+            | (o : task_object) (p : o.credential.user_namespace_id = own)
+              (q : owned_object now o own) -> (
+                user       := at_root {now := now} {root := own} (symm p),
+                namespaces :=
+                  | (k : namespace_kind) ->
+                    elim (
+                      | (k : namespace_kind) ->
+                        only_uts k -> belongs_under now own k (o.namespaces k)
+                    ) (
+                      | (asked : 0 = 0) ->
+                        under_it now own (now.namespaces uts (o.namespaces uts)) q
+                    ) (
+                      | (asked : 1 ≤ 0) ->
+                        impossible (
+                          belongs_under now own network (o.namespaces network)
+                        ) asked
+                    ) k,
+              )
+          ) (| (p q : 1 ≤ 0) -> refl) life
+      ) (now.tasks x)
+
+let owned_object : linux_state -> task_object -> user_namespace_id -> type 0 :=
+  | now o u ->
+    there_and (
+      | (s : namespace uts) -> s.owner_user_namespace_id = u
+    ) (now.namespaces uts (o.namespaces uts))
+
+let owned_in_life : linux_state -> task_entry -> user_namespace_id -> type 0 :=
+  | now life u ->
+    elim (| (life : task_entry) -> type 0) (
+      | (o : task_object) -> owned_object now o u
+    ) (1 ≤ 0) life
+
+let owned_in : linux_state -> option task_entry -> user_namespace_id -> type 0 :=
+  | now e u -> there_and (| (life : task_entry) -> owned_in_life now life u) e
+
+let under_it :
+  ∀ (now : linux_state) (own : user_namespace_id) (e : option (namespace uts)) ->
+    there_and (| (s : namespace uts) -> s.owner_user_namespace_id = own) e ->
+    there_and (| (s : namespace uts) -> under now own s.owner_user_namespace_id) e :=
+  opaque
+    | now own ->
+      elim (
+        | (e : option (namespace uts)) ->
+          there_and (| (s : namespace uts) -> s.owner_user_namespace_id = own) e ->
+            there_and (
+              | (s : namespace uts) -> under now own s.owner_user_namespace_id
+            ) e
+      ) (| (p : 1 ≤ 0) -> p) (
+        | (s : namespace uts) (p : s.owner_user_namespace_id = own) ->
+          at_root {now := now} {root := own} (symm p)
+      )

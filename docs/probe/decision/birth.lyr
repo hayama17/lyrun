@@ -1,0 +1,114 @@
+// One clone with any flags, and the task that it starts. What the call does is an input, as
+// in runtime/linux/starts.lyr.
+let env.core.(proof.(elim, refl), universe.(type))
+
+let env.std.proof.truth.(carry)
+
+let env.package.(
+  decision.arrival.(arrives, clone_arrives, sealed_arrival, stayed_or_new),
+  decision.meaning.(lives_in),
+  model.environment.(environment),
+  model.history.(
+    at_start, by_call, call_transition_from_evaluator, reachable, syscall_transition,
+  ),
+  model.objects.(task_id, user_namespace_id),
+  model.operations.(apply_operations, operation_sequence),
+  model.state.(linux_state),
+  model.syscalls.(
+    clone, clone_unshare_flags, evaluate_syscall, success, syscall, syscall_result,
+  ),
+  proofs.calls.bounds.(unseal),
+  proofs.confinement.stages.(leads_to),
+  proofs.histories.(and_a_call),
+)
+
+let {pub} born :
+  clone_unshare_flags -> task_id -> task_id -> linux_state -> linux_state -> type 0 :=
+  born_by evaluate_syscall apply_operations
+
+let {pub} born_by :=
+  | (go : environment -> linux_state -> task_id -> syscall -> syscall_result)
+    (do : linux_state -> operation_sequence -> linux_state) (f : clone_unshare_flags)
+    (t x : task_id) (now later : linux_state) : type 0 -> (
+      | of_clone {world : environment} {r : syscall_result} (
+        go world now t (clone f) = r,
+        r.outcome = success,
+        do now r.operations = later,
+        world.candidates.task = x,
+      ) : born_by go do f t x now later
+    )
+
+let {pub} arrived : linux_state -> linux_state -> task_id -> task_id -> type 0 :=
+  | now later t x -> (
+    u    : user_namespace_id,
+    here : lives_in later x u,
+    from : stayed_or_new now t u,
+  )
+
+let {pub} birth_arrives :
+  ∀ (f : clone_unshare_flags) (t x : task_id) (now later : linux_state) ->
+    born f t x now later -> arrived now later t x := opaque
+      | f t x now later ->
+        in_any_world evaluate_syscall f t x now later (clone_arrives now t f)
+
+let in_any_world :
+  ∀ (go : environment -> linux_state -> task_id -> syscall -> syscall_result)
+      (f : clone_unshare_flags) (t x : task_id) (now later : linux_state) ->
+    (
+      ∀ (world : environment) -> sealed_arrival now t world (go world now t (clone f))
+    ) ->
+    born_by go apply_operations f t x now later -> arrived now later t x := opaque
+      | go f t x now later each did ->
+        elim (
+          | (did : born_by go apply_operations f t x now later) -> arrived now later t x
+        ) (
+          | {world : environment} {r : syscall_result} (
+            m : (
+              go world now t (clone f) = r,
+              r.outcome = success,
+              apply_operations now r.operations = later,
+              world.candidates.task = x,
+            )
+          ) ->
+            carry (arrived now later t) m.1.1.1 (
+              unseal (arrives now t world) r (
+                carry (sealed_arrival now t world) m.0 (each world)
+              ) m.1.0 later (leads_to now r.operations later m.1.1.0)
+            )
+        ) did
+
+let {pub} birth_is_reachable :
+  ∀ (f : clone_unshare_flags) (t x : task_id) (now later : linux_state) ->
+    born f t x now later -> reachable now later := opaque
+      | f t x now later did ->
+        and_a_call now now later t (clone f) success (
+          at_start {link := syscall_transition} {start := now} {now := now} refl
+        ) (is_a_call evaluate_syscall apply_operations f t x now later did)
+
+let is_a_call :
+  ∀ (go : environment -> linux_state -> task_id -> syscall -> syscall_result)
+      (do : linux_state -> operation_sequence -> linux_state) (f : clone_unshare_flags)
+      (t x : task_id) (now later : linux_state) ->
+    born_by go do f t x now later ->
+    call_transition_from_evaluator go do t (clone f) success now later := opaque
+      | go do f t x now later did ->
+        elim (
+          | (did : born_by go do f t x now later) ->
+            call_transition_from_evaluator go do t (clone f) success now later
+        ) (
+          | {world : environment} {r : syscall_result} (
+            m : (
+              go world now t (clone f) = r,
+              r.outcome = success,
+              do now r.operations = later,
+              world.candidates.task = x,
+            )
+          ) ->
+            by_call {go := go} {do := do} {t := t} {
+              call := clone f
+            } {a := success} {now := now} {later := later} {world := world} {r := r} (
+              m.0,
+              m.1.0,
+              m.1.1.0,
+            )
+        ) did

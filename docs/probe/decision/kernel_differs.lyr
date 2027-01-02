@@ -1,0 +1,60 @@
+// The kernel and lyrun ask different questions, and neither answer follows from the other.
+let env.core.(bool.(bool, false, true), proof.(elim, refl))
+
+let env.std.proof.truth.(inverse)
+
+let env.package.(
+  decision.meaning.(answer),
+  examples.access_state.(moved_in, populated),
+  examples.booted.(booted, first_namespaces, holding_table),
+  model.access.(different_user_namespace, may_set_hostname),
+  model.objects.(
+    capability, credential, files, namespace_id, namespace_kind, ns, task_object, user,
+    user_namespace_id, userns,
+  ),
+)
+
+let same : user_namespace_id -> user_namespace_id -> bool :=
+  | u v -> inverse (different_user_namespace u v)
+
+let asks : user_namespace_id -> user_namespace_id -> user_namespace_id -> bool :=
+  answer same (| (u : user_namespace_id) -> u)
+
+// Root of the host may rename the host. lyrun does not let it.
+let {pub} the_kernel_allows_more :
+  (
+    kernel : may_set_hostname booted (holding_table (files 0) first_namespaces) = true,
+    lyrun  : asks (userns 0) (userns 0) (userns 0) = false,
+  ) :=
+  (
+    kernel := refl,
+    lyrun  := refl,
+  )
+
+// A task in its own namespaces that gave up its capabilities harms nobody, and is refused.
+let {pub} lyrun_allows_more :
+  (
+    lyrun  : asks (userns 0) (userns 1) (userns 1) = true,
+    kernel : may_set_hostname populated (inside_with false) = false,
+    before : may_set_hostname populated (inside_with true)  = true,
+  ) :=
+  (
+    lyrun  := refl,
+    kernel := refl,
+    before := refl,
+  )
+
+let inside_with : bool -> task_object :=
+  | able -> (
+    credential := (
+      user              := user 7,
+      user_namespace_id := userns 1,
+      permitted         :=
+        | (c : capability) -> able,
+      effective :=
+        | (c : capability) -> able,
+    ),
+    namespaces :=
+      | (k : namespace_kind) -> ns 1,
+    file_table := files 0,
+  )
