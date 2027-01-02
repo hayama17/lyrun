@@ -1,0 +1,24 @@
+// The calls of the child can succeed too, see example_calls.lyr. The look and the run are
+// those of a task that has just booted, or they are too much for the checker.
+let env.core.(bool.(false, true), proof.(refl))
+
+let env.package.(
+  examples.booted.(booted),
+  model.objects.(task),
+  runtime.linux.example.(after_clone),
+  runtime.linux.trying_calls.(after_maps, all_go_well),
+  runtime.program.(child),
+  runtime.programs.(hear_born, lock_down, run),
+)
+
+let {pub} the_child_is_born : all_go_well (task 1) after_clone child hear_born = true :=
+  opaque refl
+
+let {pub} the_child_locks_down :
+  all_go_well (task 1) after_maps child lock_down = true := opaque refl
+
+// Before its map is written, the child has no user to become.
+let {pub} not_without_a_map :
+  all_go_well (task 1) after_clone child lock_down = false := opaque refl
+
+let {pub} a_task_runs : all_go_well (task 0) booted child run = true := opaque refl

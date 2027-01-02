@@ -68,6 +68,10 @@ refuse() {
   turn; refuse "no_new_privs does not hold execve back" model/execve '/^let {pub} is_downgraded :/,/^$/s/or o.no_new_privs (world.unsafe_to_gain_in_execve t)/world.unsafe_to_gain_in_execve t/' theorems/execve no_new_capability &
   turn; refuse "the ambient set need not be permitted" model/execve '/^let {pub} may_execve :/,/^$/s/and (o.credential.permitted c)/and true/' theorems/execve no_new_capability &
   turn; refuse "the look before execve forgets no_new_privs" theorems/execve 's/bound : o.no_new_privs = true/bound : 0 = 0/' theorems/execve a_program_stays_in_the_limit &
+  turn; refuse "a call does what it likes" runtime/linux/calls '/^let {pub} makes_call :/,/^$/s/call_transition t c o a.now b.now/0 = 0/' runtime/linux/small_steps linux_is_small &
+  turn; refuse "an instruction that breaks off does what it likes" runtime/call_by_call '/^let {pub} breaks_off :/,/^$/s/makes w c (failed why) a b/0 = 0/' runtime/proofs/calls_are_a_run broken_off &
+  turn; refuse "a killed process does what it likes" runtime/linux/calls '/^let {pub} ends_now :/,/^$/s/call_transition t exit success a.now b.now/0 = 0/' runtime/linux/small_steps linux_is_small &
+  turn; refuse "the look is from another run" runtime/linux/law_looking_back '/^let {pub} looked_back :/,/^$/s/reachable start before/0 = 0/' runtime/linux/law_looking_back linux_looks_back &
   turn; bash records/check.sh &
   wait
 } | tee "$work/all"

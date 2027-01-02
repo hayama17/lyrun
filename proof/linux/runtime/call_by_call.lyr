@@ -1,0 +1,152 @@
+// A run where each process makes one system call at a time, in the order that its instruction
+// has. Any other process can go on between two calls. What an instruction did before it
+// failed stays done.
+let env.core.(proof.(elim, refl), universe.(type))
+
+let env.std.proof.truth.(either)
+
+let env.package.(
+  model.syscalls.(errno, failed, namespace_selector, success, syscall, syscall_outcome),
+  model.uid_maps.(uid_map),
+  runtime.acting.(does),
+  runtime.begins.(at_first),
+  runtime.permit.(process),
+  runtime.program.(ends, program, then),
+  runtime.programs.(instruction),
+  runtime.together.(drifts, stops, succeeds, together),
+)
+
+// Two calls name a task that is known only when they are made.
+let {pub} planned_call : type 0 := (
+  | as_it_is          syscall
+  // It goes on also if this one fails.
+  | if_it_can         syscall
+  // A file in /proc/self/ns.
+  | open_my_namespace namespace_selector
+  | write_the_map_of_the_child uid_map
+)
+
+let {pub} is_enough : planned_call -> syscall_outcome -> type 0 :=
+  | p o ->
+    elim (| (p : planned_call) -> type 0) (
+      | (c : syscall) -> o = success
+    ) (| (c : syscall) -> 0 = 0) (
+      | (k : namespace_selector) -> o = success
+    ) (| (l : uid_map) -> o = success) p
+
+let {pub} call_list : type 0 := (
+  | no_call
+  | then_call (planned_call, call_list)
+)
+
+// doing has the calls that are left of the instruction that a process is at.
+let {pub} in_calls :=
+  | (s : type 0) : type 0 -> (run : together s, doing : process -> call_list)
+
+let {pub} stands_still :=
+  | {s : type 0} (a b : s) : type 0 -> a = b
+
+let {pub} others_do_the_same :=
+  | {s : type 0} (w : process) (now next : in_calls s) : type 0 ->
+    ∀ (v : process) -> either (v = w) (next.doing v = now.doing v)
+
+// The calls of the instruction that the program begins with.
+let {pub} begins_to :=
+  | (lists : process -> instruction -> call_list -> type 0) (w : process) (p : program)
+    (l : call_list) : type 0 ->
+      elim (| (p : program) -> type 0) (l = no_call) (
+        | (m : (instruction, instruction, program)) (r : type 0) -> lists w m.0 l
+      ) p
+
+// The next call fails, or something that the model does not have.
+let {pub} breaks_off :=
+  | {s : type 0}
+    (makes : process -> planned_call -> syscall_outcome -> s -> s -> type 0)
+    (w : process) (l : call_list) (a b : s) : type 0 ->
+      either (a = b) (
+        c    : planned_call,
+        rest : call_list,
+        why  : errno,
+        due  : l = then_call (c, rest),
+        did  : makes w c (failed why) a b,
+      )
+
+// outside is a call of somebody who is no process with something left to do.
+let {pub} call_step :=
+  | {s : type 0} (outside : (process -> program) -> s -> s -> type 0)
+    (makes : process -> planned_call -> syscall_outcome -> s -> s -> type 0)
+    (dying : process -> s -> s -> type 0)
+    (starts writes checks : process -> s -> s -> type 0)
+    (lists : process -> instruction -> call_list -> type 0) (now next : in_calls s)
+    : type 0 -> (
+      | somebody_outside (
+        did  : drifts (outside now.run.left) now.run next.run,
+        same : ∀ (v : process) -> next.doing v = now.doing v,
+      )
+      | one_call_more    {
+        w : process
+      } {
+        m : (instruction, instruction, program)
+      } {
+        c : planned_call
+      } {
+        rest : call_list
+      } {
+        o : syscall_outcome
+      } (
+        turn   : now.run.left w = then m,
+        due    : now.doing w = then_call (c, rest),
+        enough : is_enough c o,
+        did    : drifts (makes w c o) now.run next.run,
+        goes   : next.doing w = rest,
+        others : others_do_the_same w now next,
+      )
+      | completes {
+        w : process
+      } {
+        m : (instruction, instruction, program)
+      } (
+        turn : now.run.left w = then m,
+        all  : now.doing w = no_call,
+        done : succeeds (
+          does (stands_still {s := s}) starts writes checks
+        ) w now.run next.run m,
+        goes   : begins_to lists w m.1.1 (next.doing w),
+        others : others_do_the_same w now next,
+      )
+      | breaks    {
+        w : process
+      } {
+        m : (instruction, instruction, program)
+      } (
+        turn : now.run.left w = then m,
+        done : stops (
+          breaks_off makes w (now.doing w)
+        ) w now.run next.run (then (m.1.0, m.1.0, ends)),
+        goes   : lists w m.1.0 (next.doing w),
+        others : others_do_the_same w now next,
+      )
+      | is_killed {
+        w : process
+      } (
+        done   : stops (dying w) w now.run next.run ends,
+        others : others_do_the_same w now next,
+      )
+    )
+
+let {pub} call_history :=
+  | {s : type 0} (outside : (process -> program) -> s -> s -> type 0)
+    (makes : process -> planned_call -> syscall_outcome -> s -> s -> type 0)
+    (dying : process -> s -> s -> type 0)
+    (starts writes checks : process -> s -> s -> type 0)
+    (lists : process -> instruction -> call_list -> type 0) (ps : process -> program)
+    (start : s) : (in_calls s -> type 0) -> (
+      | no_call_yet {now : in_calls s} (
+        first : now.run = at_first ps start,
+        goes  : ∀ (w : process) -> begins_to lists w (ps w) (now.doing w),
+      ) : call_history outside makes dying starts writes checks lists ps start now
+      | and_a_step  {now next : in_calls s} (
+        call_history outside makes dying starts writes checks lists ps start now,
+        call_step outside makes dying starts writes checks lists now next,
+      ) : call_history outside makes dying starts writes checks lists ps start next
+    )

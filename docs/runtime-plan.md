@@ -77,13 +77,13 @@ Lyren を上げる変更と、証明を足す変更は、別の PR に分ける�
 
 ## 段階 2: 仮定を証明に置き換える
 
-上から順に進める。設計は、[設計書](runtime-design.md)の「命令の意味を syscall の列で書く」と「`run` の直前と、`execve` の後」にある。
+上から順に進める。設計は、[設計書](runtime-design.md)の「命令の意味は syscall の列である」と「`run` の直前と、`execve` の後」にある。
 
 - [x] 普通のファイルと FIFO を開く操作 `open_other` を足す。close-on-exec の指定も持つ
 - [x] uid の対応表を、User Namespace とは別の表として足す。書き込みは 1 つの User Namespace につき 1 度だけ成功する。`CAP_SETUID` と `CAP_SETFCAP` も足す
 - [x] `setresuid` を足す。対応表に無い uid は拒む。root から離れると capability が消えることも含める
 - [x] `execve` を足す。`no_new_privs`、bounding、inheritable、ambient、fd が閉じることを含める。GID の影響は Environment から与える
-- [ ] 16 個の命令の意味を、syscall の列に差し替える。途中での失敗と、途中の死も、同じ列から決める
+- [x] 16 個の命令の意味を、syscall の列に差し替える。途中での失敗と、途中の死も、同じ列から決める
 - [ ] `lock_down` で、capability を上限まで落とす
 - [ ] uid の対応表について、判定を共有する
 - [ ] `run` の直前の `no_new_privs` と capability について、判定を共有する。判定が真なら上限を超えないことは、`a_program_stays_in_the_limit` で証明してある

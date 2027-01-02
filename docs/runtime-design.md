@@ -268,10 +268,10 @@ lyrun の 3 本のプログラムだけでなく、`verify` を通るすべて�
 
 | 仮定 | コードの場所 | 扱い |
 | --- | --- | --- |
-| 起動前の Linux の状態が `well_formed` である | `safe_on_linux` と `checked_on_linux` の前提 | 残す |
-| 起動前に、作成側の User Namespace がある | `checked_on_linux` の前提 | 残す。create が fd を開いておくことで満たす |
-| 読んだ番号が同じことと、同じ User Namespace であることが一致する | `checked_on_linux` の前提 `tells_apart` | 残す。比べる間は fd を開いておく |
-| 16 個の命令、失敗した命令、途中の死は「何でもよい到達」である | `acting.lyr` の `does`、`together.lyr` の `stops` | 段階 2 で syscall の列に置き換える |
+| 起動前の Linux の状態が `well_formed` である | `safe_on_linux`、`checked_on_linux`、`lyrun_is_safe` の前提 | 残す |
+| 起動前に、作成側の User Namespace がある | `checked_on_linux` と `lyrun_is_safe` の前提 | 残す。create が fd を開いておくことで満たす |
+| 読んだ番号が同じことと、同じ User Namespace であることが一致する | `checked_on_linux` と `lyrun_is_safe` の前提 `tells_apart` | 残す。比べる間は fd を開いておく |
+| lyrun のプロセスは、仕事が残っている間、命令の列にある syscall だけを呼ぶ | `linux/calls.lyr` の `calls_of` | 残す。列が実装と合うことは、段階 4 で照合する |
 | 外のプロセスは、メッセージを作らず、起動の許可も動かさない | `together.lyr` の `drifts` | 残す。管理ディレクトリの保護で満たす |
 | 起動の許可は 1 つだけで、初めは create が持つ | `begins.lyr` の `at_first` | 残す。管理ディレクトリを新しく作ることで満たす |
 | プロセスと Task の対応は、`clone` が成功したときに決まり、その後は変わらない | `tasks.lyr` の `keeps_tasks` | 残す。pid の取り違えを防ぐことで満たす |
@@ -302,51 +302,62 @@ lyrun の 3 本のプログラムだけでなく、`verify` を通るすべて�
 | 新しく要る | 判定の外で C の関数を束縛しないこと |
 
 新しい仮定が崩れると、`checked_on_linux` だけが当てはまらなくなる。`safe_on_linux` には影響しない。
-どちらの定理も、次の節の「何でもよい到達」には頼っている。
+どちらの定理も、命令を単位とする実行についてのものである。syscall 1 回ずつの実行については、次の節の `lyrun_is_safe` が 2 つをまとめて言う。
 
 段階 2 は内部の仮定を減らす。その代わり、Linux Model に足した操作の分だけ、実際の Linux との一致を信頼する範囲が広がる。
 足した操作は、段階 4 で照合する。
 
-### 何でもよい到達という仮定
+### 命令の意味は syscall の列である
 
-`spawn`、`check_name`、`set_name` 以外の 16 個の命令には、次を仮定している。失敗した命令と、途中で死んだプロセスも同じである。
+以前は、`spawn`、`check_name`、`set_name` 以外の 16 個の命令に「実行後の状態は、何かの syscall を 0 回以上行って届く状態である」とだけ仮定していた。今は、命令ごとに呼ぶ syscall の列を `runtime/linux/calls.lyr` に書き、この仮定を証明に置き換えた。
 
-> 実行後の Linux の状態は、Linux Model の syscall を 0 回以上行って届く状態である。プロセスと Task の対応は変わらない。
-
-足りなかった操作は、段階 2 で Linux Model に足した。
-
-| 命令がすること | Linux Model の syscall |
+| 命令 | Linux Model にある syscall を、呼ぶ順に並べたもの |
 | --- | --- |
-| ファイルと FIFO を開く | `open_other` |
-| uid の対応表を書く | `write_uid_map_file` |
-| uid を変える | `setresuid` |
-| `no_new_privs` を付ける、bounding を落とす | `prctl` |
-| プログラムに替わる | `execve` |
+| `write_maps` | `close` 2 回、`uid_map` を書く、`gid_map` を開いて閉じる |
+| `publish` | 許可のファイルを開いて閉じる |
+| `kill_child`、create の `give_up` | コンテナのフォルダを開いて閉じる |
+| `hear_born` | `close` 2 回 |
+| `check_name` | `/proc/self/ns` のファイルを 2 つ開く。UTS の所有者を開く |
+| `lock_down` | `setresuid`、`no_new_privs` を付ける `prctl` |
+| `run` | `execve` |
+| `find_child` | FIFO を 2 つ開く |
+| そのほか | 無し。1 バイトの読み書きや `rename` は、モデルの状態を変えない |
 
-次に、命令ごとに呼ぶ syscall の列を決めて、この仮定を証明に置き換える。
+列の中身は、`strace` で見た実際の呼び出しに合わせた。自動で照合するのは段階 4 である。
 
-### 命令の意味を syscall の列で書く
+`runtime/call_by_call.lyr` が、この列を 1 回ずつ進む実行を定義する。1 歩は次のどれかである。
 
-段階 2 で、命令の意味を「その Task がこの順に呼ぶ syscall の列」にする。syscall の合間には、ほかの Task が何をしてもよい。
-
-1 つの命令が複数の syscall を呼ぶことがある。途中で失敗しても、それまでの効果は消えない。そこで、3 つの終わり方を同じ列から決める。
-
-| 終わり方 | 意味 |
+| 1 歩 | 意味 |
 | --- | --- |
-| 成功 | 列のすべてに成功した |
-| 失敗 | 列の先頭から何個かに成功し、次の 1 つが失敗した。0 個のこともある |
-| 途中の死 | 列の先頭から何個かに成功し、Task が終わった |
+| 次の呼び出し | 列の次の syscall に成功する。`close` のように失敗を無視するものは、失敗しても進む |
+| 命令の完了 | 列を呼び終え、次の命令に移る |
+| 命令の失敗 | 次の syscall が失敗したか、モデルに無い理由で止まった。それまでの効果は残る |
+| 死 | Task が終わる。列の途中でもよい |
+| 外の Task | 仕事の残った lyrun のプロセスではない Task が、syscall を 1 回呼ぶ。どの syscall でもよい |
 
-効果が残る例を示す。
+lyrun の別のプロセスも、命令の途中に割り込む。割り込むときも、自分の列のとおりにしか呼ばない。
 
-| 命令 | 呼ぶ順番 | 途中で失敗したときに残るもの |
-| --- | --- | --- |
-| `write_maps` | `uid_map`、`gid_map`、合図 | `gid_map` で失敗しても、uid の対応表は書かれたままである。2 度は書けないので、やり直せない |
-| `lock_down` | グループ、GID、uid、作業フォルダ、`no_new_privs` | uid だけが変わり、`no_new_privs` が付いていない Task |
-| `find_child` | FIFO を 2 つ開く | 1 つ目の fd |
-| `run` | 合図、`execve` | 合図だけが届いた状態。`execve` が失敗した理由を、続けて送る |
+`runtime/proofs/calls_are_a_run.lyr` は、この実行が必ず、命令を単位とする実行にもなることを証明する。そのため、既存の定理は弱めずに使える。
 
-失敗した命令の後に `run` へ進まないことは、プログラムの形から今も証明している。列で書くと、後始末がどの状態から始まるかも正しくなる。
+結論は `runtime/linux/on_linux_call_by_call.lyr` の `lyrun_is_safe` である。命令の途中を含む、どの時点でも次が成り立つ。
+
+- 名前を書く直前のプロセスは、判定を通っている
+- その書き込みは、起動前からあった Namespace と、作成側から上の UTS の名前を変えない
+- `run` に着いたプロセスは、最初に着いたプロセスである
+
+途中で失敗したときに残るものの例を示す。
+
+| 命令 | 残るもの |
+| --- | --- |
+| `write_maps` | `gid_map` で失敗しても、uid の対応表は書かれたままである。2 度は書けないので、やり直せない |
+| `lock_down` | uid だけが変わり、`no_new_privs` が付いていない Task |
+| `find_child` | 1 つ目の fd |
+
+この形にも、まだ言っていないことがある。
+
+- `close` が閉じる fd は、どの番号でもよいことにしている。正しい fd を閉じるとは言わない。
+- `check_name` は、最後の `ioctl` で「下にある」と分かると fd が 1 つ増える。その後は必ず失敗するので、列に入れていない。
+- 列が最後まで成功しうることは、命令ごとの例で確かめた。起動の全体を通した例は、命令を単位とする実行にしか無い。
 
 ### `run` の直前と、`execve` の後
 
@@ -393,7 +404,7 @@ root でない uid では、`lock_down` が先に capability を落とす必要�
 | 命令の順番、許可、後始末 | ○ | | | |
 | `execve` に成功したかの報告 | | ○ `hear_run` で結果を待つ | ○ 失敗と、直前の強制終了を試す | |
 | `clone`、`sethostname` の効果 | ○ | | 記録と照合（段階 1 から） | |
-| ファイル、`uid_map`、`execve` の効果 | ○ Linux Model に足した。命令とはまだ結び付けていない | | 記録と照合 | |
+| ファイル、`uid_map`、`execve` の効果 | ○ Linux Model に足し、命令ごとの列に入れた | | 記録と照合 | |
 | 対応表が求めたとおりか | | ○ 子が `/proc/self/uid_map` を読む | | |
 | UTS を所有する User Namespace | ○ 判定が真なら安全である | ○ `may_rename` で判定する | ○ 誤った子の作り方を試す | 読み方を信頼する |
 | `execve` の後の capability | ○ 判定が真なら上限を超えない | ○ `run` の直前に `may_run` で判定する | | 読み方を信頼する |
@@ -516,7 +527,6 @@ OCI の仕様にある項目で対応しないものは、エラーにする。
 
 | 課題 | 構造を変えない理由 | 段階 |
 | --- | --- | --- |
-| 命令の意味が「何でもよい到達」のままである | 命令の意味を、syscall の列に差し替える形になる | 2 |
 | `request` とプログラムの対応を証明していない | 選択は「名前の有無」の 1 つだけである | 3 |
 | rootfs、capability の処理を新しい構造に移していない | 命令を足す形になる | 3 |
 | `kill` と `delete` のときの pid の取り違え | 起動のプログラムの外にある。pidfd と開始時刻で防ぐ | 5 |

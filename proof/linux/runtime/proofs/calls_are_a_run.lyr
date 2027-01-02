@@ -1,0 +1,298 @@
+// A run call by call is a run of the instructions. So what is shown for every run of those
+// holds in the middle of an instruction too, and after one that broke off.
+let env.core.(proof.(elim, refl), universe.(type))
+
+let env.std.proof.(path.(symm), truth.(by_case, carry))
+
+let env.package.(
+  model.syscalls.(errno, failed, syscall_outcome),
+  runtime.acting.(does),
+  runtime.begins.(at_first, can_become),
+  runtime.call_by_call.(
+    begins_to, breaks_off, call_history, call_list, call_step, in_calls, is_enough,
+    no_call, others_do_the_same, planned_call, stands_still, then_call,
+  ),
+  runtime.no_step_yet.(no_step_yet),
+  runtime.permit.(process),
+  runtime.program.(ends, program, then),
+  runtime.programs.(instruction),
+  runtime.together.(
+    acts, and_then, dies, drifts, fails, history, somebody_else, step, stops, succeeds,
+    together,
+  ),
+)
+
+// Each move of the small steps is one that the big ones allow while they wait.
+let {pub} small :=
+  | {s : type 0} (waits : s -> s -> type 0)
+    (outside : (process -> program) -> s -> s -> type 0)
+    (makes : process -> planned_call -> syscall_outcome -> s -> s -> type 0)
+    (dying : process -> s -> s -> type 0) : type 0 -> (
+      still : ∀ (a : s) -> waits a a,
+      outer : ∀ (left : process -> program) (a b : s) -> outside left a b -> waits a b,
+      inner :
+        ∀ (w : process) (c : planned_call) (o : syscall_outcome) (a b : s) ->
+          makes w c o a b -> waits a b,
+      last : ∀ (w : process) (a b : s) -> dying w a b -> waits a b,
+    )
+
+let {pub} calls_are_a_run :
+  ∀ {s : type 0} (waits : s -> s -> type 0)
+      (outside : (process -> program) -> s -> s -> type 0)
+      (makes : process -> planned_call -> syscall_outcome -> s -> s -> type 0)
+      (dying : process -> s -> s -> type 0)
+      (starts writes checks : process -> s -> s -> type 0)
+      (lists : process -> instruction -> call_list -> type 0) ->
+    small waits outside makes dying ->
+    ∀ (ps : process -> program) (start : s) (now : in_calls s) ->
+    call_history outside makes dying starts writes checks lists ps start now ->
+    can_become waits starts writes checks ps start now.run := opaque
+      | {s : type 0} (waits : s -> s -> type 0)
+        (outside : (process -> program) -> s -> s -> type 0)
+        (makes : process -> planned_call -> syscall_outcome -> s -> s -> type 0)
+        (dying : process -> s -> s -> type 0)
+        (starts writes checks : process -> s -> s -> type 0)
+        (lists : process -> instruction -> call_list -> type 0)
+        (h : small waits outside makes dying) (ps : process -> program) (start : s)
+        (now : in_calls s) (
+          past : call_history outside makes dying starts writes checks lists ps start now
+        ) ->
+          elim (
+            | (now : in_calls s) (
+              past : call_history outside makes dying starts writes checks lists ps start now
+            ) -> can_become waits starts writes checks ps start now.run
+          ) (
+            | {now : in_calls s} (
+              m : (
+                first : now.run = at_first ps start,
+                goes  : ∀ (w : process) -> begins_to lists w (ps w) (now.doing w),
+              )
+            ) ->
+              carry (can_become waits starts writes checks ps start) (symm m.first) (
+                no_step_yet waits (does waits starts writes checks) (at_first ps start)
+              )
+          ) (
+            | {now next : in_calls s} (
+              m : (
+                call_history outside makes dying starts writes checks lists ps start now,
+                call_step outside makes dying starts writes checks lists now next,
+              )
+            ) (before : can_become waits starts writes checks ps start now.run) ->
+              and_then {s := s} {waits := waits} {
+                does := does waits starts writes checks
+              } {start := at_first ps start} {now := now.run} {next := next.run} (
+                before,
+                one_step
+                  waits outside makes dying starts writes checks lists h now next m.1,
+              )
+          ) past
+
+let one_step :
+  ∀ {s : type 0} (waits : s -> s -> type 0)
+      (outside : (process -> program) -> s -> s -> type 0)
+      (makes : process -> planned_call -> syscall_outcome -> s -> s -> type 0)
+      (dying : process -> s -> s -> type 0)
+      (starts writes checks : process -> s -> s -> type 0)
+      (lists : process -> instruction -> call_list -> type 0) ->
+    small waits outside makes dying ->
+    ∀ (now next : in_calls s) ->
+    call_step outside makes dying starts writes checks lists now next ->
+    step waits (does waits starts writes checks) now.run next.run := opaque
+      | {s : type 0} (waits : s -> s -> type 0)
+        (outside : (process -> program) -> s -> s -> type 0)
+        (makes : process -> planned_call -> syscall_outcome -> s -> s -> type 0)
+        (dying : process -> s -> s -> type 0)
+        (starts writes checks : process -> s -> s -> type 0)
+        (lists : process -> instruction -> call_list -> type 0)
+        (h : small waits outside makes dying) (now next : in_calls s)
+        (d : call_step outside makes dying starts writes checks lists now next) ->
+          elim (
+            | (d : call_step outside makes dying starts writes checks lists now next) ->
+              step waits (does waits starts writes checks) now.run next.run
+          ) (
+            | (
+              m : (
+                did  : drifts (outside now.run.left) now.run next.run,
+                same : ∀ (v : process) -> next.doing v = now.doing v,
+              )
+            ) ->
+              somebody_else {s := s} {waits := waits} {
+                does := does waits starts writes checks
+              } {now := now.run} {next := next.run} (
+                wider_drift (outside now.run.left) waits (
+                  h.outer now.run.left
+                ) now.run next.run m.did
+              )
+          ) (
+            | {w : process} {m : (instruction, instruction, program)} {c : planned_call}
+              {rest : call_list} {o : syscall_outcome} (
+                k : (
+                  turn   : now.run.left w = then m,
+                  due    : now.doing w = then_call (c, rest),
+                  enough : is_enough c o,
+                  did    : drifts (makes w c o) now.run next.run,
+                  goes   : next.doing w = rest,
+                  others : others_do_the_same w now next,
+                )
+              ) ->
+                somebody_else {s := s} {waits := waits} {
+                  does := does waits starts writes checks
+                } {now := now.run} {next := next.run} (
+                  wider_drift (makes w c o) waits (h.inner w c o) now.run next.run k.did
+                )
+          ) (
+            | {w : process} {m : (instruction, instruction, program)} (
+              k : (
+                turn : now.run.left w = then m,
+                all  : now.doing w = no_call,
+                done : succeeds (
+                  does (stands_still {s := s}) starts writes checks
+                ) w now.run next.run m,
+                goes   : begins_to lists w m.1.1 (next.doing w),
+                others : others_do_the_same w now next,
+              )
+            ) ->
+              acts {s := s} {waits := waits} {
+                does := does waits starts writes checks
+              } {now := now.run} {next := next.run} {w := w} {m := m} (
+                turn := k.turn,
+                done := (
+                  did :=
+                    wider_act
+                      waits starts writes checks h.still w now.run.linux next.run.linux
+                      m.0 k.done.did,
+                  heard  := k.done.heard,
+                  told   := k.done.told,
+                  goes   := k.done.goes,
+                  others := k.done.others,
+                  permit := k.done.permit,
+                  ran    := k.done.ran,
+                ),
+              )
+          ) (
+            | {w : process} {m : (instruction, instruction, program)} (
+              k : (
+                turn : now.run.left w = then m,
+                done : stops (
+                  breaks_off makes w (now.doing w)
+                ) w now.run next.run (then (m.1.0, m.1.0, ends)),
+                goes   : lists w m.1.0 (next.doing w),
+                others : others_do_the_same w now next,
+              )
+            ) ->
+              fails {s := s} {waits := waits} {
+                does := does waits starts writes checks
+              } {now := now.run} {next := next.run} {w := w} {m := m} (
+                turn := k.turn,
+                done := wider_stop (breaks_off makes w (now.doing w)) waits (
+                  broken_off waits makes h.still h.inner w (now.doing w)
+                ) w now.run next.run (then (m.1.0, m.1.0, ends)) k.done,
+              )
+          ) (
+            | {w : process} (
+              k : (
+                done   : stops (dying w) w now.run next.run ends,
+                others : others_do_the_same w now next,
+              )
+            ) ->
+              dies {s := s} {waits := waits} {
+                does := does waits starts writes checks
+              } {now := now.run} {next := next.run} {w := w} (
+                wider_stop (dying w) waits (h.last w) w now.run next.run ends k.done
+              )
+          ) d
+
+let wider_drift :
+  ∀ {s : type 0} (less more : s -> s -> type 0) ->
+    (∀ (a b : s) -> less a b -> more a b) ->
+    ∀ (now next : together s) -> drifts less now next -> drifts more now next := opaque
+      | {s : type 0} (less more : s -> s -> type 0)
+        (h : ∀ (a b : s) -> less a b -> more a b) (now next : together s)
+        (d : drifts less now next) -> (
+          did    := h now.linux next.linux d.did,
+          told   := d.told,
+          left   := d.left,
+          permit := d.permit,
+          ran    := d.ran,
+        )
+
+let wider_stop :
+  ∀ {s : type 0} (less more : s -> s -> type 0) ->
+    (∀ (a b : s) -> less a b -> more a b) ->
+    ∀ (w : process) (now next : together s) (rest : program) ->
+    stops less w now next rest -> stops more w now next rest := opaque
+      | {s : type 0} (less more : s -> s -> type 0)
+        (h : ∀ (a b : s) -> less a b -> more a b) (w : process) (now next : together s)
+        (rest : program) (d : stops less w now next rest) -> (
+          did    := h now.linux next.linux d.did,
+          told   := d.told,
+          goes   := d.goes,
+          others := d.others,
+          permit := d.permit,
+          ran    := d.ran,
+        )
+
+let no_move :
+  ∀ {s : type 0} (waits : s -> s -> type 0) ->
+    (∀ (a : s) -> waits a a) -> ∀ (a b : s) -> a = b -> waits a b := opaque
+      | {s : type 0} (waits : s -> s -> type 0) (still : ∀ (a : s) -> waits a a)
+        (a b : s) (same : a = b) -> carry (waits a) same (still a)
+
+let broken_off :
+  ∀ {s : type 0} (waits : s -> s -> type 0)
+      (makes : process -> planned_call -> syscall_outcome -> s -> s -> type 0) ->
+    (∀ (a : s) -> waits a a) ->
+    (
+      ∀ (w : process) (c : planned_call) (o : syscall_outcome) (a b : s) ->
+        makes w c o a b -> waits a b
+    ) ->
+    ∀ (w : process) (l : call_list) (a b : s) ->
+    breaks_off makes w l a b -> waits a b := opaque
+      | {s : type 0} (waits : s -> s -> type 0)
+        (makes : process -> planned_call -> syscall_outcome -> s -> s -> type 0)
+        (still : ∀ (a : s) -> waits a a) (
+          inner :
+            ∀ (w : process) (c : planned_call) (o : syscall_outcome) (a b : s) ->
+              makes w c o a b -> waits a b
+        ) (w : process) (l : call_list) (a b : s) (d : breaks_off makes w l a b) ->
+          by_case d (no_move waits still a b) (
+            | (
+              k : (
+                c    : planned_call,
+                rest : call_list,
+                why  : errno,
+                due  : l = then_call (c, rest),
+                did  : makes w c (failed why) a b,
+              )
+            ) -> inner w k.c (failed k.why) a b k.did
+          )
+
+let wider_act :
+  ∀ {s : type 0} (waits : s -> s -> type 0)
+      (starts writes checks : process -> s -> s -> type 0) ->
+    (∀ (a : s) -> waits a a) ->
+    ∀ (w : process) (a b : s) (i : instruction) ->
+    does (stands_still {s := s}) starts writes checks w i a b ->
+    does waits starts writes checks w i a b := opaque
+      | {s : type 0} (waits : s -> s -> type 0)
+        (starts writes checks : process -> s -> s -> type 0)
+        (still : ∀ (a : s) -> waits a a) (w : process) (a b : s) (i : instruction) ->
+          elim (
+            | (i : instruction) ->
+              does (stands_still {s := s}) starts writes checks w i a b ->
+                does waits starts writes checks w i a b
+          ) (
+            | (d : starts w a b) -> d
+          ) (no_move waits still a b) (no_move waits still a b) (
+            no_move waits still a b
+          ) (no_move waits still a b) (no_move waits still a b) (
+            no_move waits still a b
+          ) (| (d : checks w a b) -> d) (
+            | (d : writes w a b) -> d
+          ) (no_move waits still a b) (no_move waits still a b) (
+            no_move waits still a b
+          ) (no_move waits still a b) (no_move waits still a b) (
+            no_move waits still a b
+          ) (no_move waits still a b) (no_move waits still a b) (
+            no_move waits still a b
+          ) (no_move waits still a b) i

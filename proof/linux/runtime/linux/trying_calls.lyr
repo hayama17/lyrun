@@ -1,0 +1,110 @@
+// How to try the calls of an instruction one after another, see example_calls.lyr.
+let env.core.(
+  bool.(bool, false, true),
+  num.(nat),
+  proof.(elim, refl),
+)
+
+let env.std.proof.truth.(and)
+
+let env.package.(
+  model.environment.(environment),
+  model.objects.(fd, task, task_id, user_id, userns),
+  model.operations.(apply_operations),
+  model.state.(linux_state),
+  model.syscalls.(
+    errno, evaluate_syscall, open_namespace, syscall, syscall_outcome, syscall_result,
+    write_uid_map_file, namespace_selector,
+  ),
+  model.table.(none, some),
+  model.uid_maps.(last_line, uid_map),
+  model.updates.(put_uid_map),
+  records.record.(world),
+  runtime.call_by_call.(call_list, planned_call),
+  runtime.linux.calls.(calls_of, closed, settings),
+  runtime.linux.example.(after_clone),
+  runtime.program.(role),
+  runtime.programs.(instruction),
+)
+
+let wanted : settings := (
+  uid       := 0,
+  uid_lines := one_user,
+)
+
+// The user 5 outside is root inside.
+let one_user : uid_map := last_line (inside := 0, outside := 5, count := 1)
+
+// In the order in which world gives them.
+let these : closed := (
+  first  := fd 0,
+  second := fd 21,
+  third  := fd 23,
+)
+
+// Everything new gets a number that nothing had before. They are small, since the checker
+// counts to each of them.
+let now_and_then : nat -> environment :=
+  | i -> world_with_programs (world true 5 5 5 6 (i + 2))
+
+let world_with_programs : environment -> environment :=
+  | w -> (
+    shows_task         := w.shows_task,
+    can_open_other     := w.can_open_other,
+    can_write_proc_sys := w.can_write_proc_sys,
+    single_thread_and_private_fs := w.single_thread_and_private_fs,
+    can_make_user_namespace      := w.can_make_user_namespace,
+    keeps_capabilities           := w.keeps_capabilities,
+    no_setuid_fixup              := w.no_setuid_fixup,
+    may_raise_ambient            := w.may_raise_ambient,
+    program :=
+      | (t : task_id) ->
+        some (
+          owner_if_set_user_id := none {a := user_id},
+          changes_group        := false,
+          capabilities         := none,
+        ),
+    dies_in_execve           := w.dies_in_execve,
+    unsafe_to_gain_in_execve := w.unsafe_to_gain_in_execve,
+    root_is_ordinary         := w.root_is_ordinary,
+    candidates               := w.candidates,
+  )
+
+// Create is the task 0 and its child the task 1.
+let call_of : task_id -> planned_call -> syscall :=
+  | me p ->
+    elim (
+      | (p : planned_call) -> syscall
+    ) (| (c : syscall) -> c) (| (c : syscall) -> c) (
+      | (k : namespace_selector) -> open_namespace (target := me, which := k)
+    ) (| (lines : uid_map) -> write_uid_map_file (target := task 1, lines := lines)) p
+
+let was_enough : planned_call -> syscall_outcome -> bool :=
+  | p o ->
+    elim (| (p : planned_call) -> bool) (
+      | (c : syscall) -> went_well o
+    ) (| (c : syscall) -> true) (
+      | (k : namespace_selector) -> went_well o
+    ) (| (lines : uid_map) -> went_well o) p
+
+let went_well : syscall_outcome -> bool :=
+  | o -> elim (| (o : syscall_outcome) -> bool) true (| (why : errno) -> false) o
+
+let {pub} all_go_well : task_id -> linux_state -> role -> instruction -> bool :=
+  | me now who i ->
+    elim (
+      | (l : call_list) -> nat -> linux_state -> bool
+    ) (| (k : nat) (now : linux_state) -> true) (
+      | (m : (planned_call, call_list)) (rest : nat -> linux_state -> bool) (k : nat)
+        (now : linux_state) ->
+          and_then (m.0) (rest (k + 1)) now (
+            evaluate_syscall (now_and_then k) now me (call_of me m.0)
+          )
+    ) (calls_of wanted these who i) 0 now
+
+let and_then :
+  planned_call -> (linux_state -> bool) -> linux_state -> syscall_result -> bool :=
+  | p rest now r ->
+    and (was_enough p r.outcome) (rest (apply_operations now r.operations))
+
+let {pub} after_maps : linux_state := put_uid_map after_clone (userns 1) one_user

@@ -1,0 +1,70 @@
+// What the look found is so when the last call of it is over, and it stays so.
+let env.core.(
+  bool.(bool),
+  proof.(refl),
+  universe.(type),
+)
+
+let env.std.proof.truth.(carry)
+
+let env.package.(
+  model.history.(at_start, reachable, syscall_transition),
+  model.objects.(task_id, user_namespace_id),
+  model.state.(linux_state),
+  model.table.(has_entry),
+  model.well_formed.(well_formed),
+  runtime.decisions.lasting.(
+    a_yes_gives_it, has_its_own_name, it_lasts, looks, still_there,
+  ),
+  runtime.decisions.look.(tells_apart),
+  runtime.tasks.(are_looking, looking),
+  theorems.lasting.(reachable_preserves_well_formed),
+)
+
+// The calls of the look lie behind, and nothing but the answer is left.
+let {pub} looked_back :
+  ∀ {k : type 0} ->
+    (k -> k -> bool) -> (user_namespace_id -> k) -> user_namespace_id -> linux_state ->
+    task_id -> linux_state -> linux_state -> type 0 :=
+  | {k : type 0} (same : k -> k -> bool) (key : user_namespace_id -> k)
+    (maker : user_namespace_id) (start : linux_state) (t : task_id)
+    (a b : linux_state) -> (
+      before : linux_state,
+      from   : reachable start before,
+      saw    : looks same key maker t before a,
+      still  : a = b,
+    )
+
+let {pub} linux_looks_back :
+  ∀ {k : type 0} (same : k -> k -> bool) (key : user_namespace_id -> k)
+      (maker : user_namespace_id) (start : linux_state) ->
+    tells_apart same key -> well_formed start ->
+    has_entry (start.user_namespaces maker) ->
+    looking reachable (
+      looked_back same key maker start
+    ) (has_its_own_name maker) start :=
+  opaque
+    | {k : type 0} (same : k -> k -> bool) (key : user_namespace_id -> k)
+      (maker : user_namespace_id) (start : linux_state) (apart : tells_apart same key)
+      (h : well_formed start) (there : has_entry (start.user_namespaces maker)) ->
+        are_looking {s := linux_state} {reached := reachable} {
+          looked := looked_back same key maker start
+        } {checked := has_its_own_name maker} {start := start} (
+          (
+            | (t : task_id) (a b : linux_state)
+              (l : looked_back same key maker start t a b) ->
+                carry (reachable a) l.still (
+                  at_start {link := syscall_transition} {start := a} {now := a} refl
+                )
+          ),
+          (
+            | (t : task_id) (a b : linux_state) (past : reachable start a)
+              (l : looked_back same key maker start t a b) ->
+                carry (| (s : linux_state) -> has_its_own_name maker s t) l.still (
+                  a_yes_gives_it same key maker t l.before a apart (
+                    reachable_preserves_well_formed start l.before h l.from
+                  ) (still_there start l.before maker l.from there) l.saw
+                )
+          ),
+          (| (t : task_id) (a b : linux_state) -> it_lasts maker t a b),
+        )

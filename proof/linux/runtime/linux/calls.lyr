@@ -1,0 +1,140 @@
+// Which system calls lyrun makes for each instruction, in their order, and who makes them.
+// Calls that change nothing in the model are left out: reading and writing, signals, chdir,
+// groups, and everything about files but opening and closing them.
+let env.core.(
+  bool.(bool, false, true),
+  num.(nat),
+  proof.(elim),
+  universe.(type),
+)
+
+let env.std.proof.truth.(either)
+
+let env.package.(
+  model.history.(call_transition, reachable, task_transition),
+  model.objects.(file_descriptor, task_id,   uts),
+  model.privileges.(forbid_new_privileges),
+  model.state.(linux_state),
+  model.syscalls.(
+    close, execve, exit, of_kind, of_user, open_namespace, open_other, prctl, setresuid,
+    success, syscall, syscall_outcome, write_uid_map_file, namespace_selector,
+  ),
+  model.table.(some),
+  model.uid_maps.(uid_map),
+  runtime.call_by_call.(
+    as_it_is, call_list, if_it_can, no_call, open_my_namespace, planned_call, then_call,
+    write_the_map_of_the_child,
+  ),
+  runtime.permit.(child_process, process, role_of),
+  runtime.program.(ends, program, role),
+  runtime.programs.(instruction),
+  runtime.tasks.(keeps_tasks, machine),
+)
+
+// What config.json asks for.
+let {pub} settings : type 0 := (
+  uid       : nat,
+  uid_lines : uid_map,
+)
+
+// The descriptors that are closed. The model does not say that they are the right ones.
+let {pub} closed : type 0 := (
+  first  : file_descriptor,
+  second : file_descriptor,
+  third  : file_descriptor,
+)
+
+// One clone makes the child, so each side begins by closing what the other one has. The
+// last ioctl of check_name opens a user namespace only if the answer is no; the one before
+// it opens the one that owns the name, which has to be the caller's own.
+let {pub} calls_of : settings -> closed -> role -> instruction -> call_list :=
+  | wanted d me i ->
+    elim (| (i : instruction) -> call_list) no_call (
+      closes d.first (
+        closes d.second (
+          then_call (
+            write_the_map_of_the_child wanted.uid_lines,
+            opens false (closes d.third no_call),
+          )
+        )
+      )
+    ) no_call (opens false (closes d.first no_call)) (clears_up d me) (
+      closes d.first (closes d.second no_call)
+    ) no_call (
+      then_call (
+        open_my_namespace of_user,
+        then_call (
+          open_my_namespace (of_kind uts),
+          then_call (open_my_namespace of_user, no_call),
+        ),
+      )
+    ) no_call no_call no_call no_call (
+      then_call (
+        as_it_is (setresuid wanted.uid),
+        then_call (as_it_is (prctl forbid_new_privileges), no_call),
+      )
+    ) (
+      then_call (as_it_is execve, no_call)
+    ) (opens true (opens true no_call)) no_call no_call no_call (clears_up d me) i
+
+// Only create takes the directory of the container away.
+let clears_up : closed -> role -> call_list :=
+  | d me ->
+    elim (| (me : role) -> call_list) (
+      then_call (if_it_can (open_other true), closes d.first no_call)
+    ) no_call no_call me
+
+let opens : bool -> call_list -> call_list :=
+  | on_exec rest -> then_call (as_it_is (open_other on_exec), rest)
+
+let closes : file_descriptor -> call_list -> call_list :=
+  | d rest -> then_call (if_it_can (close d), rest)
+
+let {pub} its_calls : settings -> process -> instruction -> call_list -> type 0 :=
+  | wanted w i l -> (d : closed, same : l = calls_of wanted d (role_of w) i)
+
+let {pub} is_planned :=
+  | {start : linux_state} (a : machine reachable start) (t : task_id) (p : planned_call)
+    (c : syscall) : type 0 ->
+      elim (
+        | (p : planned_call) -> type 0
+      ) (| (x : syscall) -> c = x) (| (x : syscall) -> c = x) (
+        | (k : namespace_selector) -> c = open_namespace (target := t, which := k)
+      ) (
+        | (lines : uid_map) -> (
+          x     : task_id,
+          child : a.task_of child_process = some x,
+          same  : c = write_uid_map_file (target := x, lines := lines),
+        )
+      ) p
+
+let {pub} makes_call :=
+  | (start : linux_state) (w : process) (p : planned_call) (o : syscall_outcome)
+    (a b : machine reachable start) : type 0 -> (
+      t     : task_id,
+      c     : syscall,
+      actor : a.task_of w = some t,
+      plan  : is_planned a t p c,
+      did   : call_transition t c o a.now b.now,
+      kept  : keeps_tasks reachable start a b,
+    )
+
+// The end of the process, by itself or by a signal.
+let {pub} ends_now :=
+  | (start : linux_state) (w : process) (a b : machine reachable start) : type 0 -> (
+    t     : task_id,
+    actor : a.task_of w = some t,
+    did   : call_transition t exit success a.now b.now,
+    kept  : keeps_tasks reachable start a b,
+  )
+
+// Any call of a task that is no process of lyrun, or that is one with nothing left to do:
+// that is where the program of the container runs.
+let {pub} outsider_calls :=
+  | (start : linux_state) (left : process -> program) (a b : machine reachable start)
+    : type 0 -> (
+      t     : task_id,
+      other : ∀ (w : process) -> either (left w = ends) (a.task_of w = some t -> 1 ≤ 0),
+      did   : task_transition t a.now b.now,
+      kept  : keeps_tasks reachable start a b,
+    )

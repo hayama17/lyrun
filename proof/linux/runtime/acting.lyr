@@ -42,8 +42,9 @@ let {pub} role_inside :=
       inside creator_process now
     ) (inside child_process now) (1 ≤ 0) r
 
-// What the model has are the two calls of Linux and the look before the second one. Each other instruction is assumed to do no
-// more than what the rest of the machine may do meanwhile.
+// The two calls of Linux that matter and the look before the second one. Each other
+// instruction may do here whatever the rest of the machine may do meanwhile. That it does no
+// more is no assumption: call_by_call.lyr has the system calls that it is made of.
 let {pub} does :=
   | {s : type 0} (waits : s -> s -> type 0)
     (starts writes checks : process -> s -> s -> type 0) (w : process) (i : instruction)

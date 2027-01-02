@@ -1,0 +1,13 @@
+// The calls of the look can succeed too, see example_calls.lyr.
+let env.core.(bool.(true), proof.(refl))
+
+let env.package.(
+  examples.booted.(booted),
+  model.objects.(task),
+  runtime.linux.trying_calls.(all_go_well),
+  runtime.program.(child),
+  runtime.programs.(check_name),
+)
+
+let {pub} a_task_looks : all_go_well (task 0) booted child check_name = true :=
+  opaque refl

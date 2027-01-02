@@ -1,0 +1,59 @@
+// Every call that a run on Linux is made of is one that the theorems allow.
+let env.core.(proof.(refl), universe.(type))
+
+let env.package.(
+  model.history.(at_start, call_transition, reachable, syscall_transition),
+  model.objects.(task_id),
+  model.state.(linux_state),
+  model.syscalls.(exit, success, syscall, syscall_outcome),
+  model.table.(some),
+  proofs.histories.(and_a_call),
+  runtime.call_by_call.(planned_call),
+  runtime.linux.calls.(ends_now, makes_call, outsider_calls),
+  runtime.permit.(process),
+  runtime.program.(program),
+  runtime.proofs.calls_are_a_run.(small),
+  runtime.tasks.(goes_on, machine),
+)
+
+let {pub} linux_is_small :
+  ∀ (start : linux_state) ->
+    small {
+      s := machine reachable start
+    } (
+      goes_on reachable start
+    ) (outsider_calls start) (makes_call start) (ends_now start) :=
+  opaque
+    | start -> (
+      still :=
+        | (a : machine reachable start) -> (
+          past := nothing_happens a.now,
+          kept :=
+            | (w : process) (t : task_id) (h : a.task_of w = some t) -> h,
+        ),
+      outer :=
+        | (left : process -> program) (a b : machine reachable start)
+          (d : outsider_calls start left a b) -> (
+            past := one_call a.now b.now d.t d.did.call d.did.outcome d.did.did,
+            kept := d.kept,
+          ),
+      inner :=
+        | (w : process) (p : planned_call) (o : syscall_outcome)
+          (a b : machine reachable start) (d : makes_call start w p o a b) -> (
+            past := one_call a.now b.now d.t d.c o d.did,
+            kept := d.kept,
+          ),
+      last :=
+        | (w : process) (a b : machine reachable start) (d : ends_now start w a b) -> (
+          past := one_call a.now b.now d.t exit success d.did,
+          kept := d.kept,
+        ),
+    )
+
+let nothing_happens : ∀ (a : linux_state) -> reachable a a := opaque
+  | a -> at_start {link := syscall_transition} {start := a} {now := a} refl
+
+let one_call :
+  ∀ (a b : linux_state) (t : task_id) (c : syscall) (o : syscall_outcome) ->
+    call_transition t c o a b -> reachable a b := opaque
+      | a b t c o -> and_a_call a a b t c o (nothing_happens a)
