@@ -14,6 +14,7 @@ lyrun start ID
 | --- | --- |
 | `proof/linux/` | Linux のオブジェクト、権限、syscall のモデル。説明は [docs/linux-model.md](docs/linux-model.md) にある |
 | `proof/linux/runtime/` | create、子、start のプログラムと、その証明。設計は [docs/runtime-design.md](docs/runtime-design.md) にある。命令の並びと、名前を書く前の判定は、`runtime/` も同じファイルを読む |
+| [Proof Explorer](tools/proof-explorer/) | 具体例から命題を読み、該当する Lyren の定義を開く。HTML は手元で生成できる |
 | `docs/probe/lyren/` | 設計が頼る Lyren の機能を確かめるコード。Lyren を上げるときに先に動かす |
 | `runtime/lyrun.lyr` | lyrun の入口。ファイルの分け方は[設計書](docs/runtime-design.md)の「全体の構成」にある |
 | `runtime/creator.lyr`、`child.lyr`、`starter.lyr` | create、子、start が、命令ごとに何をするか |
