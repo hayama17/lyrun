@@ -241,6 +241,7 @@ syscall ごとの保存は、`theorems/lasting.lyr` の `reachable_preserves_wel
 | `may_write_hostname_file` | [`test_perm`](https://github.com/torvalds/linux/blob/v6.12/fs/proc/proc_sysctl.c) | ユーザーが、最初の User Namespace の 0 番である | `can_write_proc_sys` |
 | `may_open_task_namespace` | [`__ptrace_may_access`](https://github.com/torvalds/linux/blob/v6.12/kernel/ptrace.c)、[`cap_ptrace_access_check`](https://github.com/torvalds/linux/blob/v6.12/security/commoncap.c) | 自分自身か、`CAP_SYS_PTRACE` を持つか、対等な相手である | `shows_task` |
 | `may_adjust_uid_map` | [`proc_uid_map_write`、`map_write`](https://github.com/torvalds/linux/blob/v6.12/kernel/user_namespace.c) | 対象の User Namespace か、その親に居る。対象に `CAP_SYS_ADMIN` を持つ | `can_open_other` |
+| `may_take_user` | [`__sys_setresuid`](https://github.com/torvalds/linux/blob/v6.12/kernel/sys.c) | 今と同じユーザーになるか、今居る User Namespace に `CAP_SETUID` を持つ | 無し |
 | `may_map_users` | [`new_idmap_permitted`、`verify_root_map`](https://github.com/torvalds/linux/blob/v6.12/kernel/user_namespace.c) | 下に書いた | 無し |
 
 `may_map_users` は、次の 2 つをどちらも求める。
@@ -250,7 +251,7 @@ syscall ごとの保存は、`theorems/lasting.lyr` の `reachable_preserves_wel
 
 「対等な相手」とは、ユーザーと User Namespace が同じで、相手の permitted をすべて自分の effective に持つことである。
 
-Environment は断ることしかできない。状態が断ったものを、Environment が許すことはない。`/proc/PID/ns` については `may_open_requires_inspection_permission` で証明した。ほかの判定も同じ形で書いてある。
+判定では、Environment は断ることしかできない。状態が断ったものを、Environment が許すことはない。`/proc/PID/ns` については `may_open_requires_inspection_permission` で証明した。ほかの判定も同じ形で書いてある。
 
 ### 分かったこと
 
@@ -302,6 +303,7 @@ state_after_syscall = operations を順に適用した状態
 | `open_other` | それ以外のファイルや FIFO を開く | 開いたファイルを作り、fd を 1 つ使う。close-on-exec は fd に付く。何を開いたかは区別しない |
 | `close` | `close(2)` | fd を 1 つ空ける |
 | `capset` | `capset(2)` | capability を減らす |
+| `setresuid` | `setresuid(2)` に同じ番号を 3 つ渡す | ユーザーを変える。対応表に無い番号は `EINVAL` になる |
 | `exit` | `exit(2)` | Task を終える |
 
 `clone` と `unshare` で User Namespace も作るときは、先に User Namespace を作る。ほかの Namespace は、その中の権限で作る。
@@ -319,6 +321,8 @@ state_after_syscall = operations を順に適用した状態
 | `a_map_stays` | 一度書かれた対応表は、誰が何を呼んでも変わらない |
 | `no_second_write` | 対応表があれば、次の書き込みは `EPERM` になる。中身が同じでも、誰が書いても変わらない |
 | `only_numbers_of_the_parent` | 書けた対応表の外の番号は、すべて親の対応表にある |
+| `nothing_is_gained` | `setresuid` で permitted は増えない。secure bits がどうなっていても成り立つ |
+| `leaving_root_drops_everything` | 中の 0 番からほかの番号に変わると、permitted と effective は空になる。secure bits が 2 つとも無いときに限る |
 | `permitted_sethostname_emits_write` | 許された `sethostname` は、元の名前が同じでも必ず書く |
 | `syscall_preserves_task_reference_closure` と `a_call_is_bounded` | 下に書く「閉じた集合」の外には出ない |
 
@@ -392,6 +396,7 @@ Linux は、空いている中で最小の fd を選ぶ。モデルは、空い�
 | 普通のファイルや FIFO、`/proc/PID/uid_map` を開けるか | 無し | 道の先にあり、開く権限があるか | Mount を足したとき |
 | ホスト名の sysctl に書けるか | ユーザーが root か | `/proc/sys` が書き込める形で見えるか | Mount を足したとき |
 | User Namespace を作れるか | 深さ | chroot の中か。ユーザーに対応する番号があるか。数の上限 | Mount を足したとき。番号があるかは対応表から導けるが、まだ移していない |
+| `setresuid` で capability が残るか | 0 番から離れるか、0 番になるか | `SECBIT_KEEP_CAPS` と `SECBIT_NO_SETUID_FIXUP` が付いているか | secure bits を状態に足したとき |
 | User Namespace に入れるか | 権限と、今居る所との違い | スレッドが 1 つか。`fs_struct` を共有していないか | スレッドグループを足したとき |
 | 新しい ID | 使われていないこと | どれが候補になるか | 外さない。カーネルが選ぶ |
 | 資源不足、LSM による拒否 | 無し | 起きるかどうか | 外さない |
@@ -415,7 +420,8 @@ Linux 6.18.35 のコンテナで、次の動きがモデルと一致した。
 
 - `dup` と、ソケットで fd を送ること
 - `pidfd` を渡す `setns`
-- `setresuid` と `execve`。段階 2 で足す
+- `execve`。段階 2 で足す
+- `setresuid` に、違う番号や「変えない」を表す -1 を渡すこと
 - `read` と `poll`
 - `pipe`。lyrun は、起動のプログラムより前にだけ使う
 - スレッドを作る `clone`

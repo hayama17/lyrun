@@ -18,7 +18,7 @@ let env.package.(
     user_id, user_namespace_id, userns_decided, uts, setfcap, setuid, user_namespace,
   ),
   model.state.(linux_state),
-  model.table.(option),
+  model.table.(option, none),
   model.uid_maps.(every_line, no_more_than, uid_line, uid_map, user_of_number),
 )
 
@@ -141,6 +141,27 @@ let {pub} may_map_users :
           ) (check_capability now who setuid p)
         )
     )
+
+// setresuid. To be the user that it is already, a task needs nothing.
+let {pub} may_take_user : linux_state -> credential -> user_id -> bool :=
+  | now who new ->
+    or (is_same_user who.user new) (
+      check_capability now who setuid who.user_namespace_id
+    )
+
+// The user 0 as the user namespace of the task counts. Without a number 0 it is nobody.
+let {pub} is_root_where_it_is : linux_state -> credential -> user_id -> bool :=
+  | now who u ->
+    elim (| (root : option user_id) -> bool) false (is_same_user u) (
+      user_with_number now who.user_namespace_id 0
+    )
+
+let {pub} user_with_number :
+  linux_state -> user_namespace_id -> nat -> option user_id :=
+  | now u n ->
+    elim (
+      | (known : option uid_map) -> option user_id
+    ) none (| (map : uid_map) -> user_of_number map n) (now.uid_maps u)
 
 let is_not_root : uid_line -> bool :=
   | line ->

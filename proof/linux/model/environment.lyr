@@ -19,7 +19,10 @@ let {pub} environment : type 0 := (
   single_thread_and_private_fs : task_id -> bool,
   // The task is not in a chroot, its user has a number where it is, and no limit is hit.
   can_make_user_namespace : task_id -> bool,
-  candidates              : allocation_candidates,
+  // SECBIT_KEEP_CAPS and SECBIT_NO_SETUID_FIXUP. The state has no secure bits.
+  keeps_capabilities : task_id -> bool,
+  no_setuid_fixup    : task_id -> bool,
+  candidates         : allocation_candidates,
 )
 
 // What the kernel would pick for new objects. Nothing is assumed of it: a call that gets a

@@ -2,18 +2,20 @@
 // and the operations it has done, also when it fails.
 let env.core.(
   bool.(bool, false, true),
+  num.(nat),
   proof.(elim),
   universe.(type),
 )
 
-let env.std.(proof.set.(decision), proof.truth.(and, or, when_true))
+let env.std.(proof.set.(decision), proof.truth.(and, inverse, or, when_true))
 
 let env.package.(
   model.access.(
     required_capabilities_covered, different_user_namespace, is_shallow_enough,
     may_create_namespace, may_enter_namespace, may_enter_user_namespace,
     may_open_task_namespace, may_set_hostname, may_write_hostname_file,
-    may_adjust_uid_map, may_map_users, with_parent,
+    may_adjust_uid_map, may_map_users, with_parent, is_root_where_it_is, may_take_user,
+    user_with_number,
   ),
   model.capable.(user_namespace_depth_or_zero, user_namespace_for_creator),
   model.environment.(environment),
@@ -21,7 +23,7 @@ let env.package.(
     capability, credential, file_descriptor, descriptor_entry, fd_decided, file_table,
     file_target, hostname, namespace_kind, kind_decided, namespace, namespace_file,
     namespace_id, network, open_file, other_file, task_id, task_entry, task_object,
-    user_namespace_file, user_namespace_id, uts, user_namespace,
+    user_namespace_file, user_namespace_id, uts, user_namespace, user_id,
   ),
   model.operations.(
     apply_operations, sequence, change_task, create_file_table, create_namespace,
@@ -48,6 +50,8 @@ let {pub} syscall : type 0 := (
   | open_other          bool
   | close               file_descriptor
   | capset              (permitted : capability -> bool, effective : capability -> bool)
+  // All three users at once, with the number that one has where the task is.
+  | setresuid           nat
   | exit
 )
 
@@ -142,6 +146,8 @@ let {pub} dispatch_syscall :
     ) (| (d : file_descriptor) -> evaluate_close now o d) (
       | (m : (permitted : capability -> bool, effective : capability -> bool)) ->
         evaluate_capset t o m.permitted m.effective
+    ) (
+      | (number : nat) -> evaluate_setresuid world now t o number
     ) (succeed_with_operations (one (finish_task t))) call
 
 // clone and unshare make the same things. They differ in who gets them.
@@ -503,6 +509,57 @@ let {pub} evaluate_capset :
           )
         )
       )
+    )
+
+let {pub} evaluate_setresuid :
+  environment -> linux_state -> task_id -> task_object -> nat -> syscall_result :=
+  | world now t o number ->
+    require_entry_or_fail (
+      user_with_number now o.credential.user_namespace_id number
+    ) einval (
+      | (new : user_id) ->
+        require_condition_or_fail (may_take_user now o.credential new) eperm (
+          succeed_with_operations (
+            one (
+              change_task (
+                t := t,
+                o := replace_task_credentials o (
+                  credentials_after_setresuid world now t o.credential new
+                ),
+              )
+            )
+          )
+        )
+    )
+
+// cap_emulate_setxuid, where the real, effective and saved users are always one.
+let {pub} credentials_after_setresuid :
+  environment -> linux_state -> task_id -> credential -> user_id -> credential :=
+  | world now t who new -> (
+    user              := new,
+    user_namespace_id := who.user_namespace_id,
+    permitted         :=
+      | (c : capability) ->
+        permitted_after_setresuid (
+          world.keeps_capabilities t
+        ) (world.no_setuid_fixup t) (
+          is_root_where_it_is now who who.user
+        ) (is_root_where_it_is now who new) (who.permitted c),
+    effective :=
+      | (c : capability) ->
+        effective_after_setresuid (world.no_setuid_fixup t) (
+          is_root_where_it_is now who who.user
+        ) (is_root_where_it_is now who new) (who.permitted c) (who.effective c),
+  )
+
+let {pub} permitted_after_setresuid : bool -> bool -> bool -> bool -> bool -> bool :=
+  | keeps no_fixup was_root is_root held ->
+    when_true (or (or keeps no_fixup) (or (inverse was_root) is_root)) held false
+
+let {pub} effective_after_setresuid : bool -> bool -> bool -> bool -> bool -> bool :=
+  | no_fixup was_root is_root permitted effective ->
+    when_true no_fixup effective (
+      when_true was_root (and is_root effective) (when_true is_root permitted effective)
     )
 
 let {pub} lookup_active_task : linux_state -> task_id -> option task_object :=

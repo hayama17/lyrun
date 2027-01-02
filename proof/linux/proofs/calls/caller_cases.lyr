@@ -1,5 +1,6 @@
 // What bounds.lyr asks, for the calls that make no task and no namespace.
 let env.core.(
+  num.(nat),
   bool.(bool),
   proof.(refl),
   universe.(type),
@@ -18,7 +19,7 @@ let env.package.(
   model.syscalls.(
     succeed_with_operations, eacces, eperm, evaluate_close, evaluate_capset,
     evaluate_open, evaluate_open_namespace, evaluate_hostname_write, namespace_selector,
-    evaluate_uid_map_write,
+    evaluate_uid_map_write, evaluate_setresuid,
   ),
   model.table.(some),
   model.uid_maps.(uid_map),
@@ -28,6 +29,7 @@ let env.package.(
     closing_is_sound, exit_is_sound, limit_is_sound, rename_is_sound,
   ),
   proofs.calls.open_namespace.(look_is_sound, open_is_sound),
+  proofs.calls.setresuid.(setresuid_is_sound),
   proofs.calls.uid_map.(map_is_sound),
   proofs.holding.(closed_under_references, reference_closed_with_all_active_tasks),
 )
@@ -143,6 +145,18 @@ let {pub} capset_case :
     | set world now t o found m ->
       bounded_if_same set now t o (evaluate_capset t o m.permitted m.effective) found (
         limit_is_sound set now t o m.permitted m.effective found
+      )
+
+let {pub} setresuid_case :
+  ∀ (set : object_id -> type 0) (world : environment) (now : linux_state) (t : task_id)
+      (o : task_object) ->
+    now.tasks t = some (active o) ->
+    ∀ (number : nat) ->
+    sealed (syscall_postconditions set now) (evaluate_setresuid world now t o number) :=
+  opaque
+    | set world now t o found number ->
+      bounded_if_same set now t o (evaluate_setresuid world now t o number) found (
+        setresuid_is_sound set world now t o number found
       )
 
 let {pub} exit_case :

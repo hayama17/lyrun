@@ -1,5 +1,6 @@
 // How to show a claim about every call.
 let env.core.(
+  num.(nat),
   bool.(bool),
   proof.(elim),
   universe.(type),
@@ -19,6 +20,7 @@ let env.package.(
     evaluate_open, evaluate_open_namespace, reject_without_operations,
     evaluate_clone_or_unshare, evaluate_hostname_write, syscall_result,
     lookup_active_task, syscall, namespace_selector, evaluate_uid_map_write,
+    evaluate_setresuid,
   ),
   model.table.(some),
   model.uid_maps.(uid_map),
@@ -77,13 +79,14 @@ let {pub} for_each_call :
       ∀ (m : (permitted : capability -> bool, effective : capability -> bool)) ->
         claim (evaluate_capset t o m.permitted m.effective)
     ) ->
+    (∀ (number : nat) -> claim (evaluate_setresuid world now t o number)) ->
     claim (succeed_with_operations (one (finish_task t))) ->
     ∀ (call : syscall) -> claim (dispatch_syscall world now t o call) := opaque
       | claim world now t o clones unshares enters names writes maps looks opens closes
-        limits exits call ->
+        limits becomes exits call ->
           elim (
             | (call : syscall) -> claim (dispatch_syscall world now t o call)
-          ) clones unshares enters names writes maps looks opens closes limits exits call
+          ) clones unshares enters names writes maps looks opens closes limits becomes exits call
 
 let {pub} by_running :
   ∀ (claim : syscall_result -> type 0) (now : linux_state) (t : task_id)

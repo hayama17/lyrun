@@ -81,7 +81,7 @@ Lyren を上げる変更と、証明を足す変更は、別の PR に分ける�
 
 - [x] 普通のファイルと FIFO を開く操作 `open_other` を足す。close-on-exec の指定も持つ
 - [x] uid の対応表を、User Namespace とは別の表として足す。書き込みは 1 つの User Namespace につき 1 度だけ成功する。`CAP_SETUID` と `CAP_SETFCAP` も足す
-- [ ] `setresuid` を足す。対応表に無い uid は拒む。root から離れると capability が消えることも含める
+- [x] `setresuid` を足す。対応表に無い uid は拒む。root から離れると capability が消えることも含める
 - [ ] `execve` を足す。`no_new_privs`、bounding、inheritable、ambient、fd が閉じることを含める。GID の影響は Environment から与える
 - [ ] 16 個の命令の意味を、syscall の列に差し替える。途中での失敗と、途中の死も、同じ列から決める
 - [ ] `lock_down` で、capability を上限まで落とす

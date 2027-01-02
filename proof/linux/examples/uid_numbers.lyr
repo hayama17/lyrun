@@ -1,40 +1,24 @@
 // What the numbers in a user namespace mean, before and after its map is written.
-let env.core.(num.(nat), proof.(elim, refl))
+let env.core.proof.(refl)
 
 let env.package.(
-  examples.access_state.(open_world),
   examples.uid_maps.(after, inside, one_line),
-  model.objects.(task, user, user_id, user_namespace_id, userns),
-  model.state.(linux_state),
-  model.syscalls.(state_after_syscall, write_uid_map_file),
-  model.table.(none, option, some),
-  model.uid_maps.(uid_map, user_of_number),
+  model.access.(user_with_number),
+  model.objects.(task, user, userns),
+  model.table.(none, some),
 )
 
-let who_is : linux_state -> user_namespace_id -> nat -> option user_id :=
-  | now u n ->
-    elim (
-      | (known : option uid_map) -> option user_id
-    ) none (| (map : uid_map) -> user_of_number map n) (now.uid_maps u)
-
-let {pub} nobody_has_a_number_at_first : who_is inside (userns 1) 0 = none := refl
+let {pub} nobody_has_a_number_at_first :
+  user_with_number inside (userns 1) 0 = none := refl
 
 let {pub} root_inside_is_the_maker :
-  who_is (after inside (one_line 0 7 1)) (userns 1) 0 = some (user 7) := refl
+  user_with_number (after inside (one_line 0 7 1)) (userns 1) 0 = some (user 7) := refl
 
 let {pub} the_others_have_no_number :
-  who_is (after inside (one_line 0 7 1)) (userns 1) 1 = none := refl
+  user_with_number (after inside (one_line 0 7 1)) (userns 1) 1 = none := refl
 
 // A refused write does not count as the one.
 let {pub} after_a_refusal_it_still_works :
-  who_is (after (after inside (one_line 0 8 1)) (one_line 0 7 1)) (userns 1) 0
+  user_with_number (after (after inside (one_line 0 8 1)) (one_line 0 7 1)) (userns 1) 0
     = some (user 7) :=
   refl
-
-// Task 0 is root outside, with every capability there.
-let by_the_host : linux_state := state_after_syscall open_world inside (task 0) (
-  write_uid_map_file (target := task 1, lines := one_line 0 0 2)
-)
-
-let {pub} the_host_maps_whom_it_likes :
-  who_is by_the_host (userns 1) 1 = some (user 1) := refl

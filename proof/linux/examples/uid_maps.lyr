@@ -6,8 +6,8 @@ let env.package.(
   model.objects.(task, task_id),
   model.state.(linux_state),
   model.syscalls.(
-    einval, eperm, evaluate_syscall, failed, state_after_syscall, syscall_outcome,
-    write_uid_map_file,
+    einval, eperm, evaluate_syscall, failed, state_after_syscall, success,
+    syscall_outcome, write_uid_map_file,
   ),
   model.uid_maps.(last_line, line_then, uid_map),
   model.updates.(put_task),
@@ -61,3 +61,7 @@ let {pub} no_number_is_in_two_lines :
     line_then (line := (inside := 0, outside := 7, count := 2), more := one_line 1 20 1)
   ) = failed einval :=
   refl
+
+// Task 0 is root outside, with every capability there.
+let {pub} the_host_maps_whom_it_likes :
+  answer inside (task 0) (one_line 0 0 2) = success := refl

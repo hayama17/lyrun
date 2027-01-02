@@ -79,7 +79,7 @@ Runtime と Properties まで書いた。起動が成功すれば、コンテナ
 - コンテナの Task が届く範囲は、User Namespace の木の中の場所で定義した（`model/container.lyr` の `confined`）
 - ソケットで fd を送る操作は、先に足さなくてよいと判断した。`confined` は、持っている fd について何も言わないためだ
 
-Runtime の設計は [docs/runtime-design.md](docs/runtime-design.md) で確定した。[docs/runtime-plan.md](docs/runtime-plan.md) の段階 0 は終わり、証明は `proof/linux/runtime/` にある。段階 1 は、`create` と `start` が動き、`clone` と `sethostname` をモデルと照合し、実機の x86-64 の CI で動かすところまで終わった。段階 2 は始めたところで、Linux Model に `open_other` と、uid の対応表を足した。次は `setresuid` である。
+Runtime の設計は [docs/runtime-design.md](docs/runtime-design.md) で確定した。[docs/runtime-plan.md](docs/runtime-plan.md) の段階 0 は終わり、証明は `proof/linux/runtime/` にある。段階 1 は、`create` と `start` が動き、`clone` と `sethostname` をモデルと照合し、実機の x86-64 の CI で動かすところまで終わった。段階 2 は始めたところで、Linux Model に `open_other`、uid の対応表、`setresuid` を足した。次は `execve` である。
 
 照合の方法は [docs/linux-model.md](docs/linux-model.md) の「実装の記録と、モデルとの照合」にある。
 

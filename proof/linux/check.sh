@@ -63,6 +63,8 @@ refuse() {
   turn; refuse "the child writes its name first" runtime/programs 's/hear_born give_up (/set_name give_up (/' runtime/hostname child_verifies &
   turn; refuse "a map of users may be written again" model/syscalls '/^let {pub} write_uid_map_of :/,/^$/s/slot_is_empty (now.uid_maps u)/may_adjust_uid_map now who u/' examples/uid_maps the_second_write_fails &
   turn; refuse "two users need no power outside" model/access '/^let is_only_user :/,/^$/s/decision_to_bool (nat_decided line.count 1)/true/' examples/uid_maps two_users_are_refused &
+  turn; refuse "leaving root keeps the capabilities" model/syscalls '/^let {pub} permitted_after_setresuid :/,/^$/s/held false/held held/' examples/setresuid leaving_root_drops_them &
+  turn; refuse "anybody may become root" model/access '/^let {pub} may_take_user :/,/^$/s/is_same_user who.user new/is_same_user new new/' examples/setresuid without_power_there_is_no_way_back &
   turn; bash records/check.sh &
   wait
 } | tee "$work/all"

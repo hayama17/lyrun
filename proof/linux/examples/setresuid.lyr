@@ -1,0 +1,88 @@
+// Who may become whom in a user namespace, and with which capabilities.
+let env.core.(
+  bool.(bool, false, true),
+  num.(nat),
+  proof.(refl),
+)
+
+let env.package.(
+  examples.access_state.(holding, open_world),
+  examples.uid_maps.(inside, one_line),
+  model.environment.(environment),
+  model.objects.(
+    capability, credential, setuid, sys_admin, task, task_id, user, user_id, userns,
+  ),
+  model.state.(linux_state),
+  model.syscalls.(
+    credentials_after_setresuid, einval, eperm, evaluate_syscall, failed, setresuid,
+    success, syscall_outcome,
+  ),
+  model.updates.(put_task, put_uid_map),
+)
+
+// The user namespace has the users 0 and 1 of the host, under the same numbers.
+let two_users : linux_state := put_uid_map inside (userns 1) (one_line 0 0 2)
+
+let being : user_id -> bool -> credential :=
+  | who powerful -> (
+    user              := who,
+    user_namespace_id := userns 1,
+    permitted         :=
+      | (c : capability) -> powerful,
+    effective :=
+      | (c : capability) -> powerful,
+  )
+
+let answer : credential -> nat -> syscall_outcome :=
+  | who number ->
+    (
+      evaluate_syscall open_world (
+        put_task two_users (task 1) (holding who)
+      ) (task 1) (setresuid number)
+    ).outcome
+
+let {pub} root_may_become_another : answer (being (user 0) true) 1 = success := refl
+
+let {pub} a_number_of_nobody_is_refused :
+  answer (being (user 0) true) 2 = failed einval := refl
+
+let {pub} without_power_there_is_no_way_back :
+  answer (being (user 1) false) 0 = failed eperm := refl
+
+let {pub} anybody_may_stay : answer (being (user 1) false) 1 = success := refl
+
+let after : environment -> user_id -> user_id -> credential :=
+  | world old new ->
+    credentials_after_setresuid world two_users (task 1) (being old true) new
+
+let {pub} leaving_root_drops_them :
+  (after open_world (user 0) (user 1)).permitted setuid = false := refl
+
+// So whoever stays root has to give the capabilities away with capset.
+let {pub} staying_root_drops_nothing :
+  (after open_world (user 0) (user 0)).effective sys_admin = true := refl
+
+let {pub} who_was_not_root_drops_nothing :
+  (after open_world (user 7) (user 1)).effective sys_admin = true := refl
+
+let keeping : environment := (
+  shows_task         := open_world.shows_task,
+  can_open_other     := open_world.can_open_other,
+  can_write_proc_sys := open_world.can_write_proc_sys,
+  single_thread_and_private_fs := open_world.single_thread_and_private_fs,
+  can_make_user_namespace      := open_world.can_make_user_namespace,
+  keeps_capabilities           :=
+    | (t : task_id) -> true,
+  no_setuid_fixup := open_world.no_setuid_fixup,
+  candidates      := open_world.candidates,
+)
+
+let {pub} the_flag_keeps_only_permitted :
+  (
+    permitted : (after keeping (user 0) (user 1)).permitted setuid = true,
+    effective : (after keeping (user 0) (user 1)).effective setuid = false,
+  ) :=
+  (
+    permitted := refl,
+    effective := refl,
+  )

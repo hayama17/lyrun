@@ -316,10 +316,9 @@ lyrun の 3 本のプログラムだけでなく、`verify` を通るすべて�
 **この仮定は、いくつかの命令では実際の Linux と合わない。** そのため、今の定理を lyrun の実装にそのまま当てはめることはできない。
 
 - `execve` は capability を計算し直す。Linux Model に、その操作が無い。
-- `setresuid` は、uid と capability を変える。Linux Model に、その操作が無い。
 
-この 2 つを Linux Model に足して、仮定を証明に置き換える。計画の段階 2 で行う。
-ファイルと FIFO を開く操作は `open_other` として、uid の対応表の書き込みは `write_uid_map_file` として足した。
+これを Linux Model に足して、仮定を証明に置き換える。計画の段階 2 で行う。
+ファイルと FIFO を開く操作は `open_other` として、uid の対応表の書き込みは `write_uid_map_file` として足した。`setresuid` も足した。
 
 ### 命令の意味を syscall の列で書く
 
@@ -512,7 +511,7 @@ OCI の仕様にある項目で対応しないものは、エラーにする。
 
 | 課題 | 構造を変えない理由 | 段階 |
 | --- | --- | --- |
-| `execve`、`setresuid` が Linux Model に無い | 命令の意味を、syscall の列に差し替える形になる | 2 |
+| `execve` が Linux Model に無い | 命令の意味を、syscall の列に差し替える形になる | 2 |
 | `request` とプログラムの対応を証明していない | 選択は「名前の有無」の 1 つだけである | 3 |
 | rootfs、capability の処理を新しい構造に移していない | 命令を足す形になる | 3 |
 | `kill` と `delete` のときの pid の取り違え | 起動のプログラムの外にある。pidfd と開始時刻で防ぐ | 5 |

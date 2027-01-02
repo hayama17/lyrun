@@ -1,0 +1,100 @@
+// What changing the user does to the capabilities.
+let env.core.(bool.(bool, false, true), proof.(elim, refl))
+
+let env.std.proof.truth.(absurd, inverse, onto, or, when_true)
+
+let env.package.(
+  model.access.(is_root_where_it_is),
+  model.environment.(environment),
+  model.objects.(capability, credential, task_id, user_id),
+  model.state.(linux_state),
+  model.syscalls.(
+    credentials_after_setresuid, effective_after_setresuid, permitted_after_setresuid,
+  ),
+)
+
+// Whatever the flags of the task are.
+let {pub} nothing_is_gained :
+  ∀ (world : environment) (now : linux_state) (t : task_id) (who : credential)
+      (new : user_id) (c : capability) ->
+    (credentials_after_setresuid world now t who new).permitted c = true ->
+    who.permitted c = true := opaque
+      | world now t who new c ->
+        only_if_held (
+          or (or (world.keeps_capabilities t) (world.no_setuid_fixup t)) (
+            or (
+              inverse (is_root_where_it_is now who who.user)
+            ) (is_root_where_it_is now who new)
+          )
+        ) (who.permitted c)
+
+let only_if_held :
+  ∀ (stays held : bool) -> when_true stays held false = true -> held = true := opaque
+    | stays held ->
+      elim (
+        | (stays : bool) -> when_true stays held false = true -> held = true
+      ) (
+        | (h : false = true) -> absurd (held = true) h
+      ) (| (h : held = true) -> h) stays
+
+// The user namespace decides who is root, and a task without the flags loses all.
+let {pub} leaving_root_drops_everything :
+  ∀ (world : environment) (now : linux_state) (t : task_id) (who : credential)
+      (new : user_id) ->
+    world.keeps_capabilities t = false -> world.no_setuid_fixup t = false ->
+    is_root_where_it_is now who who.user = true ->
+    is_root_where_it_is now who new = false ->
+    ∀ (c : capability) ->
+    (
+      permitted : (credentials_after_setresuid world now t who new).permitted c = false,
+      effective : (credentials_after_setresuid world now t who new).effective c = false,
+    ) :=
+  opaque
+    | world now t who new keeps fixup was becomes c -> (
+      permitted := onto (
+        | (x : bool) ->
+          permitted_after_setresuid x (world.no_setuid_fixup t) (
+            is_root_where_it_is now who who.user
+          ) (is_root_where_it_is now who new) (who.permitted c) = false
+      ) (world.keeps_capabilities t) false keeps (
+        onto (
+          | (x : bool) ->
+            permitted_after_setresuid false x (
+              is_root_where_it_is now who who.user
+            ) (is_root_where_it_is now who new) (who.permitted c) = false
+        ) (world.no_setuid_fixup t) false fixup (
+          onto (
+            | (x : bool) ->
+              permitted_after_setresuid false false x (
+                is_root_where_it_is now who new
+              ) (who.permitted c) = false
+          ) (is_root_where_it_is now who who.user) true was (
+            onto (
+              | (x : bool) ->
+                permitted_after_setresuid false false true x (who.permitted c) = false
+            ) (is_root_where_it_is now who new) false becomes refl
+          )
+        )
+      ),
+      effective := onto (
+        | (x : bool) ->
+          effective_after_setresuid x (
+            is_root_where_it_is now who who.user
+          ) (
+            is_root_where_it_is now who new
+          ) (who.permitted c) (who.effective c) = false
+      ) (world.no_setuid_fixup t) false fixup (
+        onto (
+          | (x : bool) ->
+            effective_after_setresuid false x (
+              is_root_where_it_is now who new
+            ) (who.permitted c) (who.effective c) = false
+        ) (is_root_where_it_is now who who.user) true was (
+          onto (
+            | (x : bool) ->
+              effective_after_setresuid false true x (who.permitted c) (who.effective c)
+                = false
+          ) (is_root_where_it_is now who new) false becomes refl
+        )
+      ),
+    )
