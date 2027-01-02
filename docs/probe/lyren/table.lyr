@@ -1,0 +1,45 @@
+// The shared program as an array of 32 places, filled from the last instruction on.
+let env.core.(
+  array.(array),
+  mem.(mut),
+  num.(u32),
+)
+let env.std.io.(println)
+let env.programs.(instruction, child_steps, give_up, run, hear_born)
+
+let code : instruction -> u32 :=
+  | hear_born -> 6
+  | run       -> 13
+  | give_up   -> 14
+  | _         -> 1
+
+let table := (
+  used  : u32,
+  steps : array u32 32,
+)
+
+let put : instruction -> instruction -> table -> table :=
+  | i o (table (used := n, steps := old)) when n < 32 -> (
+    let steps := mut old;
+    steps[n] := code i * 32 + code o;
+    table (used := n + 1, steps := steps)
+  )
+  | _ _ rest -> rest
+
+let same : table -> table :=
+  | x -> x
+
+let zeros : array u32 32 := [
+  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+  0, 0, 0,
+]
+
+let first : table -> u32 :=
+  | (table (used := n, steps := s)) when 0 < n ∧ n ≤ 32 -> s[n - 1]
+  | _                                                   -> 0
+
+let main :=
+  | () -> (
+    let p := child_steps put (table (used := 0, steps := zeros)) same;
+    println "${p.used}, ${first p}"
+  )

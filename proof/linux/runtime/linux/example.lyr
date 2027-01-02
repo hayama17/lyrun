@@ -1,0 +1,38 @@
+// On a machine that has booted, the clone and the rename of a container succeed.
+let env.core.proof.(refl)
+
+let env.package.(
+  examples.access_state.(open_world),
+  examples.booted.(booted),
+  model.history.(by_call),
+  model.objects.(name, task),
+  model.operations.(apply_operations),
+  model.state.(linux_state),
+  model.syscalls.(clone, evaluate_syscall, sethostname, success),
+  runtime.linux.meaning.(renames),
+  runtime.linux.starts.(by_clone, everything, starts),
+)
+
+let {pub} after_clone : linux_state := apply_operations booted (
+  evaluate_syscall open_world booted (task 0) (clone everything)
+).operations
+
+let {pub} after_name : linux_state := apply_operations after_clone (
+  evaluate_syscall open_world after_clone (task 1) (sethostname (name 5))
+).operations
+
+let {pub} a_clone_succeeds : starts (task 0) (task 1) booted after_clone :=
+  opaque by_clone {go := evaluate_syscall} {
+    do := apply_operations
+  } {t := task 0} {x := task 1} {now := booted} {
+    later := after_clone
+  } {world := open_world} {
+    r := evaluate_syscall open_world booted (task 0) (clone everything)
+  } (refl, refl, refl, refl)
+
+let {pub} a_name_is_written : renames (name 5) (task 1) after_clone after_name :=
+  opaque by_call {go := evaluate_syscall} {do := apply_operations} {t := task 1} {
+    call := sethostname (name 5)
+  } {a := success} {now := after_clone} {later := after_name} {world := open_world} {
+    r := evaluate_syscall open_world after_clone (task 1) (sethostname (name 5))
+  } (refl, refl, refl)

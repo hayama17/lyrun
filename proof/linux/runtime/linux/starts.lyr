@@ -1,0 +1,102 @@
+// A clone that makes everything new, with the task that it starts. The model of Linux keeps
+// the environment of a call to itself, and with it which task was born.
+let env.core.(
+  bool.(true),
+  proof.(elim),
+  universe.(type),
+)
+
+let env.std.proof.truth.(carry)
+
+let env.package.(
+  model.environment.(environment),
+  model.history.(by_call, call_transition, call_transition_from_evaluator),
+  model.objects.(namespace_kind, task_id),
+  model.operations.(apply_operations, operation_sequence),
+  model.state.(linux_state),
+  model.syscalls.(clone, evaluate_syscall, success, syscall, syscall_result),
+)
+
+let {pub} everything := (
+  new_namespace :=
+    | (k : namespace_kind) -> true,
+  new_user_namespace := true,
+  new_file_table     := true
+)
+
+// The task t calls clone, and x is the task that is born of it.
+let {pub} starts : task_id -> task_id -> linux_state -> linux_state -> type 0 :=
+  starts_by evaluate_syscall apply_operations
+
+let {pub} starts_by :=
+  | (go : environment -> linux_state -> task_id -> syscall -> syscall_result)
+    (do : linux_state -> operation_sequence -> linux_state) (t x : task_id)
+    (now later : linux_state) : type 0 -> (
+      | by_clone {
+        world : environment
+      } {
+        r : syscall_result
+      } (
+        go world now t (clone everything) = r,
+        r.outcome = success,
+        do now r.operations = later,
+        world.candidates.task = x
+      ) : starts_by go do t x now later
+    )
+
+let {pub} is_a_call :
+  ∀ (go : environment -> linux_state -> task_id -> syscall -> syscall_result)
+      (do : linux_state -> operation_sequence -> linux_state) (t x : task_id)
+      (now later : linux_state) ->
+    starts_by go do t x now later ->
+    call_transition_from_evaluator go do t (clone everything) success now later :=
+  opaque
+    | go do t x now later did ->
+      elim (
+        | (did : starts_by go do t x now later) ->
+          call_transition_from_evaluator go do t (clone everything) success now later
+      ) (
+        | {world : environment} {r : syscall_result} (
+          m : (
+            go world now t (clone everything) = r,
+            r.outcome = success,
+            do now r.operations = later,
+            world.candidates.task = x
+          )
+        ) ->
+          by_call {go := go} {do := do} {t := t} {
+            call := clone everything
+          } {a := success} {now := now} {later := later} {world := world} {r := r} (
+            m.0,
+            m.1.0,
+            m.1.1.0
+          )
+      ) did
+
+// To show something of a start, show it of what the call answers in every environment.
+let {pub} by_start :
+  ∀ (go : environment -> linux_state -> task_id -> syscall -> syscall_result)
+      (do : linux_state -> operation_sequence -> linux_state) (t x : task_id)
+      (now later : linux_state) (kept : environment -> syscall_result -> type 0)
+      (claim : task_id -> type 0) ->
+    (∀ (world : environment) -> kept world (go world now t (clone everything))) ->
+    (
+      ∀ (world : environment) (r : syscall_result) ->
+        kept world r -> r.outcome = success -> do now r.operations = later ->
+        claim world.candidates.task
+    ) ->
+    starts_by go do t x now later -> claim x := opaque
+      | go do t x now later kept claim each then_it did ->
+        elim (| (did : starts_by go do t x now later) -> claim x) (
+          | {world : environment} {r : syscall_result} (
+            m : (
+              go world now t (clone everything) = r,
+              r.outcome = success,
+              do now r.operations = later,
+              world.candidates.task = x
+            )
+          ) ->
+            carry claim m.1.1.1 (
+              then_it world r (carry (kept world) m.0 (each world)) m.1.0 m.1.1.0
+            )
+        ) did

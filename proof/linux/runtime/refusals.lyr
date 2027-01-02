@@ -1,0 +1,62 @@
+// What the check of a program lets through and what it refuses.
+let env.core.(bool.(false, true), proof.(refl))
+
+let env.package.runtime.(
+  program.(child, creator, ends, nothing, starter, then, verify),
+  programs.(
+    claim_permit, find_child, give_up, hear_born, hear_mapped, lock_down, run,
+    send_permit, set_name, spawn, take_permit, write_maps,
+  ),
+)
+
+// The parent knows that its child is confined, and still may not write a name.
+let parent_may_not_write :
+  verify creator (
+    then (spawn, give_up, then (write_maps, give_up, then (set_name, give_up, ends)))
+  ) nothing true = false :=
+  refl
+
+// The child may, with the same two facts.
+let child_may_write :
+  verify child (
+    then (
+      hear_born,
+      give_up,
+      then (hear_mapped, give_up, then (set_name, give_up, ends)),
+    )
+  ) nothing false = true :=
+  refl
+
+let no_running_without_a_permit :
+  verify child (
+    then (hear_born, give_up, then (lock_down, give_up, then (run, give_up, ends)))
+  ) nothing false = false :=
+  refl
+
+let no_running_twice :
+  verify child (
+    then (
+      hear_born,
+      give_up,
+      then (
+        lock_down,
+        give_up,
+        then (take_permit, give_up, then (run, give_up, then (run, give_up, ends))),
+      ),
+    )
+  ) nothing false = false :=
+  refl
+
+let no_sending_twice :
+  verify starter (
+    then (
+      find_child,
+      give_up,
+      then (
+        claim_permit,
+        give_up,
+        then (send_permit, give_up, then (send_permit, give_up, ends)),
+      ),
+    )
+  ) nothing false = false :=
+  refl

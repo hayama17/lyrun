@@ -1,0 +1,46 @@
+// Part of the proof in always.lyr. Alone in its file because of the checker's budget.
+let env.core.(
+  bool.(bool, false, true),
+  proof.(elim, refl),
+  universe.(type),
+)
+
+let env.std.proof.(truth.(and, first, second))
+
+let env.package.runtime.(
+  program.(
+    adds, covers, facts, gives, has_after, if_then, leaves_it, move, needs, program,
+    role, then, uses_up, verify,
+  ),
+  programs.(instruction),
+)
+
+// The four parts of the check of one instruction.
+let {pub} parts :
+  ∀ (me : role) (m : (instruction, instruction, program)) (known : facts)
+      (has : bool) ->
+    verify me (then m) known has = true ->
+    (
+      needed : covers (needs me m.0) known = true,
+      permit : if_then (uses_up (move m.0)) has = true,
+      out    : leaves_it (covers (needs me m.1.0) known) (move m.1.0) = true,
+      rest   : verify me m.1.1 (
+        adds known (gives me m.0)
+      ) (has_after (move m.0) has) = true,
+    ) :=
+  opaque
+    | me m known has ->
+      split (covers (needs me m.0) known) (if_then (uses_up (move m.0)) has) (
+        leaves_it (covers (needs me m.1.0) known) (move m.1.0)
+      ) (verify me m.1.1 (adds known (gives me m.0)) (has_after (move m.0) has))
+
+let {pub} split :
+  ∀ (a b c d : bool) ->
+    and a (and b (and c d)) = true ->
+    (needed : a = true, permit : b = true, out : c = true, rest : d = true) := opaque
+      | a b c d h -> (
+        needed := first a (and b (and c d)) h,
+        permit := first b (and c d) (second a (and b (and c d)) h),
+        out    := first c d (second b (and c d) (second a (and b (and c d)) h)),
+        rest   := second c d (second b (and c d) (second a (and b (and c d)) h)),
+      )

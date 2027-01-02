@@ -249,7 +249,7 @@ let confined_if_given :
           )
         ) (symm there) h
 
-let not_both : ∀ (why : errno) -> failed why = success -> 1 ≤ 0 := opaque
+let {pub} not_both : ∀ (why : errno) -> failed why = success -> 1 ≤ 0 := opaque
   | why same ->
     carry (
       | (a : syscall_outcome) ->

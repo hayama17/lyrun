@@ -1,0 +1,38 @@
+// The theorems are not about nothing: on a machine that has booted, a container goes all the
+// way to its program.
+let env.core.proof.(refl)
+
+let env.package.(
+  proofs.histories.(and_a_call),
+  examples.booted.(booted),
+  model.history.(at_start, reachable, syscall_transition),
+  model.objects.(name, task),
+  model.state.(linux_state),
+  model.syscalls.(sethostname, success),
+  runtime.kernel_runs.(begins_with, runs_on_a_kernel),
+  runtime.linux.example.(a_clone_succeeds, a_name_is_written, after_clone, after_name),
+  runtime.linux.calls_wait.(one_clone),
+  runtime.linux.meaning.(renames),
+  runtime.linux.starts.(starts),
+  runtime.reaches_run.(finishes),
+  runtime.tasks.(goes_on, machine, starts_child, writes_name),
+)
+
+let {pub} a_container_reaches_its_program :
+  finishes {s := machine reachable booted} (goes_on reachable booted) (
+    starts_child reachable starts booted
+  ) (writes_name reachable (renames (name 5)) booted) (
+    begins_with reachable booted (stands_still booted) (task 0)
+  ) :=
+  opaque runs_on_a_kernel {s := linux_state} reachable (
+    renames (name 5)
+  ) starts booted after_clone (after_name) (task 0) (task 1) stands_still (
+    one_clone booted after_clone (task 0) (task 1) a_clone_succeeds
+  ) (
+    and_a_call booted after_clone after_name (task 1) (sethostname (name 5)) success (
+      one_clone booted after_clone (task 0) (task 1) a_clone_succeeds
+    ) a_name_is_written
+  ) a_clone_succeeds a_name_is_written
+
+let stands_still : ∀ (a : linux_state) -> reachable a a := opaque
+  | a -> at_start {link := syscall_transition} {start := a} {now := a} refl

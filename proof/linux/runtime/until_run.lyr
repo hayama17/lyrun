@@ -1,0 +1,369 @@
+// Part of a whole run, see reaches_run.lyr.
+let env.core.(
+  bool.(false, true),
+  num.(nat),
+  proof.(refl),
+  universe.(type),
+)
+
+let env.package.runtime.(
+  acting.(does),
+  hostname.(start_program),
+  moment.(child_goes_on, first_start, moment, start_goes_on),
+  permit.(
+    child_process, creator_process, held, on_its_way, process, spent, starter_process,
+  ),
+  program.(ends, then),
+  programs.(
+    claim_permit, give_up, hear_published, lock_down, run, send_permit, take_permit,
+  ),
+  together.(and_then, history, together),
+  told_so_far.(
+    told_claim_permit, told_send_permit, told_hear_published, told_take_permit,
+    told_lock_down, told_run,
+  ),
+)
+
+let {pub} until_run :
+  ∀ {s : type 0} (waits : s -> s -> type 0)
+      (starts writes : process -> s -> s -> type 0) (a b c : s) ->
+    (∀ (x : s) -> waits x x) -> starts creator_process a b ->
+    writes child_process b c ->
+    ∀ (first : together s) ->
+    history waits (does waits starts writes) first (
+      moment c told_claim_permit (ends) (
+        then (
+          hear_published,
+          give_up,
+          then (
+            take_permit,
+            give_up,
+            then (lock_down, give_up, then (run, give_up, ends)),
+          ),
+        )
+      ) (
+        first_start (then (send_permit, give_up, ends)) (
+          first_start (
+            then (claim_permit, give_up, then (send_permit, give_up, ends))
+          ) (| (k : nat) -> start_program)
+        )
+      ) (held (starter_process 0)) false
+    ) ->
+    history waits (does waits starts writes) first (
+      moment c told_run (ends) (ends) (
+        first_start (ends) (
+          first_start (then (send_permit, give_up, ends)) (
+            first_start (
+              then (claim_permit, give_up, then (send_permit, give_up, ends))
+            ) (| (k : nat) -> start_program)
+          )
+        )
+      ) (spent) true
+    ) :=
+  opaque
+    | {s : type 0} (waits : s -> s -> type 0)
+      (starts writes : process -> s -> s -> type 0) (a b c : s)
+      (same : ∀ (x : s) -> waits x x) (d_start : starts creator_process a b)
+      (d_name : writes child_process b c) (first : together s) (
+        past : history waits (does waits starts writes) first (
+          moment c told_claim_permit (ends) (
+            then (
+              hear_published,
+              give_up,
+              then (
+                take_permit,
+                give_up,
+                then (lock_down, give_up, then (run, give_up, ends)),
+              ),
+            )
+          ) (
+            first_start (then (send_permit, give_up, ends)) (
+              first_start (
+                then (claim_permit, give_up, then (send_permit, give_up, ends))
+              ) (| (k : nat) -> start_program)
+            )
+          ) (held (starter_process 0)) false
+        )
+      ) ->
+        and_then {s := s} {waits := waits} {
+          does := (does waits starts writes)
+        } {start := first} {
+          now := (
+            moment c told_lock_down (ends) (then (run, give_up, ends)) (
+              first_start (ends) (
+                first_start (then (send_permit, give_up, ends)) (
+                  first_start (
+                    then (claim_permit, give_up, then (send_permit, give_up, ends))
+                  ) (| (k : nat) -> start_program)
+                )
+              )
+            ) (held child_process) false
+          )
+        } {
+          next := (
+            moment c told_run (ends) (ends) (
+              first_start (ends) (
+                first_start (then (send_permit, give_up, ends)) (
+                  first_start (
+                    then (claim_permit, give_up, then (send_permit, give_up, ends))
+                  ) (| (k : nat) -> start_program)
+                )
+              )
+            ) (spent) true
+          )
+        } (
+          and_then {s := s} {waits := waits} {
+            does := (does waits starts writes)
+          } {start := first} {
+            now := (
+              moment c told_take_permit (ends) (
+                then (lock_down, give_up, then (run, give_up, ends))
+              ) (
+                first_start (ends) (
+                  first_start (then (send_permit, give_up, ends)) (
+                    first_start (
+                      then (claim_permit, give_up, then (send_permit, give_up, ends))
+                    ) (| (k : nat) -> start_program)
+                  )
+                )
+              ) (held child_process) false
+            )
+          } {
+            next := (
+              moment c told_lock_down (ends) (then (run, give_up, ends)) (
+                first_start (ends) (
+                  first_start (then (send_permit, give_up, ends)) (
+                    first_start (
+                      then (claim_permit, give_up, then (send_permit, give_up, ends))
+                    ) (| (k : nat) -> start_program)
+                  )
+                )
+              ) (held child_process) false
+            )
+          } (
+            and_then {s := s} {waits := waits} {
+              does := (does waits starts writes)
+            } {start := first} {
+              now := (
+                moment c told_hear_published (ends) (
+                  then (
+                    take_permit,
+                    give_up,
+                    then (lock_down, give_up, then (run, give_up, ends)),
+                  )
+                ) (
+                  first_start (ends) (
+                    first_start (then (send_permit, give_up, ends)) (
+                      first_start (
+                        then (claim_permit, give_up, then (send_permit, give_up, ends))
+                      ) (| (k : nat) -> start_program)
+                    )
+                  )
+                ) (on_its_way) false
+              )
+            } {
+              next := (
+                moment c told_take_permit (ends) (
+                  then (lock_down, give_up, then (run, give_up, ends))
+                ) (
+                  first_start (ends) (
+                    first_start (then (send_permit, give_up, ends)) (
+                      first_start (
+                        then (claim_permit, give_up, then (send_permit, give_up, ends))
+                      ) (| (k : nat) -> start_program)
+                    )
+                  )
+                ) (held child_process) false
+              )
+            } (
+              and_then {s := s} {waits := waits} {
+                does := (does waits starts writes)
+              } {start := first} {
+                now := (
+                  moment c told_send_permit (ends) (
+                    then (
+                      hear_published,
+                      give_up,
+                      then (
+                        take_permit,
+                        give_up,
+                        then (lock_down, give_up, then (run, give_up, ends)),
+                      ),
+                    )
+                  ) (
+                    first_start (ends) (
+                      first_start (then (send_permit, give_up, ends)) (
+                        first_start (
+                          then (
+                            claim_permit,
+                            give_up,
+                            then (send_permit, give_up, ends),
+                          )
+                        ) (| (k : nat) -> start_program)
+                      )
+                    )
+                  ) (on_its_way) false
+                )
+              } {
+                next := (
+                  moment c told_hear_published (ends) (
+                    then (
+                      take_permit,
+                      give_up,
+                      then (lock_down, give_up, then (run, give_up, ends)),
+                    )
+                  ) (
+                    first_start (ends) (
+                      first_start (then (send_permit, give_up, ends)) (
+                        first_start (
+                          then (
+                            claim_permit,
+                            give_up,
+                            then (send_permit, give_up, ends),
+                          )
+                        ) (| (k : nat) -> start_program)
+                      )
+                    )
+                  ) (on_its_way) false
+                )
+              } (
+                and_then {s := s} {waits := waits} {
+                  does := (does waits starts writes)
+                } {start := first} {
+                  now := (
+                    moment c told_claim_permit (ends) (
+                      then (
+                        hear_published,
+                        give_up,
+                        then (
+                          take_permit,
+                          give_up,
+                          then (lock_down, give_up, then (run, give_up, ends)),
+                        ),
+                      )
+                    ) (
+                      first_start (then (send_permit, give_up, ends)) (
+                        first_start (
+                          then (
+                            claim_permit,
+                            give_up,
+                            then (send_permit, give_up, ends),
+                          )
+                        ) (| (k : nat) -> start_program)
+                      )
+                    ) (held (starter_process 0)) false
+                  )
+                } {
+                  next := (
+                    moment c told_send_permit (ends) (
+                      then (
+                        hear_published,
+                        give_up,
+                        then (
+                          take_permit,
+                          give_up,
+                          then (lock_down, give_up, then (run, give_up, ends)),
+                        ),
+                      )
+                    ) (
+                      first_start (ends) (
+                        first_start (then (send_permit, give_up, ends)) (
+                          first_start (
+                            then (
+                              claim_permit,
+                              give_up,
+                              then (send_permit, give_up, ends),
+                            )
+                          ) (| (k : nat) -> start_program)
+                        )
+                      )
+                    ) (on_its_way) false
+                  )
+                } (
+                  past,
+                  start_goes_on waits (
+                    does waits starts writes
+                  ) c c told_claim_permit (ends) (
+                    then (
+                      hear_published,
+                      give_up,
+                      then (
+                        take_permit,
+                        give_up,
+                        then (lock_down, give_up, then (run, give_up, ends)),
+                      ),
+                    )
+                  ) (
+                    first_start (then (send_permit, give_up, ends)) (
+                      first_start (
+                        then (claim_permit, give_up, then (send_permit, give_up, ends))
+                      ) (| (k : nat) -> start_program)
+                    )
+                  ) (
+                    send_permit,
+                    give_up,
+                    ends,
+                  ) (
+                    held (starter_process 0)
+                  ) (on_its_way) false refl (same c) refl refl,
+                ),
+                child_goes_on waits (
+                  does waits starts writes
+                ) c c told_send_permit (ends) (
+                  first_start (ends) (
+                    first_start (then (send_permit, give_up, ends)) (
+                      first_start (
+                        then (claim_permit, give_up, then (send_permit, give_up, ends))
+                      ) (| (k : nat) -> start_program)
+                    )
+                  )
+                ) (
+                  hear_published,
+                  give_up,
+                  then (
+                    take_permit,
+                    give_up,
+                    then (lock_down, give_up, then (run, give_up, ends)),
+                  ),
+                ) (on_its_way) (on_its_way) false (same c) refl refl,
+              ),
+              child_goes_on waits (
+                does waits starts writes
+              ) c c told_hear_published (ends) (
+                first_start (ends) (
+                  first_start (then (send_permit, give_up, ends)) (
+                    first_start (
+                      then (claim_permit, give_up, then (send_permit, give_up, ends))
+                    ) (| (k : nat) -> start_program)
+                  )
+                )
+              ) (
+                take_permit,
+                give_up,
+                then (lock_down, give_up, then (run, give_up, ends)),
+              ) (on_its_way) (held child_process) false (same c) refl (refl, refl),
+            ),
+            child_goes_on waits (does waits starts writes) c c told_take_permit (ends) (
+              first_start (ends) (
+                first_start (then (send_permit, give_up, ends)) (
+                  first_start (
+                    then (claim_permit, give_up, then (send_permit, give_up, ends))
+                  ) (| (k : nat) -> start_program)
+                )
+              )
+            ) (
+              lock_down,
+              give_up,
+              then (run, give_up, ends),
+            ) (held child_process) (held child_process) false (same c) refl refl,
+          ),
+          child_goes_on waits (does waits starts writes) c c told_lock_down (ends) (
+            first_start (ends) (
+              first_start (then (send_permit, give_up, ends)) (
+                first_start (
+                  then (claim_permit, give_up, then (send_permit, give_up, ends))
+                ) (| (k : nat) -> start_program)
+              )
+            )
+          ) (run, give_up, ends) (held child_process) (spent) false (same c) refl refl,
+        )

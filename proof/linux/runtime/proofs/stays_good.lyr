@@ -1,0 +1,43 @@
+// Part of the proof in always.lyr. Alone in its file because of the checker's budget.
+let env.core.(
+  bool.(bool, false, true),
+  proof.(elim, refl),
+  universe.(type),
+)
+
+let env.package.(
+  runtime.permit.(process),
+  runtime.program.(ends, fact, move, program, then),
+  runtime.programs.(instruction),
+  runtime.proofs.by_step.(by_step),
+  runtime.proofs.drifted.(drifted),
+  runtime.proofs.failed.(died, failed),
+  runtime.proofs.in_turn.(in_turn),
+  runtime.together.(drifts, good, rules, step, stops, succeeds, together),
+)
+
+let {pub} stays_good :
+  ∀ {s : type 0} (waits : s -> s -> type 0)
+      (does : process -> instruction -> s -> s -> type 0) (means : fact -> s -> type 0)
+      (r : rules waits does means) (now next : together s) ->
+    step waits does now next -> good means now -> good means next := opaque
+      | {s : type 0} (waits : s -> s -> type 0)
+        (does : process -> instruction -> s -> s -> type 0)
+        (means : fact -> s -> type 0) (r : rules waits does means)
+        (now next : together s) (move : step waits does now next)
+        (h : good means now) ->
+          by_step waits does now next (good means next) (
+            | (a : drifts waits now next) -> drifted waits does means r now next a h
+          ) (
+            | (w : process) (m : (instruction, instruction, program))
+              (turn : now.left w = then m) (a : succeeds does w now next m) ->
+                in_turn waits does means r now next w m turn a h
+          ) (
+            | (w : process) (m : (instruction, instruction, program))
+              (turn : now.left w = then m)
+              (a : stops waits w now next (then (m.1.0, m.1.0, ends))) ->
+                failed waits does means r now next w m turn a h
+          ) (
+            | (w : process) (a : stops waits w now next ends) ->
+              died waits does means r now next w a h
+          ) move

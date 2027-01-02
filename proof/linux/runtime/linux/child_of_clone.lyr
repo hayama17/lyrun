@@ -1,0 +1,19 @@
+// Part of what the calls of the programs are and give.
+let env.package.(
+  runtime.linux.calls_wait.(one_clone),
+  model.objects.(task_id),
+  model.state.(linux_state),
+  model.syscalls.(evaluate_syscall),
+  proofs.confinement.history.(history_keeps),
+  runtime.linux.born.(a_start_gives_a_child),
+  runtime.linux.real_clone.(clone_in_each_world),
+  runtime.linux.spawn.(new_child),
+  runtime.linux.starts.(starts),
+)
+
+let {pub} child_of_clone :
+  ∀ (a b : linux_state) (t x : task_id) -> starts t x a b -> new_child a b x := opaque
+    | a b t x did ->
+      a_start_gives_a_child evaluate_syscall t x a b (clone_in_each_world a t) (
+        history_keeps a b (one_clone a b t x did)
+      ) did

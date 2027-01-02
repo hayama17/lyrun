@@ -1,0 +1,41 @@
+// Part of the proof in always.lyr. Alone in its file because of the checker's budget.
+let env.core.(
+  bool.(bool, false, true),
+  proof.(elim, refl),
+  universe.(type),
+)
+
+let env.std.proof.(path.(symm), truth.(by_case, carry))
+
+let env.package.(
+  runtime.permit.(process),
+  runtime.program.(fact),
+  runtime.together.(knows, others_wait, together),
+)
+
+let {pub} all_of :
+  ∀ {s : type 0} (means : fact -> s -> type 0) (now next : together s) (w : process) ->
+    others_wait w now next -> knows means w next.linux next.permit (next.left w) ->
+    (
+      ∀ (v : process) ->
+        (v = w -> 1 ≤ 0) -> next.left v = now.left v ->
+        knows means v next.linux next.permit (next.left v)
+    ) ->
+    ∀ (v : process) -> knows means v next.linux next.permit (next.left v) := opaque
+      | {s : type 0} (means : fact -> s -> type 0) (now next : together s) (w : process)
+        (others : others_wait w now next)
+        (mine : knows means w next.linux next.permit (next.left w)) (
+          theirs :
+            ∀ (v : process) ->
+              (v = w -> 1 ≤ 0) -> next.left v = now.left v ->
+              knows means v next.linux next.permit (next.left v)
+        ) (v : process) ->
+          by_case (others v) (
+            | (same : v = w) ->
+              carry (
+                | (x : process) -> knows means x next.linux next.permit (next.left x)
+              ) (symm same) mine
+          ) (
+            | (o : (differ : v = w -> 1 ≤ 0, same : next.left v = now.left v)) ->
+              theirs v o.differ o.same
+          )

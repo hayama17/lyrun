@@ -1,0 +1,33 @@
+// Part of the proof in always.lyr. Alone in its file because of the checker's budget.
+let env.core.(
+  bool.(bool, false, true),
+  proof.(elim, refl),
+  universe.(type),
+)
+
+let env.std.proof.(truth.(carry))
+
+let env.package.(
+  runtime.permit.(process),
+  runtime.program.(fact, program, then),
+  runtime.programs.(instruction),
+  runtime.proofs.acted.(acted),
+  runtime.together.(good, knows, rules, succeeds, together),
+)
+
+let {pub} in_turn :
+  ∀ {s : type 0} (waits : s -> s -> type 0)
+      (does : process -> instruction -> s -> s -> type 0) (means : fact -> s -> type 0)
+      (r : rules waits does means) (now next : together s) (w : process)
+      (m : (instruction, instruction, program)) ->
+    now.left w = then m -> succeeds does w now next m -> good means now ->
+    good means next := opaque
+      | {s : type 0} (waits : s -> s -> type 0)
+        (does : process -> instruction -> s -> s -> type 0)
+        (means : fact -> s -> type 0) (r : rules waits does means)
+        (now next : together s) (w : process) (m : (instruction, instruction, program))
+        (turn : now.left w = then m) (a : succeeds does w now next m)
+        (h : good means now) ->
+          acted waits does means r now next w m a (
+            carry (knows means w now.linux now.permit) turn (h.each w)
+          ) h

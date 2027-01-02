@@ -1,0 +1,18 @@
+// As in theorems/lasting.lyr, which brings too much along to be imported here.
+let env.package.(
+  model.history.(reachable, syscall_transition),
+  model.state.(id_used, linux_state, object_id),
+  proofs.histories.(induction_on_transitions),
+  proofs.moves.still_there.(transition_preserves_used_ids),
+)
+
+let {pub} still_used :
+  ∀ (start later : linux_state) (o : object_id) ->
+    reachable start later -> id_used start o -> id_used later o := opaque
+      | start later o past there ->
+        induction_on_transitions syscall_transition (
+          | (now : linux_state) -> id_used now o
+        ) start (
+          | (now later : linux_state) (move : syscall_transition now later)
+            (h : id_used now o) -> transition_preserves_used_ids now later move o h
+        ) there later past

@@ -1,0 +1,79 @@
+// Part of the proof in always.lyr. Alone in its file because of the checker's budget.
+let env.core.(
+  bool.(bool, false, true),
+  proof.(elim, refl),
+  universe.(type),
+)
+
+let env.std.proof.(path.(symm, trans), truth.(by_case, carry))
+
+let env.package.(
+  runtime.knowing.(added, still),
+  runtime.permit.(mine_after, not_from_others, process, role_of, spent_after),
+  runtime.program.(adds, fact, gives, has_after, move, program, tells, then),
+  runtime.programs.(instruction),
+  runtime.proofs.all_of.(all_of),
+  runtime.proofs.given.(given),
+  runtime.proofs.later.(later),
+  runtime.proofs.needs_hold.(holder),
+  runtime.proofs.parts.(parts),
+  runtime.together.(good, knows, rules, succeeds, together),
+)
+
+let {pub} acted :
+  ∀ {s : type 0} (waits : s -> s -> type 0)
+      (does : process -> instruction -> s -> s -> type 0) (means : fact -> s -> type 0)
+      (r : rules waits does means) (now next : together s) (w : process)
+      (m : (instruction, instruction, program)) ->
+    succeeds does w now next m -> knows means w now.linux now.permit (then m) ->
+    good means now -> good means next := opaque
+      | {s : type 0} (waits : s -> s -> type 0)
+        (does : process -> instruction -> s -> s -> type 0)
+        (means : fact -> s -> type 0) (r : rules waits does means)
+        (now next : together s) (w : process) (m : (instruction, instruction, program))
+        (a : succeeds does w now next m)
+        (k : knows means w now.linux now.permit (then m)) (h : good means now) -> (
+          each := all_of means now next w a.others (
+            carry (knows means w next.linux next.permit) (symm a.goes) (
+              known := adds k.known (gives (role_of w) m.0),
+              has   := has_after (move m.0) k.has,
+              ok    := (parts (role_of w) m k.known k.has k.ok).rest,
+              have  := added means k.known (gives (role_of w) m.0) next.linux (
+                still means waits r.lasts k.known now.linux next.linux (
+                  r.a_wait w m.0 now.linux next.linux a.did
+                ) k.have
+              ) (given waits does means r now next w m a k h),
+              mine := mine_after (
+                move m.0
+              ) w now.permit next.permit k.has a.permit k.mine,
+            )
+          ) (
+            | (v : process) (differ : v = w -> 1 ≤ 0)
+              (same : next.left v = now.left v) ->
+                later waits means r.lasts v now.linux next.linux now.permit next.permit (
+                  now.left v
+                ) (next.left v) (r.a_wait w m.0 now.linux next.linux a.did) (
+                  not_from_others (move m.0) w v now.permit next.permit a.permit (
+                    holder means w now.linux now.permit m k
+                  ) differ
+                ) same (h.each v)
+          ),
+          sent :=
+            | (f : fact) (q : next.sent f = true) ->
+              by_case (a.told f q) (
+                | (t : tells (role_of w) m.0 f = true) ->
+                  given waits does means r now next w m a k h f (
+                    r.honest (role_of w) m.0 f t
+                  )
+              ) (
+                | (old : now.sent f = true) ->
+                  r.lasts f now.linux next.linux (
+                    r.a_wait w m.0 now.linux next.linux a.did
+                  ) (h.sent f old)
+              ),
+          once :=
+            | (q : next.ran = true) ->
+              spent_after (move m.0) w now.permit next.permit now.ran a.permit (
+                holder means w now.linux now.permit m k
+              ) h.once (trans (symm a.ran) q),
+        )

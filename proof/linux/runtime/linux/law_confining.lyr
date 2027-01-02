@@ -1,0 +1,26 @@
+// A clone confines the child, and it stays confined.
+let env.package.(
+  model.history.(reachable),
+  model.objects.(task_id),
+  model.state.(linux_state),
+  runtime.linux.child_of_clone.(child_of_clone),
+  runtime.linux.meaning.(newly_rooted),
+  runtime.linux.roots.(new_since, root_lasts),
+  runtime.linux.starts.(starts),
+  runtime.tasks.(are_confining, confining),
+)
+
+let {pub} linux_confines :
+  ∀ (start : linux_state) -> confining reachable starts (newly_rooted start) start :=
+  opaque
+    | start ->
+      are_confining {s := linux_state} {reached := reachable} {started := starts} {
+        rooted := newly_rooted start
+      } {start := start} (
+        (
+          | (t x : task_id) (a b : linux_state) (past : reachable start a)
+            (did : starts t x a b) ->
+              new_since start a b x past (child_of_clone a b t x did).here
+        ),
+        (| (t : task_id) (a b : linux_state) -> root_lasts start a b t)
+      )

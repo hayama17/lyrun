@@ -1,0 +1,61 @@
+// Part of the proof in always.lyr. Alone in its file because of the checker's budget.
+let env.core.(
+  bool.(bool, false, true),
+  proof.(elim, refl),
+  universe.(type),
+)
+
+let env.std.proof.(path.(symm), truth.(absurd, and, carry))
+
+let env.package.(
+  runtime.permit.(permit_place, process, role_of),
+  runtime.program.(
+    claims, covers, ends, fact, if_then, leaves_it, move, needs, permit_move, program,
+    sends, shelves, takes, then, uses, uses_up,
+  ),
+  runtime.programs.(instruction),
+  runtime.proofs.parts.(parts),
+  runtime.together.(knows),
+)
+
+let {pub} way_out :
+  ∀ {s : type 0} (means : fact -> s -> type 0) (w : process) (now : s)
+      (permit : permit_place) (m : (instruction, instruction, program)) ->
+    knows means w now permit (then m) ->
+    knows means w now permit (then (m.1.0, m.1.0, ends)) := opaque
+      | {s : type 0} (means : fact -> s -> type 0) (w : process) (now : s)
+        (permit : permit_place) (m : (instruction, instruction, program))
+        (k : knows means w now permit (then m)) -> (
+          known := k.known,
+          has   := k.has,
+          ok    := out_is_fine (
+            covers (needs (role_of w) m.1.0) k.known
+          ) (move m.1.0) k.has ((parts (role_of w) m k.known k.has k.ok).out),
+          have := k.have,
+          mine := k.mine,
+        )
+
+let {pub} out_is_fine :
+  ∀ (c : bool) (m : permit_move) (has : bool) ->
+    leaves_it c m = true ->
+    and c (and (if_then (uses_up m) has) (and (leaves_it c m) true)) = true := opaque
+      | c m has ->
+        elim (
+          | (m : permit_move) ->
+            leaves_it c m = true ->
+              and c (and (if_then (uses_up m) has) (and (leaves_it c m) true)) = true
+        ) (
+          | (h : c = true) ->
+            carry (| (b : bool) -> and b (and true (and b true)) = true) (symm h) refl
+        ) (
+          no c (uses_up shelves) has
+        ) (
+          no c (uses_up claims) has
+        ) (no c (uses_up sends) has) (
+          no c (uses_up takes) has
+        ) (no c (uses_up uses) has) m
+
+let {pub} no :
+  ∀ (c u has : bool) ->
+    false = true -> and c (and (if_then u has) (and false true)) = true := opaque
+      | c u has -> absurd (and c (and (if_then u has) (and false true)) = true)

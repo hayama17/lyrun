@@ -1,0 +1,62 @@
+// What is true of the task that a clone starts.
+let env.core.(proof.(elim), universe.(type))
+
+let env.package.(
+  model.environment.(environment),
+  model.history.(reachable),
+  model.objects.(active, task_id, task_object),
+  model.operations.(apply_operations, start_task),
+  model.state.(linux_state),
+  model.syscalls.(
+    clone, dispatch_syscall, esrch, evaluate_syscall, success, syscall, syscall_result
+  ),
+  model.table.(some),
+  proofs.calls.bounds.(seal, sealed, unseal),
+  proofs.calls.each_call.(by_running),
+  proofs.confinement.later.(kept),
+  proofs.confinement.stages.(leads_to),
+  runtime.linux.spawn.(
+    clone_gives_a_child, gives_a_child, new_child, refused_gives_no_child
+  ),
+  runtime.linux.starts.(by_start, everything, starts_by),
+)
+
+// The claim is an input, since Lyren refuses a sum that uses opaque definitions.
+let {pub} each_world :=
+  | (go : environment -> linux_state -> task_id -> syscall -> syscall_result)
+    (claim : environment -> syscall_result -> type 0) (now : linux_state) (t : task_id)
+    (call : syscall) : type 0 -> (
+      | in_each (∀ (world : environment) -> claim world (go world now t call))
+    )
+
+let {pub} sealed_child : linux_state -> environment -> syscall_result -> type 0 :=
+  | now world -> sealed (gives_a_child now world)
+
+let {pub} a_start_gives_a_child :
+  ∀ (go : environment -> linux_state -> task_id -> syscall -> syscall_result)
+      (t x : task_id) (now later : linux_state) ->
+    each_world go (sealed_child now) now t (clone everything) -> kept now later ->
+    starts_by go apply_operations t x now later -> new_child now later x := opaque
+      | go t x now later each k ->
+        by_start go apply_operations t x now later (
+          | (world : environment) -> sealed_child now world
+        ) (new_child now later) (
+          elim (
+            | (each : each_world go (sealed_child now) now t (clone everything)) ->
+              ∀ (world : environment) ->
+                sealed_child now world (go world now t (clone everything))
+          ) (
+            | (
+              all :
+                ∀ (world : environment) ->
+                  sealed_child now world (go world now t (clone everything))
+            ) -> all
+          ) each
+        ) (
+          | (world : environment) (r : syscall_result)
+            (h : sealed (gives_a_child now world) r) (ok : r.outcome = success)
+            (same : apply_operations now r.operations = later) ->
+              unseal (gives_a_child now world) r h ok later (
+                leads_to now r.operations later same
+              ) k
+        )

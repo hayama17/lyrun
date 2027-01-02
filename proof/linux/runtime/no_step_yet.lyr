@@ -1,0 +1,16 @@
+// The start of a history, under a name that does not clash with the start of a container.
+let env.core.universe.(type)
+
+let env.package.runtime.(
+  permit.(process),
+  programs.(instruction),
+  together.(at_first, history, together),
+)
+
+let {pub} no_step_yet :
+  ∀ {s : type 0} (waits : s -> s -> type 0)
+      (act : process -> instruction -> s -> s -> type 0) (start : together s) ->
+    history waits act start start := opaque
+      | {s : type 0} (waits : s -> s -> type 0)
+        (act : process -> instruction -> s -> s -> type 0) (start : together s) ->
+          at_first {s := s} {waits := waits} {does := act} {start := start}

@@ -1,0 +1,33 @@
+// What one call of the programs does to the namespaces of the host.
+let env.core.(proof.(refl), universe.(type))
+
+let env.package.(
+  model.container.(every_kind),
+  model.history.(call_transition, reachable),
+  model.objects.(namespace_id, namespace_kind, task_id),
+  model.state.(id_used, linux_state, the_namespace),
+  model.syscalls.(success, syscall),
+  model.well_formed.(well_formed),
+  proofs.launch.not_under.(is_outside),
+  proofs.launch.unsharing.(new_root),
+  theorems.isolation.(outside_lasts, the_outside_is_safe),
+)
+
+// A task under a root that was not there at the start changes nothing that was.
+let {pub} a_call_from_inside :
+  ∀ (start a b : linux_state) (t : task_id) (c : syscall) ->
+    well_formed start -> reachable start a -> new_root every_kind start a t ->
+    call_transition t c success a b ->
+    ∀ (k : namespace_kind) (m : namespace_id k) ->
+    id_used start (the_namespace (k := k, n := m)) ->
+    b.namespaces k m = a.namespaces k m := opaque
+      | start a b t c h past mine did k m there ->
+        the_outside_is_safe a b mine.root every_kind t (
+          call    := c,
+          outcome := success,
+          did     := did
+        ) mine.here k m refl (
+          outside_lasts start a mine.root k m h past (
+            is_outside start h mine.root mine.new k m there
+          )
+        )

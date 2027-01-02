@@ -1,0 +1,54 @@
+// Part of the proof in always.lyr. Alone in its file because of the checker's budget.
+let env.core.(
+  bool.(bool, false, true),
+  proof.(elim, refl),
+  universe.(type),
+)
+
+let env.std.proof.(truth.(absurd, carry))
+
+let env.package.(
+  runtime.permit.(held, process),
+  runtime.program.(ends, fact, program, then),
+  runtime.programs.(instruction),
+  runtime.proofs.stopped.(stopped),
+  runtime.proofs.way_out.(way_out),
+  runtime.together.(good, knows, rules, stops, together),
+)
+
+let {pub} failed :
+  ∀ {s : type 0} (waits : s -> s -> type 0)
+      (does : process -> instruction -> s -> s -> type 0) (means : fact -> s -> type 0)
+      (r : rules waits does means) (now next : together s) (w : process)
+      (m : (instruction, instruction, program)) ->
+    now.left w = then m -> stops waits w now next (then (m.1.0, m.1.0, ends)) ->
+    good means now -> good means next := opaque
+      | {s : type 0} (waits : s -> s -> type 0)
+        (does : process -> instruction -> s -> s -> type 0)
+        (means : fact -> s -> type 0) (r : rules waits does means)
+        (now next : together s) (w : process) (m : (instruction, instruction, program))
+        (turn : now.left w = then m)
+        (a : stops waits w now next (then (m.1.0, m.1.0, ends))) (h : good means now) ->
+          stopped waits does means r now next w (then (m.1.0, m.1.0, ends)) a (
+            way_out means w now.linux now.permit m (
+              carry (knows means w now.linux now.permit) turn (h.each w)
+            )
+          ) h
+
+let {pub} died :
+  ∀ {s : type 0} (waits : s -> s -> type 0)
+      (does : process -> instruction -> s -> s -> type 0) (means : fact -> s -> type 0)
+      (r : rules waits does means) (now next : together s) (w : process) ->
+    stops waits w now next ends -> good means now -> good means next := opaque
+      | {s : type 0} (waits : s -> s -> type 0)
+        (does : process -> instruction -> s -> s -> type 0)
+        (means : fact -> s -> type 0) (r : rules waits does means)
+        (now next : together s) (w : process) (a : stops waits w now next ends)
+        (h : good means now) ->
+          stopped waits does means r now next w ends a (
+            known := now.sent,
+            has   := false,
+            ok    := refl,
+            have  := h.sent,
+            mine  := absurd (now.permit = held w),
+          ) h

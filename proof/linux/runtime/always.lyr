@@ -1,0 +1,68 @@
+// Programs that are checked one by one stay correct together, whatever the order.
+let env.core.(
+  bool.(bool, false, true),
+  proof.(elim, refl),
+  universe.(type),
+)
+
+let env.std.proof.(truth.(carry))
+
+let env.package.(
+  runtime.knowing.(holds),
+  runtime.permit.(held, not_held_and_spent, process, role_of),
+  runtime.program.(fact, move, needs, program, then, uses_up),
+  runtime.programs.(instruction),
+  runtime.proofs.needs_hold.(holder, needs_hold),
+  runtime.proofs.stays_good.(stays_good),
+  runtime.together.(good, history, knows, rules, step, together),
+)
+
+let {pub} always_good :
+  ∀ {s : type 0} (waits : s -> s -> type 0)
+      (does : process -> instruction -> s -> s -> type 0)
+      (means : fact -> s -> type 0) ->
+    rules waits does means ->
+    ∀ (start now : together s) ->
+    good means start -> history waits does start now -> good means now := opaque
+      | {s : type 0} (waits : s -> s -> type 0)
+        (does : process -> instruction -> s -> s -> type 0)
+        (means : fact -> s -> type 0) (r : rules waits does means)
+        (start now : together s) (h : good means start)
+        (past : history waits does start now) ->
+          elim (
+            | (now : together s) (past : history waits does start now) -> good means now
+          ) h (
+            | {now next : together s}
+              (m : (history waits does start now, step waits does now next))
+              (k : good means now) -> stays_good waits does means r now next m.1 k
+          ) past
+
+// A process that is about to do something has what it needs, and only one that is about to
+// run the program for the first time is about to run it at all.
+let {pub} about_to :
+  ∀ {s : type 0} (means : fact -> s -> type 0) (now : together s) (w : process)
+      (m : (instruction, instruction, program)) ->
+    good means now -> now.left w = then m ->
+    (
+      needed : holds means (needs (role_of w) m.0) now.linux,
+      permit : uses_up (move m.0) = true -> now.permit = held w,
+      first  : uses_up (move m.0) = true -> now.ran = true -> 1 ≤ 0,
+    ) :=
+  opaque
+    | {s : type 0} (means : fact -> s -> type 0) (now : together s) (w : process)
+      (m : (instruction, instruction, program)) (h : good means now)
+      (turn : now.left w = then m) -> (
+        needed := needs_hold means w now.linux now.permit m (
+          carry (knows means w now.linux now.permit) turn (h.each w)
+        ),
+        permit := holder means w now.linux now.permit m (
+          carry (knows means w now.linux now.permit) turn (h.each w)
+        ),
+        first :=
+          | (u : uses_up (move m.0) = true) (ran : now.ran = true) ->
+            not_held_and_spent now.permit w (
+              holder means w now.linux now.permit m (
+                carry (knows means w now.linux now.permit) turn (h.each w)
+              ) u
+            ) (h.once ran),
+      )

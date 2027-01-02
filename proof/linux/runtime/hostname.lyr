@@ -1,0 +1,51 @@
+// The three programs for a new UTS namespace, each checked by itself.
+let env.core.(
+  bool.(false, true),
+  num.(nat),
+  proof.(elim, refl),
+  universe.(type),
+)
+
+let env.package.runtime.(
+  permit.(process),
+  program.(child, creator, ends, nothing, program, starter, then, verify),
+  programs.(child_steps, create_steps, give_up, instruction, set_name, start_steps),
+)
+
+let {pub} name_request : type 0 := (
+  | given
+  | omitted
+)
+
+let step : instruction -> instruction -> program -> program :=
+  | i otherwise rest -> then (i, otherwise, rest)
+
+let {pub} create_program : program := create_steps step ends
+
+let {pub} child_program : name_request -> program :=
+  | n ->
+    child_steps step ends (
+      elim (| (n : name_request) -> program -> program) (
+        | (rest : program) -> step set_name give_up rest
+      ) (| (rest : program) -> rest) n
+    )
+
+let {pub} start_program : program := start_steps step ends
+
+let {pub} programs : name_request -> process -> program :=
+  | n w ->
+    elim (| (w : process) -> program) create_program (child_program n) (
+      | (k : nat) -> start_program
+    ) w
+
+// The permit is made with the container, and create has it first.
+let {pub} create_verifies : verify creator create_program nothing true = true := refl
+
+let {pub} child_verifies :
+  ∀ (n : name_request) -> verify child (child_program n) nothing false = true :=
+  | n ->
+    elim (
+      | (n : name_request) -> verify child (child_program n) nothing false = true
+    ) refl refl n
+
+let {pub} start_verifies : verify starter start_program nothing false = true := refl

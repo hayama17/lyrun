@@ -1,0 +1,55 @@
+// Part of the proof in always.lyr. Alone in its file because of the checker's budget.
+let env.core.(
+  bool.(bool, false, true),
+  proof.(elim, refl),
+  universe.(type),
+)
+
+let env.package.(
+  runtime.permit.(process),
+  runtime.program.(ends, move, program, then),
+  runtime.programs.(instruction),
+  runtime.together.(drifts, step, stops, succeeds, together),
+)
+
+let {pub} by_step :
+  ∀ {s : type 0} (waits : s -> s -> type 0)
+      (does : process -> instruction -> s -> s -> type 0) (now next : together s)
+      (claim : type 0) ->
+    (drifts waits now next -> claim) ->
+    (
+      ∀ (w : process) (m : (instruction, instruction, program)) ->
+        now.left w = then m -> succeeds does w now next m -> claim
+    ) ->
+    (
+      ∀ (w : process) (m : (instruction, instruction, program)) ->
+        now.left w = then m -> stops waits w now next (then (m.1.0, m.1.0, ends)) ->
+        claim
+    ) ->
+    (∀ (w : process) -> stops waits w now next ends -> claim) ->
+    step waits does now next -> claim := opaque
+      | {s : type 0} (waits : s -> s -> type 0)
+        (does : process -> instruction -> s -> s -> type 0) (now next : together s)
+        (claim : type 0) (if_drifts : drifts waits now next -> claim) (
+          if_acts :
+            ∀ (w : process) (m : (instruction, instruction, program)) ->
+              now.left w = then m -> succeeds does w now next m -> claim
+        ) (
+          if_fails :
+            ∀ (w : process) (m : (instruction, instruction, program)) ->
+              now.left w = then m ->
+              stops waits w now next (then (m.1.0, m.1.0, ends)) -> claim
+        ) (if_dies : ∀ (w : process) -> stops waits w now next ends -> claim)
+        (move : step waits does now next) ->
+          elim (| (move : step waits does now next) -> claim) if_drifts (
+            | {w : process} {m : (instruction, instruction, program)}
+              (a : (turn : now.left w = then m, done : succeeds does w now next m)) ->
+                if_acts w m a.turn a.done
+          ) (
+            | {w : process} {m : (instruction, instruction, program)} (
+              a : (
+                turn : now.left w = then m,
+                done : stops waits w now next (then (m.1.0, m.1.0, ends)),
+              )
+            ) -> if_fails w m a.turn a.done
+          ) (| {w : process} (a : stops waits w now next ends) -> if_dies w a) move

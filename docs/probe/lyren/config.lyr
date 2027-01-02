@@ -1,0 +1,101 @@
+// From config.json to the program of the child, in Lyren alone. What lyrun does not know is
+// refused, and the choice between the two programs is all that the shared file is told.
+let env.core.(
+  bool.(bool, false, true),
+  effect.(attempt, fail),
+  failure.(oom),
+  mem.(alloc, ref),
+  num.(u32),
+  option.(none, some),
+  result.(err, ok),
+  text.(str, string),
+)
+let env.std.(
+  encoding.json,
+  encoding.json.(items, json, members, text),
+  fs,
+  host.(argument),
+  io.(println),
+  list,
+  list.(cons, list, nil),
+)
+let env.programs.(child_steps, give_up, instruction, run, set_name)
+
+let refusal := (
+  | unreadable
+  | no_json
+  | needs_user_namespace
+  | not_supported
+)
+
+let asked := (
+  user : bool,
+  uts  : bool,
+)
+
+let request := (
+  | with_name string
+  | without_name
+)
+
+let read_kinds : asked -> ref (list json) -> asked / fail refusal :=
+  | seen nil -> seen
+  | seen (cons (n, rest)) -> match json.member "type" n with
+    | some (text "user") -> read_kinds (asked (user := true,      uts := seen.uts)) rest
+    | some (text "uts")  -> read_kinds (asked (user := seen.user, uts := true))     rest
+    | _                  -> fail not_supported
+
+let request_of : ref json -> request / alloc, fail oom, fail refusal :=
+  | c -> match json.find "/linux/namespaces" c with
+    | some (items all) -> (
+      let seen := read_kinds (asked (user := false, uts := false)) all;
+      match (seen.user, seen.uts, json.member "hostname" c) with
+        | (false, _, _)               -> fail needs_user_namespace
+        | (true, true, some (text t)) -> with_name "${t}"
+        | (true, _, none)             -> without_name
+        | _                           -> fail not_supported
+    )
+    | _                -> fail needs_user_namespace
+
+let put : instruction -> instruction -> u32 -> u32 :=
+  | _ _ n -> n + 1
+
+let named : u32 -> u32 :=
+  | rest -> put set_name give_up rest
+
+let unnamed : u32 -> u32 :=
+  | rest -> rest
+
+let steps_of : ref request -> u32 :=
+  | with_name _  -> child_steps put 0 named
+  | without_name -> child_steps put 0 unnamed
+
+let told : str -> string / alloc, fail oom :=
+  | source -> match with (attempt json.problem) (json.parse source) with
+    | err _ -> "no JSON"
+    | ok c  -> match with (attempt refusal) (request_of (ref c)) with
+      | err needs_user_namespace -> "needs a user namespace"
+      | err _ -> "not supported"
+      | ok r  -> "${steps_of (ref r)} instructions"
+
+let main :=
+  | () -> (
+    println (
+      told (
+        "{\"hostname\":\"inside\",\"linux\":{\"namespaces\":[{\"type\":\"user\"},{\"type\":\"uts\"}]}}"
+      )
+    );
+    println (
+      told ("{\"linux\":{\"namespaces\":[{\"type\":\"user\"},{\"type\":\"uts\"}]}}")
+    );
+    println (
+      told ("{\"hostname\":\"x\",\"linux\":{\"namespaces\":[{\"type\":\"uts\"}]}}")
+    );
+    println (
+      told ("{\"linux\":{\"namespaces\":[{\"type\":\"user\"},{\"type\":\"cgroup\"}]}}")
+    );
+    println (
+      told ("{\"hostname\":\"x\",\"linux\":{\"namespaces\":[{\"type\":\"user\"}]}}")
+    );
+    println (told "{")
+  )

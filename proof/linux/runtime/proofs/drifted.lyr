@@ -1,0 +1,39 @@
+// Part of the proof in always.lyr. Alone in its file because of the checker's budget.
+let env.core.(
+  bool.(bool, false, true),
+  proof.(elim, refl),
+  universe.(type),
+)
+
+let env.std.proof.(path.(symm, trans))
+
+let env.package.(
+  runtime.permit.(held, process),
+  runtime.program.(fact),
+  runtime.programs.(instruction),
+  runtime.proofs.later.(later),
+  runtime.together.(drifts, good, rules, together),
+)
+
+let {pub} drifted :
+  ∀ {s : type 0} (waits : s -> s -> type 0)
+      (does : process -> instruction -> s -> s -> type 0) (means : fact -> s -> type 0)
+      (r : rules waits does means) (now next : together s) ->
+    drifts waits now next -> good means now -> good means next := opaque
+      | {s : type 0} (waits : s -> s -> type 0)
+        (does : process -> instruction -> s -> s -> type 0)
+        (means : fact -> s -> type 0) (r : rules waits does means)
+        (now next : together s) (a : drifts waits now next) (h : good means now) -> (
+          each :=
+            | (v : process) ->
+              later waits means r.lasts v now.linux next.linux now.permit next.permit (
+                now.left v
+              ) (next.left v) a.did (
+                | (its : now.permit = held v) -> trans a.permit its
+              ) (a.left v) (h.each v),
+          sent :=
+            | (f : fact) (k : next.sent f = true) ->
+              r.lasts f now.linux next.linux a.did (h.sent f (a.told f k)),
+          once :=
+            | (k : next.ran = true) -> trans a.permit (h.once (trans (symm a.ran) k)),
+        )

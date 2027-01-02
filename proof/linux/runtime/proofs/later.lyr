@@ -1,0 +1,34 @@
+// Part of the proof in always.lyr. Alone in its file because of the checker's budget.
+let env.core.(
+  bool.(bool, false, true),
+  proof.(elim, refl),
+  universe.(type),
+)
+
+let env.std.proof.(path.(symm), truth.(carry))
+
+let env.package.(
+  runtime.knowing.(still),
+  runtime.permit.(held, permit_place, process),
+  runtime.program.(fact, program),
+  runtime.together.(knows),
+)
+
+let {pub} later :
+  ∀ {s : type 0} (waits : s -> s -> type 0) (means : fact -> s -> type 0)
+      (lasts : ∀ (f : fact) (a b : s) -> waits a b -> means f a -> means f b)
+      (w : process) (a b : s) (x y : permit_place) (p q : program) ->
+    waits a b -> (x = held w -> y = held w) -> q = p -> knows means w a x p ->
+    knows means w b y q := opaque
+      | {s : type 0} (waits : s -> s -> type 0) (means : fact -> s -> type 0)
+        (lasts : ∀ (f : fact) (a b : s) -> waits a b -> means f a -> means f b)
+        (w : process) (a b : s) (x y : permit_place) (p q : program) (did : waits a b)
+        (still_its : x = held w -> y = held w) (same : q = p)
+        (k : knows means w a x p) -> carry (knows means w b y) (symm same) (
+          known := k.known,
+          has   := k.has,
+          ok    := k.ok,
+          have  := still means waits lasts k.known a b did k.have,
+          mine  :=
+            | (h : k.has = true) -> still_its (k.mine h)
+        )

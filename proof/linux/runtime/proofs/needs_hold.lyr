@@ -1,0 +1,41 @@
+// Part of the proof in always.lyr. Alone in its file because of the checker's budget.
+let env.core.(
+  bool.(bool, false, true),
+  proof.(elim, refl),
+  universe.(type),
+)
+
+let env.package.(
+  runtime.knowing.(covered, holds, implied),
+  runtime.permit.(held, permit_place, process, role_of),
+  runtime.program.(fact, move, needs, program, then, uses_up),
+  runtime.programs.(instruction),
+  runtime.proofs.parts.(parts),
+  runtime.together.(knows),
+)
+
+let {pub} needs_hold :
+  ∀ {s : type 0} (means : fact -> s -> type 0) (w : process) (now : s)
+      (permit : permit_place) (m : (instruction, instruction, program)) ->
+    knows means w now permit (then m) -> holds means (needs (role_of w) m.0) now :=
+  opaque
+    | {s : type 0} (means : fact -> s -> type 0) (w : process) (now : s)
+      (permit : permit_place) (m : (instruction, instruction, program))
+      (k : knows means w now permit (then m)) ->
+        covered means (needs (role_of w) m.0) k.known now (
+          (parts (role_of w) m k.known k.has k.ok).needed
+        ) k.have
+
+let {pub} holder :
+  ∀ {s : type 0} (means : fact -> s -> type 0) (w : process) (now : s)
+      (permit : permit_place) (m : (instruction, instruction, program)) ->
+    knows means w now permit (then m) -> uses_up (move m.0) = true -> permit = held w :=
+  opaque
+    | {s : type 0} (means : fact -> s -> type 0) (w : process) (now : s)
+      (permit : permit_place) (m : (instruction, instruction, program))
+      (k : knows means w now permit (then m)) (u : uses_up (move m.0) = true) ->
+        k.mine (
+          implied (uses_up (move m.0)) k.has (
+            (parts (role_of w) m k.known k.has k.ok).permit
+          ) u
+        )

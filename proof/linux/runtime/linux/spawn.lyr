@@ -1,0 +1,184 @@
+// The child of a clone that makes everything new is confined, whoever the parent is.
+let env.core.(
+  bool.(bool, false, true),
+  proof.(elim, refl),
+  universe.(type),
+)
+
+let env.std.proof.(path.(symm), truth.(absurd, carry))
+
+let env.package.(
+  model.capable.(user_namespace_depth_or_zero),
+  model.container.(at_root, belongs_under, confined, every_kind, object_confined),
+  model.environment.(environment),
+  model.objects.(
+    active, file_table, namespace_id, namespace_kind, namespace, network, task_decided,
+    task_id, task_entry, task_object, user_namespace_id, uts
+  ),
+  model.operations.(one, operation_sequence, sequence, start_task),
+  model.state.(linux_state, id_unused, the_task, the_user_namespace),
+  model.syscalls.(
+    clone_unshare_operations, errno, evaluate_clone_or_unshare,
+    file_table_copy_operations, namespace_creation_operations,
+    reject_without_operations, success, syscall_result, task_after_clone_or_unshare,
+    user_namespace_creation_operations
+  ),
+  model.table.(impossible, some, there_and),
+  proofs.calls.offer.(all_unused),
+  proofs.calls.relocate.(refused_or_done),
+  proofs.confinement.belonging.(settled),
+  proofs.confinement.later.(kept),
+  proofs.confinement.made.(network_is_there, uts_is_there),
+  proofs.confinement.stages.(ends_made, hide, leads, second_makes),
+  proofs.launch.unsharing.(new_root, not_both),
+  proofs.table.(put_here),
+  runtime.linux.starts.(everything),
+  runtime.linux.unchanged.(clone_changes_nothing, unchanged),
+)
+
+// What a clone gives: a task that was not there, confined under a root that was not there,
+// and every namespace that was there as it was.
+let {pub} new_child : linux_state -> linux_state -> task_id -> type 0 :=
+  | now later x -> (
+    born : id_unused now (the_task x),
+    here : new_root every_kind now later x,
+    same : unchanged now later
+  )
+
+let {pub} gives_a_child : linux_state -> environment -> syscall_result -> type 0 :=
+  | now world r ->
+    r.outcome = success ->
+      ∀ (later : linux_state) ->
+      leads now r.operations later -> kept now later ->
+      new_child now later world.candidates.task
+
+let {pub} refused_gives_no_child :
+  ∀ (now : linux_state) (world : environment) (why : errno) ->
+    gives_a_child now world (reject_without_operations why) := opaque
+      | now world why ok ->
+        impossible (
+          ∀ (later : linux_state) ->
+            leads now (reject_without_operations why).operations later ->
+            kept now later -> new_child now later world.candidates.task
+        ) (not_both why ok)
+
+let {pub} clone_gives_a_child :
+  ∀ (world : environment) (now : linux_state) (t : task_id) (o : task_object) ->
+    gives_a_child now world (
+      evaluate_clone_or_unshare world now t o everything (
+        | (new : task_object) -> start_task (t := world.candidates.task, o := new)
+      )
+    ) :=
+  opaque
+    | world now t o ->
+      refused_or_done (gives_a_child now world) world now t o everything (
+        | (new : task_object) -> start_task (t := world.candidates.task, o := new)
+      ) (refused_gives_no_child now world) (
+        | (a : namespace uts) (b : namespace network) (table : file_table)
+          (held : now.file_tables o.file_table = some table)
+          (free : all_unused world now) (ok : success = success) (later : linux_state) (
+            same : leads now (
+              clone_unshare_operations world now o everything (
+                | (new : task_object) ->
+                  start_task (t := world.candidates.task, o := new)
+              ) a b table
+            ) later
+          ) (k : kept now later) -> (
+            born := free.task,
+            here := (
+              root := world.candidates.user_namespace,
+              new  := free.user_namespace,
+              here :=
+                placed later world.candidates.user_namespace world.candidates.task (
+                  task_after_clone_or_unshare world o everything
+                ) (
+                  started now later world.candidates.task (
+                    task_after_clone_or_unshare world o everything
+                  ) (
+                    user_namespace_creation_operations world now o everything
+                  ) (namespace_creation_operations world o everything uts a) (
+                    namespace_creation_operations world o everything network b
+                  ) (file_table_copy_operations world everything table) same
+                ) (fits world now later o a b table k same)
+            ),
+            same := clone_changes_nothing world now later o a b table free same
+          )
+      )
+
+let fits :
+  ∀ (world : environment) (now later : linux_state) (o : task_object)
+      (a : namespace uts) (b : namespace network) (table : file_table) ->
+    kept now later ->
+    leads now (
+      clone_unshare_operations world now o everything (
+        | (new : task_object) -> start_task (t := world.candidates.task, o := new)
+      ) a b table
+    ) later ->
+    object_confined later world.candidates.user_namespace every_kind (
+      task_after_clone_or_unshare world o everything
+    ) :=
+  opaque
+    | world now later o a b table k same ->
+      settled world.candidates.user_namespace every_kind world now later o everything a.content b.content k (
+        | (j : namespace_kind) (asked : 0 = 0) (no : true = false) ->
+          absurd (
+            belongs_under now world.candidates.user_namespace j (o.namespaces j)
+          ) (symm no)
+      ) (
+        uts_is_there world now later o everything (
+          | (new : task_object) -> start_task (t := world.candidates.task, o := new)
+        ) a b table (
+          | (s : linux_state) (new : task_object) (k : namespace_kind)
+            (n : namespace_id k) (x : namespace k) (h : s.namespaces k n = some x) -> h
+        ) same
+      ) (
+        network_is_there world now later o everything (
+          | (new : task_object) -> start_task (t := world.candidates.task, o := new)
+        ) a b table (
+          | (s : linux_state) (new : task_object) (k : namespace_kind)
+            (n : namespace_id k) (x : namespace k) (h : s.namespaces k n = some x) -> h
+        ) same
+      ) (at_root refl)
+
+let started :
+  ∀ (now later : linux_state) (t : task_id) (new : task_object)
+      (a b c d : operation_sequence) ->
+    leads now (
+      sequence (
+        a,
+        sequence (sequence (b, c), sequence (d, one (start_task (t := t, o := new))))
+      )
+    ) later ->
+    later.tasks t = some (active new) := opaque
+      | now later t new a b c d same ->
+        ends_made (| (s : linux_state) -> s.tasks t = some (active new)) now later a (
+          sequence (sequence (b, c), sequence (d, one (start_task (t := t, o := new))))
+        ) (
+          second_makes (
+            | (s : linux_state) -> s.tasks t = some (active new)
+          ) (sequence (b, c)) (sequence (d, one (start_task (t := t, o := new)))) (
+            second_makes (
+              | (s : linux_state) -> s.tasks t = some (active new)
+            ) d (one (start_task (t := t, o := new))) (
+              hide (
+                | (s : linux_state) ->
+                  put_here task_decided s.tasks t (some (active new))
+              )
+            )
+          )
+        ) same
+
+let placed :
+  ∀ (later : linux_state) (root : user_namespace_id) (t : task_id)
+      (new : task_object) ->
+    later.tasks t = some (active new) -> object_confined later root every_kind new ->
+    confined later root every_kind t := opaque
+      | later root t new there h ->
+        carry (
+          there_and (
+            | (life : task_entry) ->
+              elim (| (life : task_entry) -> type 0) (
+                object_confined later root every_kind
+              ) (0 = 0) life
+          )
+        ) (symm there) h

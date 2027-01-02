@@ -1,0 +1,21 @@
+// A rename and a clone are moves of Linux.
+let env.package.(
+  model.history.(reachable),
+  model.objects.(hostname, task_id),
+  model.state.(linux_state),
+  model.syscalls.(sethostname),
+  runtime.linux.calls_wait.(one_call, one_clone),
+  runtime.linux.meaning.(renames),
+  runtime.linux.starts.(starts),
+  runtime.tasks.(are_ordinary, ordinary),
+)
+
+let {pub} linux_is_ordinary :
+  ∀ (name : hostname) -> ordinary reachable (renames name) starts := opaque
+    | name ->
+      are_ordinary {s := linux_state} {reached := reachable} {
+        named := renames name
+      } {started := starts} (
+        (| (t : task_id) (a b : linux_state) -> one_call a b t (sethostname name)),
+        (| (t x : task_id) (a b : linux_state) -> one_clone a b t x)
+      )

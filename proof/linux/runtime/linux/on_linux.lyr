@@ -1,0 +1,27 @@
+// The three proofs as one. On the Linux model the programs of a container are safe: no name
+// that they write changes a namespace that the host had, and the program of the container
+// is run at most once. For the clone see host_clone.lyr.
+let env.package.(
+  model.history.(reachable),
+  model.objects.(hostname),
+  model.state.(linux_state),
+  model.well_formed.(well_formed),
+  runtime.always_safe.(always_safe),
+  runtime.linux.law_confining.(linux_confines),
+  runtime.linux.law_ordinary.(linux_is_ordinary),
+  runtime.linux.law_sparing.(linux_spares_the_host),
+  runtime.linux.meaning.(newly_rooted, renames, spares_the_host),
+  runtime.linux.starts.(starts),
+  runtime.tasks.(safe),
+)
+
+let {pub} safe_on_linux :
+  ∀ (start : linux_state) (name : hostname) ->
+    well_formed start ->
+    safe reachable (renames name) starts (spares_the_host start) start := opaque
+      | start name h ->
+        always_safe {s := linux_state} reachable (renames name) starts (
+          newly_rooted start
+        ) (spares_the_host start) start (
+          linux_is_ordinary name
+        ) (linux_confines start) (linux_spares_the_host start name h)

@@ -1,0 +1,242 @@
+// The whole way in Lyren: one clone makes the child with its namespaces, and the child goes
+// on with a program and a handler of its own. That handler cannot spawn.
+let env.core.(
+  arith.(div, mod),
+  array.(array, slice),
+  bool.(bool, decide_bool, false, true),
+  effect.(attempt, diverge, fail),
+  failure.(oom),
+  mem.(alloc, mut, ref),
+  num.(i64, u8, u32, u64),
+  ptr.(ptr, ptr_mut, unsafe),
+  result.(err, ok),
+  text.(str, string),
+)
+let env.std.io.(println)
+let env.programs.(
+  child_steps, create_steps, give_up, hear_born, hear_mapped, hear_published,
+  hear_ready, instruction, kill_child, lock_down, publish, run, say_ready, set_name,
+  spawn, take_permit, write_maps,
+)
+
+let linux := (
+  target     := "x86_64-linux-none",
+  convention := "sysv64",
+  failure    := "infallible",
+)
+
+let c_syscall : i64 -> u64 -> u64 -> u64 -> u64 -> i64 / unsafe := foreign (
+  symbol := "syscall",
+  ..linux
+)
+
+let c_malloc : u64 -> u64 / unsafe := foreign (symbol := "malloc", ..linux)
+
+let c_memset : u64 -> u32 -> u64 -> u64 / unsafe := foreign (
+  symbol := "memset",
+  ..linux
+)
+
+let c_copy_out : ptr_mut u64 -> u64 -> u64 -> u64 / unsafe := foreign (
+  symbol := "memcpy",
+  ..linux
+)
+
+// The eight bytes at an address of C.
+let word_at : u64 -> u64 / unsafe :=
+  | p -> (
+    let out := mut (u64 0);
+    let _   := c_copy_out (ptr.from_mut out) p 8;
+    out
+  )
+
+let put_bytes : u64 -> ref (slice u8) -> u32 -> () / unsafe, diverge :=
+  | p b i when i < slice.len b -> (
+    let _ := c_memset (p + u64 i) (u32 b[i]) 1;
+    put_bytes p b (i + 1)
+  )
+  | _ _ _ -> ()
+
+// Bytes of a text at an address, and a zero behind them.
+let text_at : str -> u64 / unsafe, diverge :=
+  | s -> (
+    let b := str.bytes s;
+    let n := slice.len b;
+    let p := c_malloc (u64 n + 1);
+    let _ := c_memset p 0 (u64 n + 1);
+    put_bytes p b 0;
+    p
+  )
+
+// One symbol of C can have one type only, so this is not memcpy.
+let c_copy_in : u64 -> ptr u64 -> u64 -> u64 / unsafe := foreign (
+  symbol := "memmove",
+  ..linux
+)
+
+let act : u32 -> u32 / act
+
+let code : instruction -> u32 :=
+  | spawn          -> 1
+  | write_maps     -> 2
+  | hear_ready     -> 3
+  | publish        -> 4
+  | kill_child     -> 5
+  | hear_born      -> 6
+  | hear_mapped    -> 7
+  | set_name       -> 8
+  | say_ready      -> 9
+  | hear_published -> 10
+  | take_permit    -> 11
+  | lock_down      -> 12
+  | run            -> 13
+  | give_up        -> 14
+  | _              -> 15
+
+let table := (
+  used  : u32,
+  steps : array u32 32,
+)
+
+let put : instruction -> instruction -> table -> table :=
+  | i o (table (used := n, steps := old)) when n < 32 -> (
+    let steps := mut old;
+    steps[n] := code i * 32 + code o;
+    table (used := n + 1, steps := steps)
+  )
+  | _ _ rest -> rest
+
+let zeros : array u32 32 := [
+  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+  0, 0, 0,
+]
+
+let empty := table (used := 0, steps := zeros)
+
+let named : table -> table :=
+  | rest -> put set_name give_up rest
+
+// The first instruction stands last. An instruction that fails is followed by its way out.
+let perform : table -> u32 -> u32 / act, diverge :=
+  | p n when 0 < n ∧ n ≤ 32 -> (
+    let both := p.steps[n - 1];
+    match act (div both 32) with
+      | 0 -> perform p (n - 1)
+      | e -> (
+        let _ := act (mod both 32);
+        e
+      )
+  )
+  | _ _ -> 0
+
+// 0 if a call gave what it should.
+let unless : i64 -> i64 -> u32 :=
+  | wanted got when got = wanted -> 0
+  | _ _ -> 1
+
+// The page: the two pipes, the pid of the child, and a byte to send.
+let read_end : u64 -> u64 -> u64 / unsafe :=
+  | page at -> word_at (page + at) & 0xffffffff
+
+let write_end : u64 -> u64 -> u64 / unsafe :=
+  | page at -> div (word_at (page + at)) 0x100000000
+
+let hear : u64 -> u64 -> u32 / unsafe :=
+  | page at -> unless 1 (c_syscall 0 (read_end page at) (page + 32) 1 0)
+
+let tell : u64 -> u64 -> u32 / unsafe :=
+  | page at -> unless 1 (c_syscall 1 (write_end page at) (page + 32) 1 0)
+
+let maps_path : u64 -> string / alloc, fail oom :=
+  | pid -> "/proc/${pid}/uid_map"
+
+let write_maps_of : u64 -> u32 / alloc, unsafe, diverge :=
+  | page -> match with (attempt oom) (maps_path (word_at (page + 16))) with
+    | err _   -> 1
+    | ok path -> match c_syscall 2 (text_at (string.view path)) 1 0 0 with
+      | fd when 0 ≤ fd -> (
+        let n := c_syscall 1 (u64 fd) (text_at "0 0 1") 5 0;
+        let _ := c_syscall 3 (u64 fd) 0 0 0;
+        match n with
+          | 5 -> tell page 0
+          | _ -> 1
+      )
+      | _              -> 1
+
+let store : u64 -> u64 -> () / unsafe :=
+  | p x -> (
+    let from := mut x;
+    let _    := c_copy_in p (ptr.as_const (ptr.from_mut from)) 8;
+    ()
+  )
+
+let execute : () -> u32 / unsafe, diverge :=
+  | () -> (
+    let path := text_at "/bin/hostname";
+    let args := c_malloc 16;
+    store args path;
+    store (args + 8) 0;
+    let _ := c_syscall 59 path args (args + 8) 0;
+    1
+  )
+
+let in_child : u64 -> u32 -> u32 / unsafe, diverge :=
+  | page i -> match i with
+    | 6  -> 0
+    | 7  -> hear page 0
+    | 8  -> unless 0 (c_syscall 170 (text_at "inside") 6 0 0)
+    | 9  -> tell page 8
+    | 10 -> hear page 0
+    | 11 -> hear page 0
+    | 12 -> unless 0 (c_syscall 157 38 1 0 0)
+    | 13 -> execute ()
+    | _  -> 1
+
+let as_child : u64 -> (() -> a / (act, e)) -> a / unsafe, diverge, e :=
+  | page (act i k) -> k page (in_child page i)
+  | _ x            -> x
+
+let begin_child : u64 -> u32 / unsafe, diverge :=
+  | page -> (
+    let pid := c_syscall 56 0x14000011 0 0 0;
+    match pid with
+      | 0 -> (
+        let p := child_steps put empty named;
+        let e := with as_child page
+          perform p p.used;
+        let _ := c_syscall 231 (u64 e) 0 0 0;
+        1
+      )
+      | n when 0 < n -> (
+        store (page + 16) (u64 n);
+        0
+      )
+      | _            -> 1
+  )
+
+let in_creator : u64 -> u32 -> u32 / alloc, unsafe, diverge :=
+  | page i -> match i with
+    | 1 -> begin_child page
+    | 2 -> write_maps_of page
+    | 3 -> hear page 8
+    | 4 -> tell page 0 + tell page 0
+    | 5 -> unless 0 (c_syscall 62 (word_at (page + 16)) 9 0 0)
+    | _ -> 1
+
+let as_creator : u64 -> (() -> a / (act, e)) -> a / alloc, unsafe, diverge, e :=
+  | page (act i k) -> k page (in_creator page i)
+  | _ x            -> x
+
+let main :=
+  | () -> (
+    let _    := with unsafe;
+    let page := c_malloc 64;
+    let _    := c_memset page 0 64;
+    let _    := c_syscall 22 page 0 0 0;
+    let _    := c_syscall 22 (page + 8) 0 0 0;
+    let p    := create_steps put empty;
+    let e    := with as_creator page
+      perform p p.used;
+    let _ := c_syscall 61 (word_at (page + 16)) 0 0 0;
+    println "create ends with ${e}"
+  )

@@ -1,0 +1,48 @@
+// The programs of a container, and the only place that says what they do. The proofs read them
+// as the type program, and the native code as an array. See docs/runtime-design.md.
+let env.core.universe.(type)
+
+let {pub} instruction : type 0 := (
+  | spawn
+  | write_maps
+  | hear_ready
+  | publish
+  | kill_child
+  | hear_born
+  | hear_mapped
+  | set_name
+  | say_ready
+  | hear_published
+  | take_permit
+  | lock_down
+  | run
+  | find_child
+  | claim_permit
+  | send_permit
+  | give_up
+)
+
+let {pub} create_steps : (instruction -> instruction -> p -> p) -> p -> p :=
+  | do done ->
+    do spawn give_up (
+      do write_maps kill_child (do hear_ready kill_child (do publish kill_child done))
+    )
+
+// name_first is do set_name give_up, or nothing where the config asks for no name.
+let {pub} child_steps : (instruction -> instruction -> p -> p) -> p -> (p -> p) -> p :=
+  | do done name_first ->
+    do hear_born give_up (
+      do hear_mapped give_up (
+        name_first (
+          do say_ready give_up (
+            do hear_published give_up (
+              do take_permit give_up (do lock_down give_up (do run give_up done))
+            )
+          )
+        )
+      )
+    )
+
+let {pub} start_steps : (instruction -> instruction -> p -> p) -> p -> p :=
+  | do done ->
+    do find_child give_up (do claim_permit give_up (do send_permit give_up done))

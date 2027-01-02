@@ -1,0 +1,168 @@
+// The program of one process, and the check of it. An instruction has no input for the one
+// who acts: what it needs is worked out from the role that the program is for.
+let env.core.(
+  bool.(bool, false, true),
+  proof.(elim),
+  universe.(type),
+)
+
+let env.std.proof.truth.(and, or, when_true)
+
+let env.package.runtime.programs.(instruction)
+
+let {pub} role : type 0 := (
+  | creator
+  | child
+  | starter
+)
+
+// What is true of the run and lasts. Who it is about is part of the fact, and who knows it
+// is not.
+let {pub} fact : type 0 := (
+  | confined role
+  | locked   role
+  | mapped
+  | ready
+  | published
+  | found
+)
+
+let {pub} facts : type 0 := fact -> bool
+
+// An instruction, what to do if it fails, and what to do if it does not.
+let {pub} program : type 0 := (
+  | ends
+  | then (instruction, instruction, program)
+)
+
+// What an instruction does with the one permit to start the container.
+let {pub} permit_move : type 0 := (
+  | keeps
+  | shelves
+  | claims
+  | sends
+  | takes
+  | uses
+)
+
+let {pub} needs : role -> instruction -> facts :=
+  | me i ->
+    elim (
+      | (i : instruction) -> facts
+    ) nothing child_confined nothing it_is_ready nothing nothing nothing (
+      only (same_role me) nobody true false false false
+    ) (only (same_role me) nobody true false false false) nothing nothing (
+      only (same_role me) nobody false false false false
+    ) (
+      only (same_role me) (same_role me) false false false false
+    ) nothing it_is_found it_is_found nothing i
+
+let {pub} gives : role -> instruction -> facts :=
+  | me i ->
+    elim (
+      | (i : instruction) -> facts
+    ) child_confined it_is_mapped it_is_ready it_is_published nothing child_confined it_is_mapped nothing it_is_ready it_is_published nothing (
+      only nobody (same_role me) false false false false
+    ) nothing it_is_found nothing nothing nothing i
+
+let {pub} tells : role -> instruction -> facts :=
+  | me i ->
+    elim (
+      | (i : instruction) -> facts
+    ) child_confined it_is_mapped nothing it_is_published nothing nothing nothing nothing it_is_ready nothing nothing nothing nothing nothing nothing nothing nothing i
+
+let {pub} hears : role -> instruction -> facts :=
+  | me i ->
+    elim (
+      | (i : instruction) -> facts
+    ) nothing nothing it_is_ready nothing nothing child_confined it_is_mapped nothing nothing it_is_published nothing nothing nothing nothing nothing nothing nothing i
+
+let {pub} nobody : role -> bool :=
+  | r -> false
+
+let {pub} nothing : facts := only nobody nobody false false false false
+
+let {pub} child_confined : facts := only (
+  same_role child
+) nobody false false false false
+
+let {pub} it_is_mapped : facts := only nobody nobody true false false false
+
+let {pub} it_is_ready : facts := only nobody nobody false true false false
+
+let {pub} it_is_published : facts := only nobody nobody false false true false
+
+let {pub} it_is_found : facts := only nobody nobody false false false true
+
+let {pub} move : instruction -> permit_move :=
+  | i ->
+    elim (
+      | (i : instruction) -> permit_move
+    ) keeps keeps keeps shelves keeps keeps keeps keeps keeps keeps takes keeps uses keeps claims sends keeps i
+
+let {pub} uses_up : permit_move -> bool :=
+  | m -> elim (| (m : permit_move) -> bool) false true false true false true m
+
+let {pub} has_after : permit_move -> bool -> bool :=
+  | m has -> elim (| (m : permit_move) -> bool) has false true false true false m
+
+let {pub} only :
+  (role -> bool) -> (role -> bool) -> bool -> bool -> bool -> bool -> facts :=
+  | c l a b d e f -> elim (| (f : fact) -> bool) c l a b d e f
+
+let {pub} same_role : role -> role -> bool :=
+  | a b ->
+    elim (| (a : role) -> bool) (elim (| (b : role) -> bool) true false false b) (
+      elim (| (b : role) -> bool) false true false b
+    ) (elim (| (b : role) -> bool) false false true b) a
+
+let {pub} adds : facts -> facts -> facts :=
+  | known new f -> or (new f) (known f)
+
+let {pub} if_then : bool -> bool -> bool :=
+  | a b -> when_true a b true
+
+let {pub} covers : facts -> facts -> bool :=
+  | need known ->
+    and (if_then (need (confined creator)) (known (confined creator))) (
+      and (if_then (need (confined child)) (known (confined child))) (
+        and (if_then (need (confined starter)) (known (confined starter))) (
+          and (if_then (need (locked creator)) (known (locked creator))) (
+            and (if_then (need (locked child)) (known (locked child))) (
+              and (if_then (need (locked starter)) (known (locked starter))) (
+                and (if_then (need mapped) (known mapped)) (
+                  and (if_then (need ready) (known ready)) (
+                    and (
+                      if_then (need published) (known published)
+                    ) (if_then (need found) (known found))
+                  )
+                )
+              )
+            )
+          )
+        )
+      )
+    )
+
+// known is what the process knows so far, and has is whether it holds the permit. What is
+// known only grows, and the permit goes when it is used.
+let {pub} verify : role -> program -> facts -> bool -> bool :=
+  | me p ->
+    elim (
+      | (p : program) -> facts -> bool -> bool
+    ) (| (known : facts) (has : bool) -> true) (
+      | (m : (instruction, instruction, program)) (rest : facts -> bool -> bool)
+        (known : facts) (has : bool) ->
+          and (covers (needs me m.0) known) (
+            and (if_then (uses_up (move m.0)) has) (
+              and (leaves_it (covers (needs me m.1.0) known) (move m.1.0)) (
+                rest (adds known (gives me m.0)) (has_after (move m.0) has)
+              )
+            )
+          )
+    ) p
+
+// The way out of a failure may not touch the permit.
+let {pub} leaves_it : bool -> permit_move -> bool :=
+  | covered m ->
+    elim (| (m : permit_move) -> bool) covered false false false false false m

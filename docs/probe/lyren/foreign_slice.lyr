@@ -1,0 +1,22 @@
+let env.core.(
+  array.(slice),
+  num.(i32, u32, u64, u8),
+  ptr.(unsafe),
+  text.(str),
+)
+let env.std.io.(println)
+
+let linux := (
+  target     := "x86_64-linux-none",
+  convention := "sysv64",
+  failure    := "infallible",
+)
+
+let f : slice u8 -> i32 / unsafe := foreign (symbol := "sethostname", ..linux)
+
+let main :=
+  | () -> (
+    let r := with unsafe
+      f (str.bytes "inside");
+    println "${r}"
+  )

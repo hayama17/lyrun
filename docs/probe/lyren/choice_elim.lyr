@@ -1,0 +1,10 @@
+let env.core.(proof.(elim), universe.(type))
+
+let {pub} name_choice : type 0 := (
+  | given
+  | omitted
+)
+
+let {pub} pick : ∀ {p : type 0} -> name_choice -> p -> p -> p :=
+  | {p : type 0} (n : name_choice) (x : p) (y : p) ->
+    elim (| (n : name_choice) -> p) x y n

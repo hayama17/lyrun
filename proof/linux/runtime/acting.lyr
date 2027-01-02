@@ -1,0 +1,296 @@
+// The facts and the instructions on any machine that has a way to start a child, a way to
+// write a host name and a sense of being inside. Linux is one, see linux/on_linux.lyr.
+let env.core.(
+  bool.(bool, false, true),
+  proof.(elim, refl),
+  universe.(type),
+)
+
+let env.std.proof.(truth.(absurd, either, left, right))
+
+let env.package.runtime.(
+  knowing.(holds),
+  permit.(child_process, creator_process, process, role_of),
+  program.(
+    child, confined, creator, fact, gives, hears, locked, mapped, needs, nothing,
+    published, ready, found, role, same_role, starter, tells,
+  ),
+  programs.(
+    instruction, spawn, write_maps, hear_ready, publish, kill_child, hear_born,
+    hear_mapped, set_name, say_ready, hear_published, take_permit, lock_down, run,
+    find_child, claim_permit, send_permit, give_up,
+  ),
+  together.(rules),
+)
+
+// Of the facts only being confined says something about the machine. The others say that
+// the instruction that gives them was done.
+let {pub} means :=
+  | {s : type 0} (inside : process -> s -> type 0) (f : fact) (now : s) : type 0 ->
+    elim (| (f : fact) -> type 0) (
+      | (r : role) -> role_inside inside r now
+    ) (| (r : role) -> 0 = 0) (0 = 0) (0 = 0) (0 = 0) (0 = 0) f
+
+// start is no part of the container, and nobody ever says that it is confined.
+let {pub} role_inside :=
+  | {s : type 0} (inside : process -> s -> type 0) (r : role) (now : s) : type 0 ->
+    elim (| (r : role) -> type 0) (
+      inside creator_process now
+    ) (inside child_process now) (1 ≤ 0) r
+
+// What the model has are the two calls of Linux. Each other instruction is assumed to do no
+// more than what the rest of the machine may do meanwhile.
+let {pub} does :=
+  | {s : type 0} (waits : s -> s -> type 0)
+    (starts writes : process -> s -> s -> type 0) (w : process) (i : instruction)
+    (a b : s) : type 0 ->
+      elim (
+        | (i : instruction) -> type 0
+      ) (
+        starts w a b
+      ) (waits a b) (waits a b) (waits a b) (waits a b) (waits a b) (waits a b) (
+        writes w a b
+      ) (waits a b) (waits a b) (waits a b) (waits a b) (waits a b) (waits a b) (
+        waits a b
+      ) (waits a b) (waits a b) i
+
+let {pub} machine_rules :
+  ∀ {s : type 0} (waits : s -> s -> type 0)
+      (starts writes : process -> s -> s -> type 0) (inside : process -> s -> type 0) ->
+    (∀ (w : process) (a b : s) -> waits a b -> inside w a -> inside w b) ->
+    (∀ (w : process) (a b : s) -> starts w a b -> waits a b) ->
+    (∀ (w : process) (a b : s) -> writes w a b -> waits a b) ->
+    (∀ (w : process) (a b : s) -> starts w a b -> inside child_process b) ->
+    rules waits (does waits starts writes) (means inside) := opaque
+      | {s : type 0} (waits : s -> s -> type 0)
+        (starts writes : process -> s -> s -> type 0) (inside : process -> s -> type 0)
+        (stays : ∀ (w : process) (a b : s) -> waits a b -> inside w a -> inside w b)
+        (start_waits : ∀ (w : process) (a b : s) -> starts w a b -> waits a b)
+        (write_waits : ∀ (w : process) (a b : s) -> writes w a b -> waits a b)
+        (born : ∀ (w : process) (a b : s) -> starts w a b -> inside child_process b) -> (
+          lasts :=
+            | (f : fact) (a b : s) (d : waits a b) ->
+              elim (| (f : fact) -> means inside f a -> means inside f b) (
+                | (r : role) ->
+                  elim (
+                    | (r : role) -> role_inside inside r a -> role_inside inside r b
+                  ) (
+                    stays creator_process a b d
+                  ) (stays child_process a b d) (| (h : 1 ≤ 0) -> h) r
+              ) (
+                | (r : role) (h : 0 = 0) -> h
+              ) (| (h : 0 = 0) -> h) (| (h : 0 = 0) -> h) (| (h : 0 = 0) -> h) (
+                | (h : 0 = 0) -> h
+              ) f,
+          a_wait :=
+            | (w : process) (i : instruction) (a b : s) ->
+              elim (
+                | (i : instruction) -> does waits starts writes w i a b -> waits a b
+              ) (start_waits w a b) (| (h : waits a b) -> h) (| (h : waits a b) -> h) (
+                | (h : waits a b) -> h
+              ) (| (h : waits a b) -> h) (| (h : waits a b) -> h) (
+                | (h : waits a b) -> h
+              ) (write_waits w a b) (| (h : waits a b) -> h) (| (h : waits a b) -> h) (
+                | (h : waits a b) -> h
+              ) (| (h : waits a b) -> h) (| (h : waits a b) -> h) (
+                | (h : waits a b) -> h
+              ) (| (h : waits a b) -> h) (| (h : waits a b) -> h) (
+                | (h : waits a b) -> h
+              ) i,
+          makes :=
+            | (w : process) (i : instruction) (a b : s)
+              (d : does waits starts writes w i a b)
+              (have : holds (means inside) (needs (role_of w) i) a) (f : fact) ->
+                elim (
+                  | (f : fact) ->
+                    gives (role_of w) i f = true ->
+                      either (hears (role_of w) i f = true) (means inside f b)
+                ) (
+                  | (r : role) ->
+                    makes_confined waits starts writes inside w a b (born w a b) r i d
+                ) (
+                  | (r : role) (g : gives (role_of w) i (locked r) = true) -> right refl
+                ) (
+                  | (g : gives (role_of w) i mapped = true) -> right refl
+                ) (| (g : gives (role_of w) i ready = true) -> right refl) (
+                  | (g : gives (role_of w) i published = true) -> right refl
+                ) (| (g : gives (role_of w) i found = true) -> right refl) f,
+          honest := told_is_given,
+        )
+
+let makes_confined :
+  ∀ {s : type 0} (waits : s -> s -> type 0)
+      (starts writes : process -> s -> s -> type 0) (inside : process -> s -> type 0)
+      (w : process) (a b : s) ->
+    (starts w a b -> inside child_process b) ->
+    ∀ (r : role) (i : instruction) ->
+    does waits starts writes w i a b -> gives (role_of w) i (confined r) = true ->
+    either (hears (role_of w) i (confined r) = true) (role_inside inside r b) := opaque
+      | {s : type 0} (waits : s -> s -> type 0)
+        (starts writes : process -> s -> s -> type 0) (inside : process -> s -> type 0)
+        (w : process) (a b : s) (born : starts w a b -> inside child_process b)
+        (r : role) (i : instruction) ->
+          elim (
+            | (i : instruction) ->
+              does waits starts writes w i a b ->
+                gives (role_of w) i (confined r) = true ->
+                either (
+                  hears (role_of w) i (confined r) = true
+                ) (role_inside inside r b)
+          ) (
+            | (d : starts w a b) (g : same_role child r = true) ->
+              right (only_child (| (r : role) -> role_inside inside r b) (born d) r g)
+          ) (
+            | (d : waits a b) ->
+              absurd (
+                either (
+                  hears (role_of w) write_maps (confined r) = true
+                ) (role_inside inside r b)
+              )
+          ) (
+            | (d : waits a b) ->
+              absurd (
+                either (
+                  hears (role_of w) hear_ready (confined r) = true
+                ) (role_inside inside r b)
+              )
+          ) (
+            | (d : waits a b) ->
+              absurd (
+                either (
+                  hears (role_of w) publish (confined r) = true
+                ) (role_inside inside r b)
+              )
+          ) (
+            | (d : waits a b) ->
+              absurd (
+                either (
+                  hears (role_of w) kill_child (confined r) = true
+                ) (role_inside inside r b)
+              )
+          ) (| (d : waits a b) (g : same_role child r = true) -> left g) (
+            | (d : waits a b) ->
+              absurd (
+                either (
+                  hears (role_of w) hear_mapped (confined r) = true
+                ) (role_inside inside r b)
+              )
+          ) (
+            | (d : writes w a b) ->
+              absurd (
+                either (
+                  hears (role_of w) set_name (confined r) = true
+                ) (role_inside inside r b)
+              )
+          ) (
+            | (d : waits a b) ->
+              absurd (
+                either (
+                  hears (role_of w) say_ready (confined r) = true
+                ) (role_inside inside r b)
+              )
+          ) (
+            | (d : waits a b) ->
+              absurd (
+                either (
+                  hears (role_of w) hear_published (confined r) = true
+                ) (role_inside inside r b)
+              )
+          ) (
+            | (d : waits a b) ->
+              absurd (
+                either (
+                  hears (role_of w) take_permit (confined r) = true
+                ) (role_inside inside r b)
+              )
+          ) (
+            | (d : waits a b) ->
+              absurd (
+                either (
+                  hears (role_of w) lock_down (confined r) = true
+                ) (role_inside inside r b)
+              )
+          ) (
+            | (d : waits a b) ->
+              absurd (
+                either (
+                  hears (role_of w) run (confined r) = true
+                ) (role_inside inside r b)
+              )
+          ) (
+            | (d : waits a b) ->
+              absurd (
+                either (
+                  hears (role_of w) find_child (confined r) = true
+                ) (role_inside inside r b)
+              )
+          ) (
+            | (d : waits a b) ->
+              absurd (
+                either (
+                  hears (role_of w) claim_permit (confined r) = true
+                ) (role_inside inside r b)
+              )
+          ) (
+            | (d : waits a b) ->
+              absurd (
+                either (
+                  hears (role_of w) send_permit (confined r) = true
+                ) (role_inside inside r b)
+              )
+          ) (
+            | (d : waits a b) ->
+              absurd (
+                either (
+                  hears (role_of w) give_up (confined r) = true
+                ) (role_inside inside r b)
+              )
+          ) i
+
+let only_child :
+  ∀ (claim : role -> type 0) ->
+    claim child -> ∀ (r : role) -> same_role child r = true -> claim r := opaque
+      | claim h r ->
+        elim (
+          | (r : role) -> same_role child r = true -> claim r
+        ) (absurd (claim creator)) (
+          | (same : true = true) -> h
+        ) (absurd (claim starter)) r
+
+let told_is_given :
+  ∀ (me : role) (i : instruction) (f : fact) ->
+    tells me i f = true -> gives me i f = true := opaque
+      | me i f ->
+        elim (
+          | (i : instruction) -> tells me i f = true -> gives me i f = true
+        ) (| (h : tells me spawn f = true) -> h) (
+          | (h : tells me write_maps f = true) -> h
+        ) (
+          nothing_told f (gives me hear_ready f = true)
+        ) (| (h : tells me publish f = true) -> h) (
+          nothing_told f (gives me kill_child f = true)
+        ) (nothing_told f (gives me hear_born f = true)) (
+          nothing_told f (gives me hear_mapped f = true)
+        ) (
+          nothing_told f (gives me set_name f = true)
+        ) (| (h : tells me say_ready f = true) -> h) (
+          nothing_told f (gives me hear_published f = true)
+        ) (
+          nothing_told f (gives me take_permit f = true)
+        ) (
+          nothing_told f (gives me lock_down f = true)
+        ) (nothing_told f (gives me run f = true)) (
+          nothing_told f (gives me find_child f = true)
+        ) (
+          nothing_told f (gives me claim_permit f = true)
+        ) (
+          nothing_told f (gives me send_permit f = true)
+        ) (nothing_told f (gives me give_up f = true)) i
+
+let nothing_told : ∀ (f : fact) (claim : type 0) -> nothing f = true -> claim := opaque
+  | f claim ->
+    elim (
+      | (f : fact) -> nothing f = true -> claim
+    ) (| (r : role) -> absurd claim) (
+      | (r : role) -> absurd claim
+    ) (absurd claim) (absurd claim) (absurd claim) (absurd claim) f

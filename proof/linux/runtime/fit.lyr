@@ -1,0 +1,19 @@
+// Apart from container.lyr, so that a machine can be shown to fit without loading the proofs
+// about the programs.
+let env.core.universe.(type)
+
+let env.package.runtime.permit.(child_process, process)
+
+// What a machine has to show. It is a sum of one to keep the checker from comparing it in
+// full each time.
+let {pub} fit :=
+  | {s : type 0} (waits : s -> s -> type 0)
+    (starts writes : process -> s -> s -> type 0) (inside : process -> s -> type 0)
+    : type 0 -> (
+      | fits (
+        (∀ (w : process) (a b : s) -> waits a b -> inside w a -> inside w b),
+        (∀ (w : process) (a b : s) -> starts w a b -> waits a b),
+        (∀ (w : process) (a b : s) -> writes w a b -> waits a b),
+        (∀ (w : process) (a b : s) -> starts w a b -> inside child_process b),
+      )
+    )

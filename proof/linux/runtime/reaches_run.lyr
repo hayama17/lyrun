@@ -1,0 +1,68 @@
+// A run from the first call of create to the program of the container, on any machine where
+// one clone and one rename succeed.
+let env.core.(
+  bool.(true),
+  num.(nat),
+  proof.(refl),
+  universe.(type),
+)
+
+let env.package.runtime.(
+  acting.(does),
+  begins.(at_first, can_become),
+  hostname.(given, start_program),
+  moment.(first_start, moment),
+  no_step_yet.(no_step_yet),
+  permit.(child_process, creator_process, process, spent),
+  program.(ends, then),
+  programs.(claim_permit, give_up, send_permit),
+  together.(together),
+  told_so_far.(told_run),
+  until_named.(until_named),
+  until_sent.(until_sent),
+  until_run.(until_run),
+)
+
+let {pub} finishes :=
+  | {s : type 0} (waits : s -> s -> type 0)
+    (starts writes : process -> s -> s -> type 0) (start : s) : type 0 -> (
+      | by_run {
+        now : together s
+      } (can_become waits starts writes given start now, now.ran = true)
+    )
+
+let {pub} it_can_run :
+  ∀ {s : type 0} (waits : s -> s -> type 0)
+      (starts writes : process -> s -> s -> type 0) (a b c : s) ->
+    (∀ (x : s) -> waits x x) -> starts creator_process a b ->
+    writes child_process b c -> finishes waits starts writes a := opaque
+      | {s : type 0} (waits : s -> s -> type 0)
+        (starts writes : process -> s -> s -> type 0) (a b c : s)
+        (same : ∀ (x : s) -> waits x x) (d_start : starts creator_process a b)
+        (d_name : writes child_process b c) ->
+          by_run {s := s} {waits := waits} {starts := starts} {
+            writes := writes
+          } {start := a} {
+            now := (
+              moment c told_run (ends) (ends) (
+                first_start (ends) (
+                  first_start (then (send_permit, give_up, ends)) (
+                    first_start (
+                      then (claim_permit, give_up, then (send_permit, give_up, ends))
+                    ) (| (k : nat) -> start_program)
+                  )
+                )
+              ) (spent) true
+            )
+          } (
+            until_run waits starts writes a b c same d_start d_name (at_first given a) (
+              until_sent waits starts writes a b c same d_start d_name (
+                at_first given a
+              ) (
+                until_named waits starts writes a b c same d_start d_name (
+                  at_first given a
+                ) (no_step_yet waits (does waits starts writes) (at_first given a))
+              )
+            ),
+            refl,
+          )

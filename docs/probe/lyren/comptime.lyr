@@ -1,0 +1,38 @@
+// What a program still needs, computed from its last instruction to its first. Each
+// instruction asks for the facts before it and gives one, as the bits of a number.
+let env.core.(num.(u32), proof.(refine))
+let env.std.io.(println)
+let env.programs.(
+  instruction, child_steps, give_up, hear_born, hear_mapped, hear_published, lock_down,
+  run, say_ready, set_name, take_permit,
+)
+
+let needs : instruction -> u32 :=
+  | hear_mapped -> 1
+  | set_name    -> 2
+  | say_ready   -> 2
+  | take_permit -> 8
+  | lock_down   -> 2
+  | run         -> 48
+  | _           -> 0
+
+let gives : instruction -> u32 :=
+  | hear_born      -> 1
+  | hear_mapped    -> 2
+  | hear_published -> 8
+  | take_permit    -> 16
+  | lock_down      -> 32
+  | _              -> 0
+
+let back : instruction -> instruction -> u32 -> u32 :=
+  | i _ rest -> ((needs i) | (rest & (63 - gives i)))
+
+let same : u32 -> u32 :=
+  | x -> x
+
+let nothing_missing := refine u32 (| x -> x = 0)
+
+let checked : nothing_missing := comptime (child_steps back 0 same)
+
+let main :=
+  | () -> println "${child back 0 same}"

@@ -79,7 +79,7 @@ let {pub} made_confined :
           ) (under_later now later root same o.credential.user_namespace_id here)
         )
 
-let settled :
+let {pub} settled :
   ∀ (root : user_namespace_id) (kinds : namespace_kind -> type 0) (world : environment)
       (now later : linux_state) (o : task_object) (f : clone_unshare_flags)
       (a : namespace_content uts) (b : namespace_content network) ->

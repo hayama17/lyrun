@@ -1,0 +1,42 @@
+// Part of the proof in always.lyr. Alone in its file because of the checker's budget.
+let env.core.(
+  bool.(bool, false, true),
+  proof.(elim, refl),
+  universe.(type),
+)
+
+let env.std.proof.(truth.(by_case))
+
+let env.package.(
+  runtime.knowing.(holds),
+  runtime.permit.(process, role_of),
+  runtime.program.(fact, gives, hears, program, then),
+  runtime.programs.(instruction),
+  runtime.proofs.needs_hold.(needs_hold),
+  runtime.together.(good, knows, rules, succeeds, together),
+)
+
+let {pub} given :
+  ∀ {s : type 0} (waits : s -> s -> type 0)
+      (does : process -> instruction -> s -> s -> type 0) (means : fact -> s -> type 0)
+      (r : rules waits does means) (now next : together s) (w : process)
+      (m : (instruction, instruction, program)) ->
+    succeeds does w now next m -> knows means w now.linux now.permit (then m) ->
+    good means now -> holds means (gives (role_of w) m.0) next.linux := opaque
+      | {s : type 0} (waits : s -> s -> type 0)
+        (does : process -> instruction -> s -> s -> type 0)
+        (means : fact -> s -> type 0) (r : rules waits does means)
+        (now next : together s) (w : process) (m : (instruction, instruction, program))
+        (a : succeeds does w now next m)
+        (k : knows means w now.linux now.permit (then m)) (h : good means now)
+        (f : fact) (g : gives (role_of w) m.0 f = true) ->
+          by_case (
+            r.makes w m.0 now.linux next.linux a.did (
+              needs_hold means w now.linux now.permit m k
+            ) f g
+          ) (
+            | (heard : hears (role_of w) m.0 f = true) ->
+              r.lasts f now.linux next.linux (
+                r.a_wait w m.0 now.linux next.linux a.did
+              ) (h.sent f (a.heard f heard))
+          ) (| (made : means f next.linux) -> made)

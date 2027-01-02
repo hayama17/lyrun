@@ -1,0 +1,52 @@
+let env.core.(
+  bool.(true),
+  effect.(attempt, fail, log),
+  failure.(oom),
+  mem.(alloc),
+  num.(u32),
+)
+let env.std.io.(println)
+
+let act : u32 -> u32 / act
+
+let program := (
+  | ends
+  | then (u32, program, program)
+)
+
+let long : u32 -> program / alloc, fail oom :=
+  | 0 -> ends
+  | n -> then (n, then (99, ends, ends), long (n - 1))
+
+let perform : program -> u32 / act :=
+  | ends -> 0
+  | then (i, otherwise, rest) -> match act i with
+    | 0 -> perform rest
+    | e -> (
+      let _ := perform otherwise;
+      e
+    )
+
+let recorded : u32 -> (() -> a / (act, e)) -> a / log, alloc, fail oom, e :=
+  | bad (act i k) -> (
+    let _ := with attempt
+      println "  ${i}";
+    k bad (
+      match i ≤ bad with
+        | true -> (
+          match bad ≤ i with
+            | true -> 1
+            | _    -> 0
+        )
+        | _    -> 0
+    )
+  )
+  | _ x -> x
+
+let main :=
+  | () -> (
+    let p := long 20;
+    let e := with recorded 15
+      perform p;
+    println "ends with ${e}"
+  )

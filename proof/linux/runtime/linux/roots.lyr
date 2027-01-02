@@ -1,0 +1,40 @@
+// Part of what the calls of the programs are and give.
+let env.std.proof.(path.(symm), truth.(carry))
+
+let env.package.(
+  model.container.(every_kind),
+  model.history.(reachable),
+  model.objects.(task_id, user_namespace),
+  model.state.(id_used, linux_state, the_user_namespace),
+  model.table.(has_entry, option),
+  proofs.confinement.history.(history_keeps),
+  proofs.launch.unsharing.(new_root),
+  theorems.isolation.(confinement_lasts),
+)
+
+let {pub} root_lasts :
+  ∀ (start a b : linux_state) (t : task_id) ->
+    reachable a b -> new_root every_kind start a t -> new_root every_kind start b t :=
+  opaque
+    | start a b t past h -> (
+      root := h.root,
+      new  := h.new,
+      here := confinement_lasts a b h.root every_kind t past h.here
+    )
+
+// What was not there just now was not there at the start.
+let {pub} new_since :
+  ∀ (start a b : linux_state) (t : task_id) ->
+    reachable start a -> new_root every_kind a b t -> new_root every_kind start b t :=
+  opaque
+    | start a b t past h -> (
+      root := h.root,
+      new  :=
+        | (there : id_used start (the_user_namespace h.root)) ->
+          h.new (
+            carry (| (e : option user_namespace) -> has_entry e) (
+              symm ((history_keeps start a past).spaces h.root there)
+            ) there
+          ),
+      here := h.here
+    )

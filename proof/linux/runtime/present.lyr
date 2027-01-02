@@ -1,0 +1,37 @@
+// Claims about a value that may be missing, for any claim.
+let env.core.(proof.(elim, refl), universe.(type))
+
+let env.std.proof.(path.(symm), truth.(carry))
+
+let env.package.model.table.(impossible, none, option, some, there_and)
+
+let {pub} there_at :
+  ∀ {a : type 0} (claim : a -> type 0) (q : option a) (t : a) ->
+    q = some t -> claim t -> there_and claim q := opaque
+      | {a : type 0} (claim : a -> type 0) (q : option a) (t : a) (same : q = some t)
+        (h : claim t) -> carry (there_and claim) (symm same) h
+
+let {pub} there_still :
+  ∀ {a : type 0} (old new : a -> type 0) (p q : option a) ->
+    (∀ (t : a) -> old t -> new t) -> (∀ (t : a) -> p = some t -> q = some t) ->
+    there_and old p -> there_and new q := opaque
+      | {a : type 0} (old new : a -> type 0) (p q : option a)
+        (step : ∀ (t : a) -> old t -> new t) ->
+          elim (
+            | (p : option a) ->
+              (∀ (t : a) -> p = some t -> q = some t) -> there_and old p ->
+                there_and new q
+          ) (
+            | (named : ∀ (t : a) -> none {a := a} = some t -> q = some t)
+              (no : 1 ≤ 0) -> impossible (there_and new q) no
+          ) (
+            | (t : a) (named : ∀ (u : a) -> some t = some u -> q = some u)
+              (h : old t) -> there_at new q t (named t refl) (step t h)
+          ) p
+
+// With a claim about the one that is there.
+let {pub} there_is :
+  ∀ {a : type 0} (claim : a -> type 0) (q : option a) (t : a) ->
+    q = some t -> there_and claim q -> claim t := opaque
+      | {a : type 0} (claim : a -> type 0) (q : option a) (t : a) (same : q = some t)
+        (h : there_and claim q) -> carry (there_and claim) same h

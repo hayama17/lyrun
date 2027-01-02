@@ -1,0 +1,54 @@
+// A container from the first call of create, on any machine.
+let env.core.(bool.(false, true), universe.(type))
+
+let env.package.runtime.(
+  acting.(does),
+  hostname.(name_request, programs),
+  permit.(creator_process, held, process),
+  program.(nothing, program, then),
+  programs.(instruction, run, set_name),
+  together.(history, together),
+)
+
+let {pub} at_first :=
+  | {s : type 0} (n : name_request) (now : s) : together s -> (
+    linux  := now,
+    sent   := nothing,
+    left   := programs n,
+    permit := held creator_process,
+    ran    := false,
+  )
+
+// The history of a container, where only starts and writes are calls that are known.
+let {pub} can_become :=
+  | {s : type 0} (waits : s -> s -> type 0)
+    (starts writes : process -> s -> s -> type 0) (n : name_request) (start : s)
+    (now : together s) : type 0 ->
+      history waits (does waits starts writes) (at_first n start) now
+
+// At any moment of any run, a process that is at set_name writes a name that is fine. Both
+// claims are sums of one, like fit, to keep the checker from comparing them in full.
+let {pub} every_name_is_fine :=
+  | {s : type 0} (waits : s -> s -> type 0)
+    (starts writes : process -> s -> s -> type 0) (fine : s -> s -> type 0)
+    : type 0 -> (
+      | names_fine (
+        ∀ (n : name_request) (start : s) (now : together s) (w : process)
+            (otherwise : instruction) (rest : program) (next : s) ->
+          can_become waits starts writes n start now ->
+          now.left w = then (set_name, otherwise, rest) -> writes w now.linux next ->
+          fine now.linux next
+      )
+    )
+
+// At any moment of any run, a process that is at run is the first to be there.
+let {pub} every_run_is_the_first :=
+  | {s : type 0} (waits : s -> s -> type 0)
+    (starts writes : process -> s -> s -> type 0) : type 0 -> (
+      | runs_first (
+        ∀ (n : name_request) (start : s) (now : together s) (w : process)
+            (otherwise : instruction) (rest : program) ->
+          can_become waits starts writes n start now ->
+          now.left w = then (run, otherwise, rest) -> now.ran = true -> 1 ≤ 0
+      )
+    )

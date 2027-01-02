@@ -1,0 +1,41 @@
+// What has been told after each instruction of a run.
+let env.package.runtime.(
+  program.(adds, child, creator, facts, nothing, starter, tells),
+  programs.(
+    claim_permit, find_child, hear_born, hear_mapped, hear_published, hear_ready,
+    lock_down, publish, run, say_ready, send_permit, set_name, spawn, take_permit,
+    write_maps,
+  ),
+)
+
+let {pub} told_spawn : facts := adds nothing (tells creator spawn)
+
+let {pub} told_write_maps : facts := adds told_spawn (tells creator write_maps)
+
+let {pub} told_hear_born : facts := adds told_write_maps (tells child hear_born)
+
+let {pub} told_hear_mapped : facts := adds told_hear_born (tells child hear_mapped)
+
+let {pub} told_set_name : facts := adds told_hear_mapped (tells child set_name)
+
+let {pub} told_say_ready : facts := adds told_set_name (tells child say_ready)
+
+let {pub} told_hear_ready : facts := adds told_say_ready (tells creator hear_ready)
+
+let {pub} told_publish : facts := adds told_hear_ready (tells creator publish)
+
+let {pub} told_find_child : facts := adds told_publish (tells starter find_child)
+
+let {pub} told_claim_permit : facts := adds told_find_child (tells starter claim_permit)
+
+let {pub} told_send_permit : facts := adds told_claim_permit (tells starter send_permit)
+
+let {pub} told_hear_published : facts := adds told_send_permit (
+  tells child hear_published
+)
+
+let {pub} told_take_permit : facts := adds told_hear_published (tells child take_permit)
+
+let {pub} told_lock_down : facts := adds told_take_permit (tells child lock_down)
+
+let {pub} told_run : facts := adds told_lock_down (tells child run)

@@ -1,0 +1,86 @@
+let env.core.(
+  bool.(true),
+  effect.(attempt, fail, log),
+  failure.(oom),
+  mem.(alloc, drop, linear),
+  num.(u32),
+  result.(err, ok),
+)
+let env.std.io.(println)
+
+let act : u32 -> u32 / act
+
+let born   := new u32
+
+let mapped := new u32
+
+let named  := new u32
+
+let locked := new u32
+
+// Each step takes the evidence of the one before, so only this order has a type.
+let step : u32 -> () / act, fail u32 :=
+  | i -> match act i with
+    | 0 -> ()
+    | e -> fail e
+
+let hear_mapped : linear born -> linear mapped / act, fail u32 :=
+  | (linear s) -> (
+    drop s;
+    step 7;
+    linear (mapped 0)
+  )
+
+let set_name : linear mapped -> linear named / act, fail u32 :=
+  | (linear s) -> (
+    drop s;
+    step 8;
+    linear (named 0)
+  )
+
+let lock_down : linear named -> linear locked / act, fail u32 :=
+  | (linear s) -> (
+    drop s;
+    step 12;
+    linear (locked 0)
+  )
+
+let run : linear locked -> () / act, fail u32 :=
+  | (linear s) -> (
+    drop s;
+    step 13
+  )
+
+let child : linear born -> () / act, fail u32 :=
+  | p -> run (lock_down (set_name (hear_mapped p)))
+
+let recorded : u32 -> (() -> a / (act, e)) -> a / log, alloc, fail oom, e :=
+  | bad (act i k) -> (
+    let _ := with attempt
+      println "  ${i}";
+    k bad (
+      match i ≤ bad with
+        | true -> (
+          match bad ≤ i with
+            | true -> 1
+            | _    -> 0
+        )
+        | _    -> 0
+    )
+  )
+  | _ x -> x
+
+let show : u32 -> () / log, alloc, fail oom :=
+  | bad -> (
+    let e := with recorded bad
+      match with attempt (child (linear (born 1))) with
+        | ok _  -> 0
+        | err e -> e;
+    println "ends with ${e}"
+  )
+
+let main :=
+  | () -> (
+    show 0;
+    show 8
+  )

@@ -1,0 +1,87 @@
+// A container runs its program on any kernel where one clone and one rename succeed.
+let env.core.(
+  num.(nat),
+  proof.(elim, refl),
+  universe.(type),
+)
+
+let env.std.proof.(path.(symm), truth.(carry))
+
+let env.package.(
+  model.objects.(task_id),
+  model.table.(has_entry, impossible, none, option, some),
+  runtime.permit.(creator_process, process),
+  runtime.reaches_run.(finishes,   it_can_run),
+  runtime.tasks.(goes_on, machine, starts_child, writes_name),
+)
+
+let {pub} begins_with :=
+  | {s : type 0} (reached : s -> s -> type 0) (start : s) (same : reached start start)
+    (t : task_id) : machine reached start -> (
+      now     := start,
+      past    := same,
+      task_of := tasks_are (some t) (none {a := task_id}),
+    )
+
+let {pub} runs_on_a_kernel :
+  ∀ {s : type 0} (reached : s -> s -> type 0) (named : task_id -> s -> s -> type 0)
+      (started : task_id -> task_id -> s -> s -> type 0) (start b c : s) (t x : task_id)
+      (same : ∀ (a : s) -> reached a a) ->
+    reached start b -> reached start c -> started t x start b -> named x b c ->
+    finishes {s := machine reached start} (goes_on reached start) (
+      starts_child reached started start
+    ) (writes_name reached named start) (begins_with reached start (same start) t) :=
+  opaque
+    | {s : type 0} (reached : s -> s -> type 0) (named : task_id -> s -> s -> type 0)
+      (started : task_id -> task_id -> s -> s -> type 0) (start b c : s) (t x : task_id)
+      (same : ∀ (a : s) -> reached a a) (to_b : reached start b)
+      (to_c : reached start c) (did : started t x start b) (wrote : named x b c) ->
+        it_can_run {s := machine reached start} (goes_on reached start) (
+          starts_child reached started start
+        ) (writes_name reached named start) (begins_with reached start (same start) t) (
+          now     := b,
+          past    := to_b,
+          task_of := tasks_are (some t) (some x),
+        ) (now := c, past := to_c, task_of := tasks_are (some t) (some x)) (
+          | (m : machine reached start) -> (
+            past := same m.now,
+            kept :=
+              | (w : process) (u : task_id) (h : m.task_of w = some u) -> h,
+          )
+        ) (
+          t     := t,
+          x     := x,
+          actor := refl,
+          did   := did,
+          born  := refl,
+          kept  := child_is_added t x,
+        ) (
+          t     := x,
+          actor := refl,
+          did   := wrote,
+          kept  :=
+            | (w : process) (u : task_id)
+              (h : tasks_are (some t) (some x) w = some u) -> h,
+        )
+
+let {pub} tasks_are : option task_id -> option task_id -> process -> option task_id :=
+  | creates child w ->
+    elim (| (w : process) -> option task_id) creates child (
+      | (k : nat) -> none {a := task_id}
+    ) w
+
+let child_is_added :
+  ∀ (t x : task_id) (w : process) (u : task_id) ->
+    tasks_are (some t) (none {a := task_id}) w = some u ->
+    tasks_are (some t) (some x) w = some u := opaque
+      | t x w u ->
+        elim (
+          | (w : process) ->
+            tasks_are (some t) (none {a := task_id}) w = some u ->
+              tasks_are (some t) (some x) w = some u
+        ) (| (h : some t = some u) -> h) (
+          | (h : none {a := task_id} = some u) ->
+            impossible (some x = some u) (
+              carry (| (o : option task_id) -> has_entry o) (symm h) refl
+            )
+        ) (| (k : nat) (h : none {a := task_id} = some u) -> h) w

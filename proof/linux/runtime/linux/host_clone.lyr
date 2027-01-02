@@ -1,0 +1,20 @@
+// A clone changes no namespace of the host, and the one who calls it may be the host itself.
+let env.package.(
+  model.history.(reachable),
+  model.objects.(namespace_id, namespace_kind, task_id),
+  model.state.(id_used, linux_state, the_namespace),
+  runtime.linux.starts.(starts),
+  runtime.linux.child_of_clone.(child_of_clone),
+  runtime.linux.still_used.(still_used),
+)
+
+let {pub} a_clone_from_anywhere :
+  ∀ (start a b : linux_state) (t x : task_id) ->
+    reachable start a -> starts t x a b ->
+    ∀ (k : namespace_kind) (m : namespace_id k) ->
+    id_used start (the_namespace (k := k, n := m)) ->
+    b.namespaces k m = a.namespaces k m := opaque
+      | start a b t x past did k m there ->
+        (child_of_clone a b t x did).same k m (
+          still_used start a (the_namespace (k := k, n := m)) past there
+        )

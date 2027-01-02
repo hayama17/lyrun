@@ -1,0 +1,139 @@
+// The processes of one container together, in any order. Each is checked by itself. Any of
+// them can fail or be killed at any time, and the rest of the machine goes on meanwhile.
+let env.core.(
+  bool.(bool, false, true),
+  proof.(elim, refl),
+  universe.(type),
+)
+
+let env.std.proof.(truth.(either))
+
+let env.package.(
+  runtime.knowing.(holds),
+  runtime.permit.(held, permit_moves, permit_place, process, ran_after, role_of, spent),
+  runtime.program.(
+    ends, fact, facts, gives, hears, move, needs, program, role, tells, then, verify,
+  ),
+  runtime.programs.(instruction),
+)
+
+// linux is the state of the machine, sent the facts that have been told, left what each
+// process still has to do, and ran whether the program of the container was ever run.
+let {pub} together :=
+  | (s : type 0) : type 0 -> (
+    linux  : s,
+    sent   : fact -> bool,
+    left   : process -> program,
+    permit : permit_place,
+    ran    : bool,
+  )
+
+let {pub} others_wait :=
+  | {s : type 0} (w : process) (now next : together s) : type 0 ->
+    ∀ (v : process) ->
+      either (v = w) (differ : v = w -> 1 ≤ 0, same : next.left v = now.left v)
+
+// Somebody else does something.
+let {pub} drifts :=
+  | {s : type 0} (waits : s -> s -> type 0) (now next : together s) : type 0 -> (
+    did    : waits now.linux next.linux,
+    told   : ∀ (f : fact) -> next.sent f = true -> now.sent f = true,
+    left   : ∀ (v : process) -> next.left v = now.left v,
+    permit : next.permit = now.permit,
+    ran    : next.ran    = now.ran,
+  )
+
+// One process does not do an instruction to its end, or is no more.
+let {pub} stops :=
+  | {s : type 0} (waits : s -> s -> type 0) (w : process) (now next : together s)
+    (rest : program) : type 0 -> (
+      did    : waits now.linux next.linux,
+      told   : ∀ (f : fact) -> next.sent f = true -> now.sent f = true,
+      goes   : next.left w = rest,
+      others : others_wait w now next,
+      permit : next.permit = now.permit,
+      ran    : next.ran    = now.ran,
+    )
+
+// One process does the instruction m.
+let {pub} succeeds :=
+  | {s : type 0} (does : process -> instruction -> s -> s -> type 0) (w : process)
+    (now next : together s) (m : (instruction, instruction, program)) : type 0 -> (
+      did   : does w m.0 now.linux next.linux,
+      heard : ∀ (f : fact) -> hears (role_of w) m.0 f = true -> now.sent f = true,
+      told  :
+        ∀ (f : fact) ->
+          next.sent f = true ->
+          either (tells (role_of w) m.0 f = true) (now.sent f = true),
+      goes   : next.left w = m.1.1,
+      others : others_wait w now next,
+      permit : permit_moves (move m.0) w now.permit next.permit,
+      ran    : next.ran = ran_after (move m.0) now.ran,
+    )
+
+let {pub} step :=
+  | {s : type 0} (waits : s -> s -> type 0)
+    (does : process -> instruction -> s -> s -> type 0) (now next : together s)
+    : type 0 -> (
+      | somebody_else (drifts waits now next)
+      | acts  {
+        w : process
+      } {
+        m : (instruction, instruction, program)
+      } (turn : now.left w = then m, done : succeeds does w now next m)
+      | fails {
+        w : process
+      } {
+        m : (instruction, instruction, program)
+      } (
+        turn : now.left w = then m,
+        done : stops waits w now next (then (m.1.0, m.1.0, ends)),
+      )
+      | dies  {w : process} (stops waits w now next ends)
+    )
+
+let {pub} history :=
+  | {s : type 0} (waits : s -> s -> type 0)
+    (does : process -> instruction -> s -> s -> type 0) (start : together s)
+    : (together s -> type 0) -> (
+      | at_first : history waits does start start
+      | and_then {now next : together s}
+        (history waits does start now, step waits does now next) :
+        history waits does start next
+    )
+
+// What is known is true, and who has the permit has it. Neither says who else knows.
+let {pub} knows :=
+  | {s : type 0} (means : fact -> s -> type 0) (w : process) (now : s)
+    (permit : permit_place) (p : program) : type 0 -> (
+      known : facts,
+      has   : bool,
+      ok    : verify (role_of w) p known has = true,
+      have  : holds means known now,
+      mine  : has = true -> permit = held w,
+    )
+
+let {pub} good :=
+  | {s : type 0} (means : fact -> s -> type 0) (now : together s) : type 0 -> (
+    each : ∀ (w : process) -> knows means w now.linux now.permit (now.left w),
+    sent : holds means now.sent now.linux,
+    once : now.ran = true -> now.permit = spent,
+  )
+
+// What has to be shown once for the instructions, and not for each program.
+let {pub} rules :=
+  | {s : type 0} (waits : s -> s -> type 0)
+    (does : process -> instruction -> s -> s -> type 0) (means : fact -> s -> type 0)
+    : type 0 -> (
+      lasts  : ∀ (f : fact) (a b : s) -> waits a b -> means f a -> means f b,
+      a_wait : ∀ (w : process) (i : instruction) (a b : s) -> does w i a b -> waits a b,
+      makes  :
+        ∀ (w : process) (i : instruction) (a b : s) ->
+          does w i a b -> holds means (needs (role_of w) i) a ->
+          ∀ (f : fact) ->
+          gives (role_of w) i f = true ->
+          either (hears (role_of w) i f = true) (means f b),
+      honest :
+        ∀ (me : role) (i : instruction) (f : fact) ->
+          tells me i f = true -> gives me i f = true,
+    )

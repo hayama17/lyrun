@@ -1,0 +1,324 @@
+// A moment of a container with create, the child and one start, and how one of them goes on.
+let env.core.(
+  bool.(bool, false, true),
+  num.(nat),
+  proof.(elim, refl),
+  universe.(type),
+)
+
+let env.std.proof.(path.(cong, symm), truth.(carry, either, left, right))
+
+let env.package.(
+  runtime.knowing.(by_or, covered),
+  runtime.permit.(
+    child_process, creator_process, permit_moves, permit_place, process, ran_after,
+    role_of, starter_process,
+  ),
+  runtime.program.(adds, covers, fact, facts, hears, move, program, tells, then),
+  runtime.programs.(instruction),
+  runtime.together.(acts, others_wait, step, together),
+)
+
+let {pub} moment :=
+  | {s : type 0} (now : s) (sent : facts) (creates child : program)
+    (starts : nat -> program) (permit : permit_place) (ran : bool) : together s -> (
+      linux  := now,
+      sent   := sent,
+      left   := programs_of creates child starts,
+      permit := permit,
+      ran    := ran,
+    )
+
+let {pub} programs_of : program -> program -> (nat -> program) -> process -> program :=
+  | creates child starts w -> elim (| (w : process) -> program) creates child starts w
+
+// The first start has p left, and the others what they had.
+let {pub} first_start : program -> (nat -> program) -> nat -> program :=
+  | p starts k ->
+    elim (| (k : nat) -> program) p (| (k : nat) (r : program) -> starts (k + 1)) k
+
+let {pub} create_goes_on :
+  ∀ {s : type 0} (waits : s -> s -> type 0)
+      (act : process -> instruction -> s -> s -> type 0) (now next : s) (sent : facts)
+      (child : program) (starts : nat -> program)
+      (m : (instruction, instruction, program)) (before after : permit_place)
+      (ran : bool) ->
+    act creator_process m.0 now next ->
+    covers (hears (role_of creator_process) m.0) sent = true ->
+    permit_moves (move m.0) creator_process before after ->
+    step waits act (moment now sent (then m) child starts before ran) (
+      moment next (
+        adds sent (tells (role_of creator_process) m.0)
+      ) m.1.1 child starts after (ran_after (move m.0) ran)
+    ) :=
+  opaque
+    | {s : type 0} (waits : s -> s -> type 0)
+      (act : process -> instruction -> s -> s -> type 0) (now next : s) (sent : facts)
+      (child : program) (starts : nat -> program)
+      (m : (instruction, instruction, program)) (before after : permit_place)
+      (ran : bool) (did : act creator_process m.0 now next)
+      (heard : covers (hears (role_of creator_process) m.0) sent = true)
+      (moved : permit_moves (move m.0) creator_process before after) ->
+        acts {s := s} {waits := waits} {does := act} {
+          now := moment now sent (then m) child starts before ran
+        } {
+          next := moment next (
+            adds sent (tells (role_of creator_process) m.0)
+          ) m.1.1 child starts after (ran_after (move m.0) ran)
+        } {w := creator_process} {m := m} (
+          turn := refl,
+          done := (
+            did    := did,
+            heard  := still_heard (hears (role_of creator_process) m.0) sent heard,
+            told   := only_told (tells (role_of creator_process) m.0) sent,
+            goes   := refl,
+            others := create_goes_on_alone child starts (then m) m.1.1,
+            permit := moved,
+            ran    := refl,
+          ),
+        )
+
+let {pub} child_goes_on :
+  ∀ {s : type 0} (waits : s -> s -> type 0)
+      (act : process -> instruction -> s -> s -> type 0) (now next : s) (sent : facts)
+      (creates : program) (starts : nat -> program)
+      (m : (instruction, instruction, program)) (before after : permit_place)
+      (ran : bool) ->
+    act child_process m.0 now next ->
+    covers (hears (role_of child_process) m.0) sent = true ->
+    permit_moves (move m.0) child_process before after ->
+    step waits act (moment now sent creates (then m) starts before ran) (
+      moment next (
+        adds sent (tells (role_of child_process) m.0)
+      ) creates m.1.1 starts after (ran_after (move m.0) ran)
+    ) :=
+  opaque
+    | {s : type 0} (waits : s -> s -> type 0)
+      (act : process -> instruction -> s -> s -> type 0) (now next : s) (sent : facts)
+      (creates : program) (starts : nat -> program)
+      (m : (instruction, instruction, program)) (before after : permit_place)
+      (ran : bool) (did : act child_process m.0 now next)
+      (heard : covers (hears (role_of child_process) m.0) sent = true)
+      (moved : permit_moves (move m.0) child_process before after) ->
+        acts {s := s} {waits := waits} {does := act} {
+          now := moment now sent creates (then m) starts before ran
+        } {
+          next := moment next (
+            adds sent (tells (role_of child_process) m.0)
+          ) creates m.1.1 starts after (ran_after (move m.0) ran)
+        } {w := child_process} {m := m} (
+          turn := refl,
+          done := (
+            did    := did,
+            heard  := still_heard (hears (role_of child_process) m.0) sent heard,
+            told   := only_told (tells (role_of child_process) m.0) sent,
+            goes   := refl,
+            others := child_goes_on_alone creates starts (then m) m.1.1,
+            permit := moved,
+            ran    := refl,
+          ),
+        )
+
+let {pub} start_goes_on :
+  ∀ {s : type 0} (waits : s -> s -> type 0)
+      (act : process -> instruction -> s -> s -> type 0) (now next : s) (sent : facts)
+      (creates child : program) (starts : nat -> program)
+      (m : (instruction, instruction, program)) (before after : permit_place)
+      (ran : bool) ->
+    starts 0 = then m -> act (starter_process 0) m.0 now next ->
+    covers (hears (role_of (starter_process 0)) m.0) sent = true ->
+    permit_moves (move m.0) (starter_process 0) before after ->
+    step waits act (moment now sent creates child starts before ran) (
+      moment next (
+        adds sent (tells (role_of (starter_process 0)) m.0)
+      ) creates child (first_start m.1.1 starts) after (ran_after (move m.0) ran)
+    ) :=
+  opaque
+    | {s : type 0} (waits : s -> s -> type 0)
+      (act : process -> instruction -> s -> s -> type 0) (now next : s) (sent : facts)
+      (creates child : program) (starts : nat -> program)
+      (m : (instruction, instruction, program)) (before after : permit_place)
+      (ran : bool) (turn : starts 0 = then m)
+      (did : act (starter_process 0) m.0 now next)
+      (heard : covers (hears (role_of (starter_process 0)) m.0) sent = true)
+      (moved : permit_moves (move m.0) (starter_process 0) before after) ->
+        acts {s := s} {waits := waits} {does := act} {
+          now := moment now sent creates child starts before ran
+        } {
+          next := moment next (
+            adds sent (tells (role_of (starter_process 0)) m.0)
+          ) creates child (first_start m.1.1 starts) after (ran_after (move m.0) ran)
+        } {w := (starter_process 0)} {m := m} (
+          turn := turn,
+          done := (
+            did    := did,
+            heard  := still_heard (hears (role_of (starter_process 0)) m.0) sent heard,
+            told   := only_told (tells (role_of (starter_process 0)) m.0) sent,
+            goes   := refl,
+            others := start_goes_on_alone creates child starts m.1.1,
+            permit := moved,
+            ran    := refl,
+          ),
+        )
+
+let create_goes_on_alone :
+  ∀ (child : program) (starts : nat -> program) (p q : program) (v : process) ->
+    either (v = creator_process) (
+      differ : v = creator_process -> 1 ≤ 0,
+      same   : programs_of q child starts v = programs_of p child starts v,
+    ) :=
+  opaque
+    | child starts p q v ->
+      elim (
+        | (v : process) ->
+          either (v = creator_process) (
+            differ : v = creator_process -> 1 ≤ 0,
+            same   : programs_of q child starts v = programs_of p child starts v,
+          )
+      ) (left refl) (
+        right (
+          differ := apart child_process creator_process (
+            | (h : kind child_process = kind creator_process) ->
+              carry zero (symm h) refl
+          ),
+          same := refl,
+        )
+      ) (
+        | (j : nat) ->
+          right (
+            differ := apart (starter_process j) creator_process (
+              | (h : kind (starter_process j) = kind creator_process) ->
+                carry zero (symm h) refl
+            ),
+            same := refl,
+          )
+      ) v
+
+let child_goes_on_alone :
+  ∀ (creates : program) (starts : nat -> program) (p q : program) (v : process) ->
+    either (v = child_process) (
+      differ : v = child_process -> 1 ≤ 0,
+      same   : programs_of creates q starts v = programs_of creates p starts v,
+    ) :=
+  opaque
+    | creates starts p q v ->
+      elim (
+        | (v : process) ->
+          either (v = child_process) (
+            differ : v = child_process -> 1 ≤ 0,
+            same   : programs_of creates q starts v = programs_of creates p starts v,
+          )
+      ) (
+        right (
+          differ := apart creator_process child_process (
+            | (h : kind creator_process = kind child_process) -> carry zero h refl
+          ),
+          same := refl,
+        )
+      ) (left refl) (
+        | (j : nat) ->
+          right (
+            differ := apart (starter_process j) child_process (
+              | (h : kind (starter_process j) = kind child_process) ->
+                carry one_at_most (symm h) refl
+            ),
+            same := refl,
+          )
+      ) v
+
+let start_goes_on_alone :
+  ∀ (creates child : program) (starts : nat -> program) (q : program) (v : process) ->
+    either (v = (starter_process 0)) (
+      differ : v = (starter_process 0) -> 1 ≤ 0,
+      same   : programs_of creates child (
+        first_start q starts
+      ) v = programs_of creates child starts v,
+    ) :=
+  opaque
+    | creates child starts q v ->
+      elim (
+        | (v : process) ->
+          either (v = (starter_process 0)) (
+            differ : v = (starter_process 0) -> 1 ≤ 0,
+            same   : programs_of creates child (
+              first_start q starts
+            ) v = programs_of creates child starts v,
+          )
+      ) (
+        right (
+          differ := apart creator_process (starter_process 0) (
+            | (h : kind creator_process = kind (starter_process 0)) -> carry zero h refl
+          ),
+          same := refl,
+        )
+      ) (
+        right (
+          differ := apart child_process (starter_process 0) (
+            | (h : kind child_process = kind (starter_process 0)) ->
+              carry one_at_most h refl
+          ),
+          same := refl,
+        )
+      ) (
+        | (j : nat) ->
+          elim (
+            | (j : nat) ->
+              either ((starter_process j) = (starter_process 0)) (
+                differ : (starter_process j) = (starter_process 0) -> 1 ≤ 0,
+                same   : programs_of creates child (
+                  first_start q starts
+                ) (
+                  starter_process j
+                ) = programs_of creates child starts (starter_process j),
+              )
+          ) (left refl) (
+            | (j : nat) (
+              r : either ((starter_process j) = (starter_process 0)) (
+                differ : (starter_process j) = (starter_process 0) -> 1 ≤ 0,
+                same   : programs_of creates child (
+                  first_start q starts
+                ) (
+                  starter_process j
+                ) = programs_of creates child starts (starter_process j),
+              )
+            ) -> right (
+              differ :=
+                | (same : starter_process (j + 1) = starter_process 0) ->
+                  carry zero (symm (cong kind_of_start same)) refl,
+              same := refl,
+            )
+          ) j
+      ) v
+
+let still_heard :
+  ∀ (need sent : facts) ->
+    covers need sent = true -> ∀ (f : fact) -> need f = true -> sent f = true := opaque
+      | need sent heard ->
+        covered {s := nat} (
+          | (f : fact) (x : nat) -> sent f = true
+        ) need sent 0 heard (| (f : fact) (h : sent f = true) -> h)
+
+let only_told :
+  ∀ (told sent : facts) (f : fact) ->
+    adds sent told f = true -> either (told f = true) (sent f = true) := opaque
+      | told sent f ->
+        by_or (
+          either (told f = true) (sent f = true)
+        ) (told f) (sent f) (| (h : told f = true) -> left h) (
+          | (h : sent f = true) -> right h
+        )
+
+let kind : process -> nat :=
+  | w -> elim (| (w : process) -> nat) 0 1 (| (k : nat) -> 2) w
+
+let kind_of_start : process -> nat :=
+  | w -> elim (| (w : process) -> nat) 0 0 (| (k : nat) -> k) w
+
+let apart : ∀ (v w : process) -> (kind v = kind w -> 1 ≤ 0) -> v = w -> 1 ≤ 0 := opaque
+  | v w differ same -> differ (cong kind same)
+
+let zero : nat -> type 0 :=
+  | n -> elim (| (n : nat) -> type 0) (0 = 0) (| (k : nat) (r : type 0) -> 1 ≤ 0) n
+
+let one_at_most : nat -> type 0 :=
+  | n -> elim (| (n : nat) -> type 0) (0 = 0) (| (k : nat) (r : type 0) -> zero k) n
