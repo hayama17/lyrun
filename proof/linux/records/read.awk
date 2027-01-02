@@ -14,7 +14,7 @@ function task(t, at, more) { return "task_in (t := task " t ", at := " at ", mor
 function names(from,    i, p, s) { # uts0=#0@user0 ...
   s = "no_more"
   for (i = NF; i >= from; i--) {
-    if (split($i, p, /=#|@/) != 3) bad("no name: " $i)
+    if (split($i, p, /@|=#/) != 3) bad("no name: " $i)
     grow("uts", number(p[1]))
     s = "name_of (n := ns " number(p[1]) ", is := some (owner_user_namespace_id := userns " number(p[3]) ", content := name " p[2] "), more := " s ")"
   }

@@ -1,0 +1,17 @@
+#!/bin/bash
+# The tests call the container of Apple. On the x86-64 Linux of CI, Docker does the same:
+# every program runs on the processor itself, so the options for the architecture go.
+set -euo pipefail
+args=()
+while [ $# -gt 0 ]; do
+  case $1 in
+  --rosetta) ;;
+  --arch) shift ;;
+  # Docker hides parts of /proc and filters calls, apart from the capabilities.
+  --cap-add) shift; args+=(--privileged) ;;
+  alpine:*) break ;; # from here on it is the command
+  *) args+=("$1") ;;
+  esac
+  shift
+done
+exec docker "${args[@]}" "$@"
