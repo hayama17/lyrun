@@ -4,11 +4,11 @@ lyrun=$1
 work=$(mktemp -d); cd "$work" || exit 1
 hostname host
 
-bundle() { # args, hostname member, namespaces, cwd, size of the map, uid, its number outside
+bundle() { # args, hostname member, namespaces, cwd, size of the map, uid, its number outside, capabilities
   mkdir -p "b$n"
   cat >"b$n/config.json" <<END
 {"ociVersion":"1.2.1","root":{"path":"/"},${2-\"hostname\":\"inside\",}
- "process":{"cwd":"${4-/}","noNewPrivileges":true,"args":$1,"env":["A=yes"],"user":{"uid":${6-0},"gid":0}},
+ "process":{"cwd":"${4-/}","noNewPrivileges":true,$8"args":$1,"env":["A=yes"],"user":{"uid":${6-0},"gid":0}},
  "linux":{"namespaces":[{"type":"user"}${3-,{\"type\":\"uts\"\}}],
   "uidMappings":[{"containerID":${6-0},"hostID":${7-1000},"size":${5-10}}],"gidMappings":[{"containerID":0,"hostID":1000,"size":10}]}}
 END
@@ -43,6 +43,25 @@ next; bundle '["/bin/true"]' ''
 { create; start; left | grep host; } | check "no name asked for" "create 0
 start 0
 host is host"
+
+# CAP_KILL and CAP_BPF, which are the bits 5 and 39.
+next; two='["CAP_KILL","CAP_BPF"]'
+bundle "[\"/bin/sh\",\"-c\",\"grep -E '^(Cap|NoNew)' /proc/self/status >$work/caps\"]" '' '' / 10 0 1000 \
+  "\"capabilities\":{\"bounding\":$two,\"effective\":$two,\"permitted\":$two},"
+{ create; start; sleep 1; tr -s '\t' ' ' <caps; } | check "root has the two capabilities of the config" "create 0
+start 0
+CapInh: 0000000000000000
+CapPrm: 0000008000000020
+CapEff: 0000008000000020
+CapBnd: 0000008000000020
+CapAmb: 0000000000000000
+NoNewPrivs: 1"
+
+next; bundle "[\"/bin/sh\",\"-c\",\"grep -E '^Cap(Prm|Bnd)' /proc/self/status >$work/none\"]" ''
+{ create; start; sleep 1; tr -s '\t' ' ' <none; } | check "no capabilities in the config, none for root" "create 0
+start 0
+CapPrm: 0000000000000000
+CapBnd: 0000000000000000"
 
 next; bundle '["/bin/none"]'
 # The child and start both speak, and either can be first.

@@ -402,13 +402,22 @@ lyrun の別のプロセスも、命令の途中に割り込む。割り込む�
 - **実行全体の定理との関係**: `ready_at_execve` の `limited` が、この判定の結果を使う。
 - **言わないこと**: プログラムが後で新しい User Namespace を作ると、その中ではすべての capability を持つ。上限は、`execve` した User Namespace の中だけの話である。
 
-`limit` は、段階 2 では uid から決める。root なら全部、そうでなければ空とする。段階 3 で `config.json` の capability を使う。
+`limit` は、root なら `config.json` の capability、そうでなければ空とする。
 
-root でない uid では、`lock_down` が `setresuid` の直後に `capset` を呼び、permitted、effective、inheritable を空にする。inheritable を空にすると、Linux が ambient も空にする。
+`config.json` の `/process/capabilities` は、次の形だけを受け付ける。ほかの形は、理由を付けて断る。
+
+- `bounding`、`effective`、`permitted` が同じ集合である
+- `inheritable` と `ambient` が空である
+- 名前が Linux 6.12 にある
+
+`capabilities` が無い設定では、どの集合も空にする。書き忘れた設定で、root がすべての capability を持つのを防ぐためだ。
+
+`lock_down` は、`setresuid` の直後に `capset` を呼び、permitted と effective を `limit` に、inheritable を空にする。inheritable を空にすると、Linux が ambient も空にする。
 `setresuid` だけでは足りない。create が root で、その root がコンテナの中の uid 5 になる設定では、子は初めから uid 5 である。uid が変わらないので、Linux は capability を消さない。
-残るものが無いことは、`runtime/linux/no_power.lyr` で証明した。
+`limit` を超えるものが残らないことは、`runtime/linux/no_power.lyr` で証明した。
 
-bounding は、まだ落とさない。`no_new_privs` が付いた Task は、`execve` で permitted を増やせないためである。`config.json` が bounding を指定できるようになる段階 3 で扱う。
+bounding からは、`config.json` に無い capability を外す。外すには `CAP_SETPCAP` が要るので、`setresuid` より前に行う。
+上限を守るためには、bounding を外さなくてもよい。`no_new_privs` が付いた Task は、`execve` で permitted を増やせないためである。外すのは、設定のとおりにするためだ。
 
 ### コンテナのプログラムが始まるときの状態
 
@@ -427,7 +436,7 @@ bounding は、まだ落とさない。`no_new_privs` が付いた Task は、`e
 - **いつの話か**: `run` に着いた時ではなく、`execve` を呼ぶ時である。最後の判定は、その 2 つの間にあるためだ。
 - **生きている Task に限る理由**: モデルは、終わった Task の呼び出しも `ESRCH` の失敗として 1 手に数える。その Task には、言うべき状態が無い。
 - **分ける種類**: `isolated` は、設定が分けるとした種類についてだけ言う。分けなかった Network は、ホストと共有している。
-- **root の `limited`**: 上限がまだ「すべての capability」なので、`no_new_privs` が付いていることしか言わない。段階 3 で `config.json` の capability を上限に使う。
+- **root の `limited`**: 上限は `config.json` の capability である。モデルにある 5 つの capability について言う。ほかの capability は、実際の Linux で動かすテストだけで確かめている。
 - **setuid のファイル**: `user` は `execve` の直前までの話である。ただし、`no_new_privs` が付いていれば、`execve` が setuid のファイルを実行してもユーザーは変わらない。`theorems/execve_user.lyr` で証明した。
 - **空の約束ではないこと**: `runtime/linux/example_ready.lyr` に、起動したホストから実際の syscall で `container_ready` まで届く例がある。その `execve` が成功することは `example_execve.lyr` にある。
 
@@ -600,6 +609,6 @@ OCI の仕様にある項目で対応しないものは、エラーにする。
 | 課題 | 構造を変えない理由 | 段階 |
 | --- | --- | --- |
 | `request` とプログラムの対応を証明していない | 選択は「名前の有無」の 1 つだけである | 3 |
-| rootfs、capability の処理を新しい構造に移していない | 命令を足す形になる | 3 |
+| rootfs の処理を新しい構造に移していない | 命令を足す形になる | 3 |
 | `kill` と `delete` のときの pid の取り違え | 起動のプログラムの外にある。pidfd と開始時刻で防ぐ | 5 |
 | Mount Namespace が Linux Model に無い | Linux Model の拡張で、Runtime Model は変わらない | 6 |

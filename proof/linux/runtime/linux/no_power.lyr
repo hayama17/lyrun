@@ -1,33 +1,72 @@
-// What the capset of lock_down leaves to a user who is not root, whatever it had.
-let env.core.(bool.(bool, false), proof.(refl))
+// What the capset of lock_down leaves to the child, whatever it had.
+let env.core.(bool.(bool, false, true), proof.(refl))
 
 let env.package.(
-  model.objects.(capability, credential, task_object),
+  model.access.(required_capabilities_covered),
+  model.objects.(
+    capability, credential, setfcap, setpcap, setuid, sys_admin, sys_ptrace,
+    task_object,
+  ),
   model.privileges.(credentials_after_capset, forbid_new_privileges, task_after_prctl),
   model.syscalls.(replace_task_credentials),
-  runtime.linux.calls.(nothing_at_all),
+  runtime.linux.calls.(no_more_than),
   theorems.ready.(is_ready),
 )
 
-let {pub} nothing_is_left :
-  ∀ (who : credential) (c : capability) ->
+let env.std.proof.truth.(and, together, when_true)
+
+let {pub} no_more_is_left :
+  ∀ (limit : capability -> bool) (who : credential) (c : capability) ->
     (
-      permitted   : (credentials_after_capset who nothing_at_all).permitted   c = false,
-      effective   : (credentials_after_capset who nothing_at_all).effective   c = false,
-      inheritable : (credentials_after_capset who nothing_at_all).inheritable c = false,
+      permitted : (
+        credentials_after_capset who (no_more_than limit)
+      ).permitted c = limit c,
+      effective : (
+        credentials_after_capset who (no_more_than limit)
+      ).effective c = limit c,
+      inheritable : (
+        credentials_after_capset who (no_more_than limit)
+      ).inheritable c = false,
     ) :=
   opaque
-    | who c -> (permitted := refl, effective := refl, inheritable := refl)
+    | limit who c -> (permitted := refl, effective := refl, inheritable := refl)
 
-// So the question before execve refuses none of them, whatever the limit is.
-let {pub} a_user_is_ready :
+// So the question before execve does not refuse the child that lock_down has left.
+let {pub} the_child_is_limited :
   ∀ (limit : capability -> bool) (o : task_object) ->
     is_ready limit (
       task_after_prctl (
         replace_task_credentials o (
-          credentials_after_capset o.credential nothing_at_all
+          credentials_after_capset o.credential (no_more_than limit)
         )
       ) forbid_new_privileges
     ) :=
   opaque
-    | limit o -> (bound := refl, fits := refl)
+    | limit o -> (bound := refl, fits := fits_itself limit)
+
+let fits_itself :
+  ∀ (limit : capability -> bool) -> required_capabilities_covered limit limit = true :=
+  opaque
+    | limit ->
+      together (and (asks (limit sys_admin)) (asks (limit sys_ptrace))) (
+        and (asks (limit setuid)) (and (asks (limit setfcap)) (asks (limit setpcap)))
+      ) (
+        together (asks (limit sys_admin)) (asks (limit sys_ptrace)) (
+          one_fits (limit sys_admin)
+        ) (one_fits (limit sys_ptrace))
+      ) (
+        together (asks (limit setuid)) (
+          and (asks (limit setfcap)) (asks (limit setpcap))
+        ) (one_fits (limit setuid)) (
+          together (asks (limit setfcap)) (asks (limit setpcap)) (
+            one_fits (limit setfcap)
+          ) (one_fits (limit setpcap))
+        )
+      )
+
+let asks : bool -> bool :=
+  | one -> when_true one one true
+
+let one_fits : ∀ (one : bool) -> asks one = true := opaque
+  | true  -> refl
+  | false -> refl

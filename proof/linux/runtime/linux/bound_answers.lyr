@@ -7,8 +7,8 @@ let env.package.(
   model.table.(some),
   runtime.decisions.limited_run.(compares_sets, yes_is_ready),
   runtime.call_by_call.(may_i_run),
-  runtime.linux.answers.(closed_answers, answers, comparing, limit_of),
-  runtime.linux.calls.(settings),
+  runtime.linux.answers.(closed_answers, answers, comparing),
+  runtime.linux.calls.(limit_of, settings),
   runtime.linux.calls_stay.(bounds_who_runs),
 )
 

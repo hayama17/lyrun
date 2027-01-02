@@ -8,7 +8,7 @@ let env.core.(
 let env.std.proof.truth.(and)
 
 let env.package.(
-  model.objects.(fd, task_id),
+  model.objects.(capability, fd, task_id),
   model.operations.(apply_operations),
   model.state.(linux_state),
   model.syscalls.(evaluate_syscall, syscall_result),
@@ -23,9 +23,11 @@ let env.package.(
 
 // The user 5 outside is root inside.
 let wanted : settings := (
-  separate := everything,
-  uid      := 0,
-  uid_line := (inside := 0, outside := 5, count := 1),
+  separate     := everything,
+  uid          := 0,
+  uid_line     := (inside := 0, outside := 5, count := 1),
+  capabilities :=
+    | (c : capability) -> true,
 )
 
 // lyrun goes on also if a close fails, so any descriptor will do.

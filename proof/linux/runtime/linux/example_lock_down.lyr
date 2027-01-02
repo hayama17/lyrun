@@ -1,11 +1,11 @@
 // Why lock_down drops the capabilities by itself: the child of root may be another user
 // inside from the start, and then setresuid changes nothing.
-let env.core.(bool.(true), proof.(refl))
+let env.core.(bool.(false, true), proof.(refl))
 
 let env.package.(
   examples.access_state.(open_world),
   examples.booted.(acting),
-  model.objects.(sys_admin, task, user, userns),
+  model.objects.(capability, sys_admin, task, user, userns),
   model.privileges.(credentials_after_setresuid),
   model.state.(linux_state),
   model.uid_maps.(last_line, uid_map),
@@ -24,9 +24,11 @@ let one_user : uid_map := last_line (inside := 1, outside := 0, count := 1)
 let mapped : linux_state := put_uid_map after_clone (userns 1) one_user
 
 let wanted : settings := (
-  separate := everything,
-  uid      := 1,
-  uid_line := (inside := 1, outside := 0, count := 1),
+  separate     := everything,
+  uid          := 1,
+  uid_line     := (inside := 1, outside := 0, count := 1),
+  capabilities :=
+    | (c : capability) -> false,
 )
 
 let {pub} setresuid_alone_leaves_them :

@@ -17,7 +17,7 @@ let told : str -> string / state, alloc, diverge, fail oom :=
       let name := match ref r.hostname with
         | some n -> string.view n
         | none   -> "-";
-      "${name}, flags ${r.flags}, maps ${r.uid_map} and ${r.gid_map}, runs as ${r.uid} ${r.gid}, ${list.size r.args} args, ${list.size r.env} env, in ${r.cwd}"
+      "${name}, flags ${r.flags}, maps ${r.uid_map} and ${r.gid_map}, runs as ${r.uid} ${r.gid} with ${r.capabilities}, ${list.size r.args} args, ${list.size r.env} env, in ${r.cwd}"
     )
 
 let config : str -> str -> str -> string / state, alloc, diverge, fail oom :=
@@ -33,7 +33,7 @@ let main :=
     with it "a name and two arguments"
       expect (
         told (string.view (config "\"hostname\":\"inside\"," args both))
-      ) "inside, flags 335544320, maps 0 5 9 and 0 6 9, runs as 0 0, 2 args, 0 env, in /"
+      ) "inside, flags 335544320, maps 0 5 9 and 0 6 9, runs as 0 0 with 0, 2 args, 0 env, in /"
     with it "a network and no name"
       expect (
         told (
@@ -43,11 +43,11 @@ let main :=
               "\"namespaces\":[{\"type\":\"network\"},{\"type\":\"user\"}],"
           )
         )
-      ) "-, flags 1342177280, maps 0 5 9 and 0 6 9, runs as 0 0, 1 args, 1 env, in /"
+      ) "-, flags 1342177280, maps 0 5 9 and 0 6 9, runs as 0 0 with 0, 1 args, 1 env, in /"
     with it "names of a later version"
       expect (
         told (string.view (config "\"new_in_1.9\":1,\"mounts\":[]," args both))
-      ) "-, flags 335544320, maps 0 5 9 and 0 6 9, runs as 0 0, 2 args, 0 env, in /"
+      ) "-, flags 335544320, maps 0 5 9 and 0 6 9, runs as 0 0 with 0, 2 args, 0 env, in /"
     with it "a name without uts"
       expect (
         told (
@@ -118,6 +118,50 @@ let main :=
       expect (
         told (string.view (config "" "\"terminal\":true,\"args\":[\"/bin/sh\"]," both))
       ) "/process/terminal is not supported"
+    with it "the first and the last capability"
+      expect (
+        told (
+          string.view (
+            config
+              ""
+              "\"capabilities\":{\"bounding\":[\"CAP_CHOWN\",\"CAP_CHECKPOINT_RESTORE\",\"CAP_CHOWN\"],\"effective\":[\"CAP_CHOWN\",\"CAP_CHECKPOINT_RESTORE\",\"CAP_CHOWN\"],\"permitted\":[\"CAP_CHOWN\",\"CAP_CHECKPOINT_RESTORE\",\"CAP_CHOWN\"]},\"args\":[\"/bin/sh\"],"
+              both
+          )
+        )
+      ) "-, flags 335544320, maps 0 5 9 and 0 6 9, runs as 0 0 with 1099511627777, 1 args, 0 env, in /"
+    with it "a capability that Linux has not"
+      expect (
+        told (
+          string.view (
+            config
+              ""
+              "\"capabilities\":{\"bounding\":[\"CAP_ALL\"],\"effective\":[\"CAP_ALL\"],\"permitted\":[\"CAP_ALL\"]},\"args\":[\"/bin/sh\"],"
+              both
+          )
+        )
+      ) "a capability of this name is not known"
+    with it "sets that differ"
+      expect (
+        told (
+          string.view (
+            config
+              ""
+              "\"capabilities\":{\"bounding\":[\"CAP_KILL\"]},\"args\":[\"/bin/sh\"],"
+              both
+          )
+        )
+      ) "/process/capabilities has sets that differ, and that is not supported"
+    with it "an ambient capability"
+      expect (
+        told (
+          string.view (
+            config
+              ""
+              "\"capabilities\":{\"bounding\":[\"CAP_KILL\"],\"effective\":[\"CAP_KILL\"],\"permitted\":[\"CAP_KILL\"],\"ambient\":[\"CAP_KILL\"]},\"args\":[\"/bin/sh\"],"
+              both
+          )
+        )
+      ) "/process/capabilities has an inheritable or an ambient one, and that is not supported"
     with it "no JSON"
       expect (told "{") "ends too early at offset 1"
     with it "nothing in it"

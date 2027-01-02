@@ -12,8 +12,10 @@ let env.package.(
   model.table.(some),
   runtime.call_by_call.(call_list, in_calls, planned_call, then_call),
   runtime.decisions.limited_run.(compares_sets),
-  runtime.linux.answers.(answers, comparing, limit_of),
-  runtime.linux.calls.(ends_now, its_calls, makes_call, outsider_calls, settings),
+  runtime.linux.answers.(answers, comparing),
+  runtime.linux.calls.(
+    limit_of, ends_now, its_calls, makes_call, outsider_calls, settings,
+  ),
   runtime.linux.looked_back.(looked_back),
   runtime.linux.lyrun_runs.(closed_run, lyrun_runs),
   runtime.linux.meaning.(renames),

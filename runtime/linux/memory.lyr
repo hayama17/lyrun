@@ -61,6 +61,12 @@ let {pub} text_at : str -> u64 / unsafe, diverge :=
     p
   )
 
+let {pub} put_number : u64 -> u64 -> () / unsafe, diverge :=
+  | p n -> (
+    let at := u64.bytes_le n;
+    put_bytes p at[0..8] 0
+  )
+
 let put_bytes : u64 -> ref (slice u8) -> u32 -> () / unsafe, diverge :=
   | p b i when i < slice.len b -> (
     put_byte (p + u64 i) b[i];
@@ -78,7 +84,6 @@ let {pub} texts_at : ref (list string) -> u64 / unsafe, diverge :=
 let put_texts : u64 -> ref (list string) -> () / unsafe, diverge :=
   | _ nil -> ()
   | p (cons (x, later)) -> (
-    let at := u64.bytes_le (text_at (string.view x));
-    put_bytes p at[0..8] 0;
+    put_number p (text_at (string.view x));
     put_texts (p + 8) later
   )

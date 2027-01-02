@@ -1,5 +1,6 @@
 // The setresuid of lock_down is the gate of the one user that the child is from then on.
 let env.core.(
+  bool.(bool, false, true),
   num.(nat),
   proof.(refl),
   universe.(type),
@@ -9,7 +10,10 @@ let env.std.proof.(path.(symm), truth.(by_case, carry, either, left, right))
 
 let env.package.(
   model.history.(at_start, call_transition, reachable, syscall_transition),
-  model.objects.(active, task_id, task_object),
+  model.objects.(
+    active, capability, setfcap, setpcap, setuid, sys_admin, sys_ptrace, task_id,
+    task_object,
+  ),
   model.state.(linux_state),
   model.syscalls.(setresuid, success, syscall, syscall_outcome),
   model.table.(has_entry, some),
@@ -20,7 +24,10 @@ let env.package.(
   runtime.call_by_call.(as_it_is, call_list, is_enough, planned_call, question),
   runtime.decisions.space_stays.(still_there),
   runtime.linux.became_user.(has_become_the_user, it_still_means),
-  runtime.linux.calls.(calls_of, is_planned, its_calls, makes_call, settings),
+  runtime.linux.calls.(
+    becomes_it_and_no_more, calls_of, drops_unless, is_planned, its_calls, makes_call,
+    settings,
+  ),
   runtime.linux.from_then_on.(gives_it),
   runtime.linux.users_gate.(its_user_namespace_is_there),
   runtime.permit.(child_process),
@@ -78,7 +85,7 @@ let lock_down_has_it :
                 carry (
                   | (x : instruction) ->
                     is_ahead (becomes_it wanted.uid) (calls_of wanted h.d child x)
-                ) (symm it) (left refl)
+                ) (symm it) (it_is_ahead wanted)
               )
             )
         ) (
@@ -142,3 +149,67 @@ let it_is_there :
         its_user_namespace_is_there a.now t o (
           reachable_preserves_well_formed start a.now whole a.past
         ) here
+
+let it_is_ahead :
+  ∀ (wanted : settings) ->
+    is_ahead (becomes_it wanted.uid) (
+      drops_unless (wanted.capabilities sys_admin) sys_admin (
+        drops_unless (wanted.capabilities sys_ptrace) sys_ptrace (
+          drops_unless (wanted.capabilities setuid) setuid (
+            drops_unless (wanted.capabilities setfcap) setfcap (
+              drops_unless (wanted.capabilities setpcap) setpcap (
+                becomes_it_and_no_more wanted
+              )
+            )
+          )
+        )
+      )
+    ) :=
+  opaque
+    | wanted ->
+      still_ahead wanted.uid (wanted.capabilities sys_admin) sys_admin (
+        drops_unless (wanted.capabilities sys_ptrace) sys_ptrace (
+          drops_unless (wanted.capabilities setuid) setuid (
+            drops_unless (wanted.capabilities setfcap) setfcap (
+              drops_unless (wanted.capabilities setpcap) setpcap (
+                becomes_it_and_no_more wanted
+              )
+            )
+          )
+        )
+      ) (
+        still_ahead wanted.uid (wanted.capabilities sys_ptrace) sys_ptrace (
+          drops_unless (wanted.capabilities setuid) setuid (
+            drops_unless (wanted.capabilities setfcap) setfcap (
+              drops_unless (wanted.capabilities setpcap) setpcap (
+                becomes_it_and_no_more wanted
+              )
+            )
+          )
+        ) (
+          still_ahead wanted.uid (wanted.capabilities setuid) setuid (
+            drops_unless (wanted.capabilities setfcap) setfcap (
+              drops_unless (wanted.capabilities setpcap) setpcap (
+                becomes_it_and_no_more wanted
+              )
+            )
+          ) (
+            still_ahead wanted.uid (wanted.capabilities setfcap) setfcap (
+              drops_unless (wanted.capabilities setpcap) setpcap (
+                becomes_it_and_no_more wanted
+              )
+            ) (
+              still_ahead wanted.uid (wanted.capabilities setpcap) setpcap (
+                becomes_it_and_no_more wanted
+              ) (left refl)
+            )
+          )
+        )
+      )
+
+let still_ahead :
+  ∀ (uid : nat) (keeps : bool) (c : capability) (rest : call_list) ->
+    is_ahead (becomes_it uid) rest ->
+    is_ahead (becomes_it uid) (drops_unless keeps c rest) := opaque
+      | _ true _ _ h  -> h
+      | _ false _ _ h -> right h

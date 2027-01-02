@@ -24,7 +24,7 @@ let env.package.(
   linux.trouble.(ended_early, not_its_own, not_my_part, of_linux, other_users, trouble),
   child.program.(execve),
   child.user.(
-    are_they_right, become, drop_capabilities, go_to, no_new_privs, right_users,
+    are_they_right, become, bound_by, go_to, keep_only, no_new_privs, right_users,
   ),
 )
 let env.deps.linux.runtime.programs.(
@@ -91,25 +91,21 @@ let {pub} told : ear -> () / unsafe, diverge, fail trouble :=
     | some _ -> ()
     | none   -> fail ended_early
 
-// shortcut: root keeps every capability and no inherited descriptor is closed, until stage 3
-// of docs/runtime-plan.md.
+// shortcut: no inherited descriptor is closed, until stage 3 of docs/runtime-plan.md.
 let locked : right_users -> ref request -> () / unsafe, diverge, fail trouble :=
   | given r -> (
     restore_sigpipe ();
+    bound_by r.capabilities;
     become given r.uid r.gid;
-    match limit_of r with
-      | 0 -> drop_capabilities ()
-      | _ -> ();
+    keep_only (limit_of r);
     go_to (string.view r.cwd);
     no_new_privs ()
   )
 
-// A bit for each capability that the program may have.
-// shortcut: root may have all of them, until stage 3 of docs/runtime-plan.md reads them
-// from config.json.
+// Only root can have some at execve, see limit_of in proof/linux/runtime/linux/calls.lyr.
 let limit_of : ref request -> u64 :=
   | r -> match r.uid with
-    | 0 -> 0xffffffffffffffff
+    | 0 -> r.capabilities
     | _ -> 0
 
 let run_it : ref launch -> () / unsafe, diverge, fail trouble :=

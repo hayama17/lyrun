@@ -23,7 +23,7 @@ let env.package.(
   runtime.call_by_call.(are_my_users_right, may_i_run, question),
   runtime.decisions.asked_users.(is_shown, says_yes),
   runtime.decisions.limited_run.(looks_at_itself),
-  runtime.linux.calls.(settings),
+  runtime.linux.calls.(limit_of, settings),
 )
 
 // How the runtime compares two numbers, and two sets of capabilities.
@@ -31,13 +31,6 @@ let {pub} comparing : type 0 := (
   numbers : nat -> nat -> bool,
   sets    : (capability -> bool) -> (capability -> bool) -> bool,
 )
-
-// shortcut: root may keep every capability, until stage 3 of docs/runtime-plan.md reads
-// them from config.json.
-let {pub} limit_of : settings -> capability -> bool :=
-  | wanted c -> match wanted.uid with
-    | 0 -> true
-    | _ -> false
 
 // What each yes stands for, closed for the same reason as in lyrun_runs.lyr.
 let {pub} closed_answers :

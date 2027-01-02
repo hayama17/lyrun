@@ -72,7 +72,7 @@ refuse() {
   turn; refuse "an instruction that breaks off does what it likes" runtime/call_by_call '/^let {pub} breaks_off :/,/^$/s/makes w c (failed why) a b/0 = 0/' runtime/proofs/calls_are_a_run broken_off &
   turn; refuse "a killed process does what it likes" runtime/linux/calls '/^let {pub} ends_now :/,/^$/s/call_transition t exit success a.now b.now/0 = 0/' runtime/linux/each_goes_on the_dying_go_on &
   turn; refuse "the look is from another run" runtime/linux/looked_back '/^let {pub} looked_back :/,/^$/s/reachable start before/0 = 0/' runtime/linux/law_looking_back linux_looks_back &
-  turn; refuse "lock_down leaves a user its capabilities" runtime/linux/calls '/^let {pub} nothing_at_all :/,/^)/s/-> false/-> true/' runtime/linux/no_power nothing_is_left &
+  turn; refuse "lock_down leaves a user its capabilities" runtime/linux/calls '/^let {pub} no_more_than :/,/^$/s/permitted   := limit/permitted   := | (c : capability) -> true/' runtime/linux/no_power no_more_is_left &
   turn; refuse "nobody asks who is meant outside" runtime/decisions/users 's/(same outside_now outside)/(same count_now count)/' runtime/decisions/asked_users yes_is_right &
   turn; refuse "one right number is enough" runtime/decisions/users 's/both (same inside_now inside)/both (same count_now count)/' runtime/decisions/asked_users yes_is_right &
   turn; refuse "what the file shows is not the map" runtime/decisions/asked_users 's/same  : now.uid_maps u = uid_map_in_the_kernel now u lines/same  : 0 = 0/' runtime/decisions/asked_users a_yes_lasts &
@@ -81,7 +81,7 @@ refuse() {
   turn; refuse "nobody asks for the limit" runtime/decisions/run 's/both bound (fits held limit)/both bound bound/' runtime/decisions/limited_run ready_is_yes &
   turn; refuse "the child shares the namespaces of the host" runtime/linux/starts 's/new_namespace      := separate/new_namespace      := | (k : namespace_kind) -> false/;s/bool.(bool, true)/bool.(bool, false, true)/' runtime/linux/spawn fits &
   turn; refuse "the program runs without the last question" runtime/linux/calls 's/after_a_yes (asked := may_i_run, next := execve)/as_it_is execve/' runtime/linux/asks_to_run at_run_it_asked &
-  turn; refuse "the child becomes another user than the asked one" runtime/linux/calls 's/setresuid wanted.uid/setresuid 0/' runtime/linux/calls_stay every_list_stays &
+  turn; refuse "the child becomes another user than the asked one" runtime/linux/calls 's/setresuid wanted.uid/setresuid 0/' runtime/linux/calls_stay locking_down_stays &
   turn; refuse "the child goes on without a look at the numbers" runtime/linux/calls 's/after_a_yes (asked := are_my_users_right, next := open_other false)/as_it_is (open_other false)/' runtime/linux/users_gate hear_mapped_has_the_gate &
   turn; refuse "the task itself goes on after its look" proofs/calls/other_tasks '/^let {pub} by_another :/,/^$/s/other : x = t -> 1 ≤ 0/other : 0 = 0/' proofs/calls/other_tasks another_call_keeps &
   turn; bash records/check.sh &

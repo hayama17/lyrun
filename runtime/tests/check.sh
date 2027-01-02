@@ -64,6 +64,7 @@ root without it: 200
 a user without capabilities: 7
 a user without no_new_privs: 200
 a user with capabilities: 200
+root with one too many: 200
 value ()
 END
 }

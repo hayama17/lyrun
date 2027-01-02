@@ -1,7 +1,7 @@
 // What lyrun takes from a config.json. Everything of the OCI specification that it cannot do
 // is refused with a reason, and names that the specification does not have are ignored.
 let env.core.(
-  bool.(bool, false, true),
+  bool.(bool, decide_bool, false, true),
   effect.(attempt, effect, fail),
   failure.(oom),
   mem.(alloc, ref),
@@ -25,9 +25,11 @@ let {pub} request := (
   gid_map  : string,
   uid      : u32,
   gid      : u32,
-  args     : list string,
-  env      : list string,
-  cwd      : string,
+  // A bit for each that the program may have.
+  capabilities : u64,
+  args         : list string,
+  env          : list string,
+  cwd          : string,
 )
 
 // Why a config is refused.
@@ -52,7 +54,7 @@ let unsupported := """
   /linux/memoryPolicy /linux/mountLabel /linux/netDevices /linux/personality
   /linux/readonlyPaths /linux/resources /linux/rootfsPropagation /linux/seccomp
   /linux/sysctl /linux/timeOffsets
-  /process/apparmorProfile /process/capabilities /process/execCPUAffinity
+  /process/apparmorProfile /process/execCPUAffinity
   /process/ioPriority /process/oomScoreAdj /process/rlimits /process/scheduler
   /process/selinuxLabel /process/terminal
   /process/user/additionalGids /process/user/umask
@@ -94,14 +96,15 @@ let from_json : ref json -> request / may_refuse :=
     request (
       hostname := name_of uts c,
       // The user namespace is always there.
-      flags   := 0x10000000 + u64 uts * 0x4000000 + u64 net * 0x40000000,
-      uid_map := the_map    "/linux/uidMappings" c,
-      gid_map := the_map    "/linux/gidMappings" c,
-      uid     := the_number "/process/user/uid"  c,
-      gid     := the_number "/process/user/gid"  c,
-      args    := the_args (the_items "/process/args" c),
-      env     := the_env c,
-      cwd     := a_path "/process/cwd" (the_text "/process/cwd" c),
+      flags        := 0x10000000 + u64 uts * 0x4000000 + u64 net * 0x40000000,
+      uid_map      := the_map    "/linux/uidMappings" c,
+      gid_map      := the_map    "/linux/gidMappings" c,
+      uid          := the_number "/process/user/uid"  c,
+      gid          := the_number "/process/user/gid"  c,
+      capabilities := the_capabilities c,
+      args         := the_args (the_items "/process/args" c),
+      env          := the_env c,
+      cwd          := a_path "/process/cwd" (the_text "/process/cwd" c),
     )
   )
 
@@ -158,6 +161,64 @@ let the_map : str -> ref json -> string / may_refuse :=
     | cons (m, nil) ->
       "${the_number "/containerID" m} ${the_number "/hostID" m} ${the_number "/size" m}"
     | _             -> no name "has not one line"
+
+// A config without them gets none. Root would keep all of them if nobody said so.
+let the_capabilities : ref json -> u64 / may_refuse :=
+  | c -> match json.find "/process/capabilities" c with
+    | none      -> 0
+    | some null -> 0
+    | some sets -> (
+      let bounding  := a_set "bounding"  sets;
+      let effective := a_set "effective" sets;
+      let permitted := a_set "permitted" sets;
+      match decide_bool (effective = bounding ∧ permitted = bounding) with
+        | true  -> ()
+        | false ->
+          no "/process/capabilities" "has sets that differ, and that is not supported";
+      // With these a program could get some at a later execve.
+      match (a_set "inheritable" sets, a_set "ambient" sets) with
+        | (0, 0) -> bounding
+        | _ ->
+          no
+            "/process/capabilities"
+            "has an inheritable or an ambient one, and that is not supported"
+    )
+
+let a_set : str -> ref json -> u64 / may_refuse :=
+  | name sets -> match json.member name sets with
+    | none            -> 0
+    | some null       -> 0
+    | some (items xs) -> bits_of xs
+    | _               -> no "/process/capabilities" "has a set that is no list"
+
+let bits_of : ref (list json) -> u64 / may_refuse :=
+  | nil                 -> 0
+  | cons (text t, rest) -> (bit_of (string.view t) | bits_of rest)
+  | _                   -> no "/process/capabilities" "has something that is no text"
+
+let bit_of : str -> u64 / may_refuse :=
+  | name -> (
+    let (_, found) := words (
+      | (bit : u64, found : u64) (one : str) -> match decide_bool (one = name) with
+        | true  -> (bit << 1, bit)
+        | false -> (bit << 1, found)
+    ) (1, 0) in_their_order;
+    match found with
+      | 0 -> no "a capability" "of this name is not known"
+      | _ -> found
+  )
+
+// The place of a name is its number, see include/uapi/linux/capability.h of Linux 6.12.
+let in_their_order := """
+  CAP_CHOWN CAP_DAC_OVERRIDE CAP_DAC_READ_SEARCH CAP_FOWNER CAP_FSETID CAP_KILL
+  CAP_SETGID CAP_SETUID CAP_SETPCAP CAP_LINUX_IMMUTABLE CAP_NET_BIND_SERVICE
+  CAP_NET_BROADCAST CAP_NET_ADMIN CAP_NET_RAW CAP_IPC_LOCK CAP_IPC_OWNER
+  CAP_SYS_MODULE CAP_SYS_RAWIO CAP_SYS_CHROOT CAP_SYS_PTRACE CAP_SYS_PACCT
+  CAP_SYS_ADMIN CAP_SYS_BOOT CAP_SYS_NICE CAP_SYS_RESOURCE CAP_SYS_TIME
+  CAP_SYS_TTY_CONFIG CAP_MKNOD CAP_LEASE CAP_AUDIT_WRITE CAP_AUDIT_CONTROL
+  CAP_SETFCAP CAP_MAC_OVERRIDE CAP_MAC_ADMIN CAP_SYSLOG CAP_WAKE_ALARM
+  CAP_BLOCK_SUSPEND CAP_AUDIT_READ CAP_PERFMON CAP_BPF CAP_CHECKPOINT_RESTORE
+  """
 
 let the_args : ref (list json) -> list string / may_refuse :=
   | xs -> match xs with

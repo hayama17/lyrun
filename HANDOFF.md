@@ -43,7 +43,7 @@ delete --force ID      # 2 回目。コンテナはもう無いが、runc は 0 
 `docs/probe/config.json` は、そのとき `ctr` が作った設定。今の lyrun と違う点は次のとおり。
 
 - user namespace が無い。今の lyrun は、設定に無ければ断る
-- capability を 14 個残す。今の lyrun は、capability の指定をまだ扱わない
+- capability を 14 個残す。lyrun は、`bounding`、`effective`、`permitted` が同じ指定だけを受け付ける
 - マウントが 7 個ある。ほかに `maskedPaths`、`readonlyPaths`、`rlimits` も指定される
 - `cgroupsPath` と、device と cpu の制限がある
 

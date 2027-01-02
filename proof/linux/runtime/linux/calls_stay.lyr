@@ -1,7 +1,7 @@
 // No instruction has unshare or setns in its list, so a process of lyrun stays in the user
 // namespace that it has. It becomes no user but the one of the config.
 let env.core.(
-  bool.(true),
+  bool.(bool, false, true),
   num.(nat),
   proof.(elim, refl),
   universe.(type),
@@ -11,8 +11,10 @@ let env.std.proof.(path.(symm), truth.(by_case, carry, either))
 
 let env.package.(
   model.history.(reachable),
-  model.objects.(active, task_id, task_object),
-  model.privileges.(forbid_new_privileges),
+  model.objects.(
+    active, capability, setfcap, setpcap, setuid, sys_admin, sys_ptrace, task_id,
+    task_object,
+  ),
   model.state.(linux_state),
   model.syscalls.(
     capset, clone, close, execve, exit, open_namespace, open_other, prctl, sethostname,
@@ -24,7 +26,10 @@ let env.package.(
     after_a_yes, as_it_is, call_list, if_it_can, may_i_run, no_call, open_my_namespace,
     planned_call, question, then_call, write_the_map_of_the_child,
   ),
-  runtime.linux.calls.(calls_of, clears_up, closed, drops_for, is_planned, settings),
+  runtime.linux.calls.(
+    becomes_it_and_no_more, calls_of, clears_up, closed, drops_unless, is_planned,
+    settings,
+  ),
   runtime.permit.(child_process),
   runtime.program.(child, creator, role, starter),
   runtime.programs.(
@@ -99,7 +104,7 @@ let {pub} every_list_stays :
       | _ _ _ say_ready        -> refl
       | _ _ _ hear_published   -> refl
       | _ _ _ take_permit      -> refl
-      | wanted _ _ lock_down   -> locking_down_stays wanted.uid
+      | wanted _ _ lock_down   -> locking_down_stays wanted
       | _ _ _ run              -> (refl, refl)
       | _ _ _ find_child       -> (refl, (refl, refl))
       | _ _ _ claim_permit     -> refl
@@ -114,35 +119,67 @@ let clearing_stays :
     | _ _ starter -> refl
 
 let locking_down_stays :
-  ∀ (uid : nat) ->
-    (
-      uid = uid,
-      all_stay uid (
-        drops_for uid (then_call (as_it_is (prctl forbid_new_privileges), no_call))
-      ),
+  ∀ (wanted : settings) ->
+    all_stay wanted.uid (
+      drops_unless (wanted.capabilities sys_admin) sys_admin (
+        drops_unless (wanted.capabilities sys_ptrace) sys_ptrace (
+          drops_unless (wanted.capabilities setuid) setuid (
+            drops_unless (wanted.capabilities setfcap) setfcap (
+              drops_unless (wanted.capabilities setpcap) setpcap (
+                becomes_it_and_no_more wanted
+              )
+            )
+          )
+        )
+      )
     ) :=
   opaque
-    | uid -> (refl, dropping_stays uid uid)
+    | wanted ->
+      a_drop_stays wanted.uid (wanted.capabilities sys_admin) sys_admin (
+        drops_unless (wanted.capabilities sys_ptrace) sys_ptrace (
+          drops_unless (wanted.capabilities setuid) setuid (
+            drops_unless (wanted.capabilities setfcap) setfcap (
+              drops_unless (wanted.capabilities setpcap) setpcap (
+                becomes_it_and_no_more wanted
+              )
+            )
+          )
+        )
+      ) (
+        a_drop_stays wanted.uid (wanted.capabilities sys_ptrace) sys_ptrace (
+          drops_unless (wanted.capabilities setuid) setuid (
+            drops_unless (wanted.capabilities setfcap) setfcap (
+              drops_unless (wanted.capabilities setpcap) setpcap (
+                becomes_it_and_no_more wanted
+              )
+            )
+          )
+        ) (
+          a_drop_stays wanted.uid (wanted.capabilities setuid) setuid (
+            drops_unless (wanted.capabilities setfcap) setfcap (
+              drops_unless (wanted.capabilities setpcap) setpcap (
+                becomes_it_and_no_more wanted
+              )
+            )
+          ) (
+            a_drop_stays wanted.uid (wanted.capabilities setfcap) setfcap (
+              drops_unless (wanted.capabilities setpcap) setpcap (
+                becomes_it_and_no_more wanted
+              )
+            ) (
+              a_drop_stays wanted.uid (wanted.capabilities setpcap) setpcap (
+                becomes_it_and_no_more wanted
+              ) ((refl, (refl, (refl, refl))))
+            )
+          )
+        )
+      )
 
-let dropping_stays :
-  ∀ (uid who : nat) ->
-    all_stay uid (
-      drops_for who (then_call (as_it_is (prctl forbid_new_privileges), no_call))
-    ) :=
-  opaque
-    | uid who ->
-      elim (
-        | (who : nat) ->
-          all_stay uid (
-            drops_for who (then_call (as_it_is (prctl forbid_new_privileges), no_call))
-          )
-      ) (refl, refl) (
-        | (n : nat) (
-          r : all_stay uid (
-            drops_for n (then_call (as_it_is (prctl forbid_new_privileges), no_call))
-          )
-        ) -> (refl, (refl, refl))
-      ) who
+let a_drop_stays :
+  ∀ (uid : nat) (keeps : bool) (c : capability) (rest : call_list) ->
+    all_stay uid rest -> all_stay uid (drops_unless keeps c rest) := opaque
+      | _ true _ _ h  -> h
+      | _ false _ _ h -> (refl, h)
 
 let {pub} its_rest_stays :
   ∀ (uid : nat) (rest all : call_list) ->

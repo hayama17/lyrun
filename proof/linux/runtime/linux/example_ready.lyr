@@ -7,7 +7,7 @@ let env.package.(
   model.state.(id_used, the_user_namespace),
   proofs.launch.given.(new_root),
   examples.booted.(booted),
-  model.objects.(namespace_kind, network, task, userns, uts),
+  model.objects.(capability, namespace_kind, network, task, userns, uts),
   runtime.linux.calls.(settings),
   runtime.linux.container_ready.(container_ready),
   runtime.linux.example_states.(after_lock_down, the_child),
@@ -15,9 +15,11 @@ let env.package.(
 )
 
 let wanted : settings := (
-  separate := everything,
-  uid      := 0,
-  uid_line := (inside := 0, outside := 5, count := 1),
+  separate     := everything,
+  uid          := 0,
+  uid_line     := (inside := 0, outside := 5, count := 1),
+  capabilities :=
+    | (c : capability) -> true,
 )
 
 let {pub} the_child_is_ready : container_ready wanted booted after_lock_down (task 1) :=

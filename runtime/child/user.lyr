@@ -14,7 +14,7 @@ let env.core.(
 let env.std.(fs, list.(cons, list, nil), text.(words))
 let env.package.(
   linux.abi.(linux),
-  linux.memory.(number_in, put_byte, room, text_at),
+  linux.memory.(number_in, put_byte, put_number, room, text_at),
   linux.trouble.(checked, done, no_memory, of_file, other_users, trouble),
 )
 let env.deps.linux.runtime.decisions.users.(is_the_line)
@@ -85,12 +85,34 @@ let {super} become : right_users -> u32 -> u32 -> () / unsafe, fail trouble :=
     done (i64 (c_setresuid uid uid uid))
   )
 
-// The change of the user does this only if it leaves the user 0 of the container. A child
-// that was another user from the start would keep every capability.
-let {super} drop_capabilities : () -> () / unsafe, fail trouble :=
-  | () -> (
-    // All three sets are empty, and with the inheritable one Linux empties the ambient one.
-    done (i64 (c_capset (version_3 ()) (room 24)))
+// Needs a power that the change of the user may take away, so it comes before become. The
+// limit has a bit for each capability, and Linux has an error for a number that it has not.
+let {super} bound_by : u64 -> () / unsafe, diverge, fail trouble :=
+  | limit -> drop_from 0 limit
+
+// The lowest bit of asked is for the capability c.
+let drop_from : u64 -> u64 -> () / unsafe, diverge, fail trouble :=
+  | c asked -> match (0 ≤ c_prctl 23 c 0 0 0, asked & 1) with
+    | (false, _) -> ()
+    | (_, 1)     -> drop_from (c + 1) (asked >> 1)
+    | _ -> (
+      done (i64 (c_prctl 24 c 0 0 0));
+      drop_from (c + 1) (asked >> 1)
+    )
+
+// The change of the user empties the sets only if it leaves the user 0 of the container. A
+// child that was another user from the start would keep every capability.
+let {super} keep_only : u64 -> () / unsafe, diverge, fail trouble :=
+  | limit -> (
+    let low  := limit & 0xffffffff;
+    let high := limit >> 32;
+    // Two records of effective, permitted and inheritable, four bytes each: first the low
+    // bits, then the high ones. With an empty inheritable set Linux empties the ambient one.
+    let sets := room 24;
+    put_number sets (low | (low << 32));
+    put_number (sets + 8) (high << 32);
+    put_number (sets + 16) high;
+    done (i64 (c_capset (version_3 ()) sets))
   )
 
 // Whether no_new_privs is on, and a bit for each capability that is permitted.
