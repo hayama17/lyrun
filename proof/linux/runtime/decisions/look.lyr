@@ -1,0 +1,289 @@
+// What may_rename says about one moment. That it stays so is another claim, in lasting.lyr.
+let env.core.(
+  bool.(bool, false, true),
+  proof.(elim, refl),
+  universe.(type),
+)
+
+let env.std.proof.(
+  path.(symm),
+  truth.(
+    absurd, and, by_case, carry, either, first, inverse, left, right, second, together,
+  ),
+)
+
+let env.package.(
+  model.container.(at_root, one_below, under),
+  model.objects.(
+    namespace, task_entry, task_id, task_object, user_namespace, user_namespace_id, uts,
+  ),
+  model.state.(linux_state),
+  model.table.(impossible, none, option, some, there_and),
+  runtime.decisions.rename.(may_rename),
+  runtime.present.(there_at),
+)
+
+let {pub} lives_in : linux_state -> task_id -> user_namespace_id -> type 0 :=
+  | now x u ->
+    there_and (
+      | (life : task_entry) ->
+        elim (| (life : task_entry) -> type 0) (
+          | (o : task_object) -> o.credential.user_namespace_id = u
+        ) (1 ≤ 0) life
+    ) (now.tasks x)
+
+let {pub} name_owned_by : linux_state -> task_id -> user_namespace_id -> type 0 :=
+  | now x u ->
+    there_and (
+      | (life : task_entry) ->
+        elim (| (life : task_entry) -> type 0) (
+          | (o : task_object) ->
+            there_and (
+              | (s : namespace uts) -> s.owner_user_namespace_id = u
+            ) (now.namespaces uts (o.namespaces uts))
+        ) (1 ≤ 0) life
+    ) (now.tasks x)
+
+// At this moment the task has its name for itself: the name belongs to where the task is,
+// and the one who made the container is not in there. It does not matter how that came about.
+let {pub} own_name_now :
+  linux_state -> task_id -> user_namespace_id -> user_namespace_id -> type 0 :=
+  | now x maker own -> (
+    lives : lives_in now x own,
+    owns  : name_owned_by now x own,
+    apart : under now own maker -> 1 ≤ 0,
+  )
+
+// What is trusted of the names that the runtime compares: two are the same if and only if
+// they name one user namespace.
+let {pub} tells_apart :
+  ∀ {k : type 0} -> (k -> k -> bool) -> (user_namespace_id -> k) -> type 0 :=
+  | {k : type 0} (same : k -> k -> bool) (name : user_namespace_id -> k) -> (
+    only_one : ∀ (u v : user_namespace_id) -> same (name u) (name v) = true -> u = v,
+    itself   : ∀ (u : user_namespace_id) -> same (name u) (name u) = true,
+  )
+
+// NS_GET_PARENT shows a task the parent of a user namespace only if that parent is where
+// the task is, or under it.
+let {pub} parent_is_shown :
+  linux_state -> user_namespace_id -> user_namespace_id -> type 0 :=
+  | now own u ->
+    there_and (
+      | (o : user_namespace) ->
+        there_and (| (p : user_namespace_id) -> under now own p) o.parent
+    ) (now.user_namespaces u)
+
+// What the task saw, and that may_rename said yes to it.
+let {pub} said_yes :
+  ∀ {k : type 0} ->
+    (k -> k -> bool) -> (user_namespace_id -> k) -> user_namespace_id -> linux_state ->
+    task_id -> type 0 :=
+  | {k : type 0} (same : k -> k -> bool) (name : user_namespace_id -> k)
+    (maker : user_namespace_id) (now : linux_state) (x : task_id) -> (
+      own   : user_namespace_id,
+      owner : user_namespace_id,
+      below : bool,
+      lives : lives_in now x own,
+      owned : name_owned_by now x owner,
+      shown : parent_is_shown now own maker -> below = true,
+      yes   : may_rename same and inverse (name maker) (name own) (
+        name owner
+      ) below = true,
+    )
+
+let {pub} yes_is_right :
+  ∀ {k : type 0} (same : k -> k -> bool) (name : user_namespace_id -> k)
+      (maker : user_namespace_id) (now : linux_state) (x : task_id) ->
+    tells_apart same name ->
+    ∀ (h : said_yes same name maker now x) -> own_name_now now x maker h.own := opaque
+      | {k : type 0} (same : k -> k -> bool) (name : user_namespace_id -> k)
+        (maker : user_namespace_id) (now : linux_state) (x : task_id)
+        (apart : tells_apart same name) (h : said_yes same name maker now x) -> (
+          lives := h.lives,
+          owns  := carry (name_owned_by now x) (
+            yes_owns same name maker h.own h.owner h.below apart h.yes
+          ) h.owned,
+          apart :=
+            yes_sets_apart
+              same name maker h.own h.owner h.below now apart h.yes h.shown,
+        )
+
+let {pub} yes_owns :
+  ∀ {k : type 0} (same : k -> k -> bool) (name : user_namespace_id -> k)
+      (maker own owner : user_namespace_id) (below : bool) ->
+    tells_apart same name ->
+    may_rename same and inverse (name maker) (name own) (name owner) below = true ->
+    owner = own := opaque
+      | {k : type 0} (same : k -> k -> bool) (name : user_namespace_id -> k)
+        (maker own owner : user_namespace_id) (below : bool)
+        (apart : tells_apart same name) (
+          yes : may_rename same and inverse (name maker) (name own) (
+            name owner
+          ) below = true
+        ) ->
+          apart.only_one owner own (
+            second (inverse below) (same (name owner) (name own)) (
+              second (inverse (same (name own) (name maker))) (
+                and (inverse below) (same (name owner) (name own))
+              ) yes
+            )
+          )
+
+let {pub} yes_sets_apart :
+  ∀ {k : type 0} (same : k -> k -> bool) (name : user_namespace_id -> k)
+      (maker own owner : user_namespace_id) (below : bool) (now : linux_state) ->
+    tells_apart same name ->
+    may_rename same and inverse (name maker) (name own) (name owner) below = true ->
+    (parent_is_shown now own maker -> below = true) -> under now own maker -> 1 ≤ 0 :=
+  opaque
+    | {k : type 0} (same : k -> k -> bool) (name : user_namespace_id -> k)
+      (maker own owner : user_namespace_id) (below : bool) (now : linux_state)
+      (apart : tells_apart same name) (
+        yes : may_rename same and inverse (name maker) (name own) (
+          name owner
+        ) below = true
+      ) (shown : parent_is_shown now own maker -> below = true)
+      (in_there : under now own maker) ->
+        by_case (here_or_shown now own maker in_there) (
+          | (here : own = maker) ->
+            not_both (same (name own) (name maker)) (
+              carry (
+                | (u : user_namespace_id) -> same (name own) (name u) = true
+              ) here (apart.itself own)
+            ) (
+              first (inverse (same (name own) (name maker))) (
+                and (inverse below) (same (name owner) (name own))
+              ) yes
+            )
+        ) (
+          | (up : parent_is_shown now own maker) ->
+            not_both below (shown up) (
+              first (inverse below) (same (name owner) (name own)) (
+                second (inverse (same (name own) (name maker))) (
+                  and (inverse below) (same (name owner) (name own))
+                ) yes
+              )
+            )
+        )
+
+// A task that has its name for itself is never turned away, if it sees what there is.
+let {pub} right_is_yes :
+  ∀ {k : type 0} (same : k -> k -> bool) (name : user_namespace_id -> k)
+      (maker own : user_namespace_id) (now : linux_state) (x : task_id)
+      (below : bool) ->
+    tells_apart same name -> own_name_now now x maker own ->
+    (below = true -> parent_is_shown now own maker) ->
+    may_rename same and inverse (name maker) (name own) (name own) below = true :=
+  opaque
+    | {k : type 0} (same : k -> k -> bool) (name : user_namespace_id -> k)
+      (maker own : user_namespace_id) (now : linux_state) (x : task_id) (below : bool)
+      (apart : tells_apart same name) (h : own_name_now now x maker own)
+      (true_only : below = true -> parent_is_shown now own maker) ->
+        together (inverse (same (name own) (name maker))) (
+          and (inverse below) (same (name own) (name own))
+        ) (
+          no_if_not (same (name own) (name maker)) (
+            | (yes : same (name own) (name maker) = true) ->
+              h.apart (
+                at_root {now := now} {root := own} (apart.only_one own maker yes)
+              )
+          )
+        ) (
+          together (inverse below) (same (name own) (name own)) (
+            no_if_not below (
+              | (yes : below = true) ->
+                h.apart (from_shown now own maker (true_only yes))
+            )
+          ) (apart.itself own)
+        )
+
+let {pub} here_or_shown :
+  ∀ (now : linux_state) (own u : user_namespace_id) ->
+    under now own u -> either (own = u) (parent_is_shown now own u) := opaque
+      | now own u below ->
+        elim (
+          | (u : user_namespace_id) (below : under now own u) ->
+            either (own = u) (parent_is_shown now own u)
+        ) (| {u : user_namespace_id} (here : own = u) -> left here) (
+          | {u p : user_namespace_id} {o : user_namespace}
+            (m : (under now own p, now.user_namespaces u = some o, o.parent = some p))
+            (known : either (own = p) (parent_is_shown now own p)) ->
+              right (
+                there_at (
+                  | (o : user_namespace) ->
+                    there_and (| (p : user_namespace_id) -> under now own p) o.parent
+                ) (now.user_namespaces u) o m.1.0 (
+                  there_at (
+                    | (p : user_namespace_id) -> under now own p
+                  ) o.parent p m.1.1 m.0
+                )
+              )
+        ) below
+
+let {pub} from_shown :
+  ∀ (now : linux_state) (own u : user_namespace_id) ->
+    parent_is_shown now own u -> under now own u := opaque
+      | now own u -> in_entry now own u (now.user_namespaces u) refl
+
+let in_entry :
+  ∀ (now : linux_state) (own u : user_namespace_id) (e : option user_namespace) ->
+    now.user_namespaces u = e ->
+    there_and (
+      | (o : user_namespace) ->
+        there_and (| (p : user_namespace_id) -> under now own p) o.parent
+    ) e ->
+    under now own u := opaque
+      | now own u ->
+        elim (
+          | (e : option user_namespace) ->
+            now.user_namespaces u = e ->
+              there_and (
+                | (o : user_namespace) ->
+                  there_and (| (p : user_namespace_id) -> under now own p) o.parent
+              ) e ->
+              under now own u
+        ) (
+          | (none_there : now.user_namespaces u = none) (no : 1 ≤ 0) ->
+            impossible (under now own u) no
+        ) (
+          | (o : user_namespace) (found : now.user_namespaces u = some o) ->
+            in_parent now own u o found o.parent refl
+        )
+
+let in_parent :
+  ∀ (now : linux_state) (own u : user_namespace_id) (o : user_namespace) ->
+    now.user_namespaces u = some o ->
+    ∀ (e : option user_namespace_id) ->
+    o.parent = e -> there_and (| (p : user_namespace_id) -> under now own p) e ->
+    under now own u := opaque
+      | now own u o found ->
+        elim (
+          | (e : option user_namespace_id) ->
+            o.parent = e ->
+              there_and (| (p : user_namespace_id) -> under now own p) e ->
+              under now own u
+        ) (
+          | (first_one : o.parent = none) (no : 1 ≤ 0) ->
+            impossible (under now own u) no
+        ) (
+          | (p : user_namespace_id) (up : o.parent = some p) (h : under now own p) ->
+            one_below {now := now} {root := own} {u := u} {p := p} {o := o} (
+              h,
+              found,
+              up,
+            )
+        )
+
+let not_both : ∀ (b : bool) -> b = true -> inverse b = true -> 1 ≤ 0 := opaque
+  | b ->
+    elim (| (b : bool) -> b = true -> inverse b = true -> 1 ≤ 0) (
+      | (p : false = true) (q : true = true) -> absurd (1 ≤ 0) p
+    ) (| (p : true = true) (q : false = true) -> absurd (1 ≤ 0) q) b
+
+let no_if_not : ∀ (b : bool) -> (b = true -> 1 ≤ 0) -> inverse b = true := opaque
+  | b ->
+    elim (
+      | (b : bool) -> (b = true -> 1 ≤ 0) -> inverse b = true
+    ) (| (h : false = true -> 1 ≤ 0) -> refl) (
+      | (h : true = true -> 1 ≤ 0) -> impossible (false = true) (h refl)
+    ) b

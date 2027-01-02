@@ -10,7 +10,7 @@ let env.core.(
 let env.package.runtime.(
   acting.(does),
   begins.(at_first, can_become),
-  hostname.(given, start_program),
+  hostname.(given, programs, start_program),
   moment.(first_start, moment),
   no_step_yet.(no_step_yet),
   permit.(child_process, creator_process, process, spent),
@@ -25,23 +25,27 @@ let env.package.runtime.(
 
 let {pub} finishes :=
   | {s : type 0} (waits : s -> s -> type 0)
-    (starts writes : process -> s -> s -> type 0) (start : s) : type 0 -> (
+    (starts writes checks : process -> s -> s -> type 0) (start : s) : type 0 -> (
       | by_run {
         now : together s
-      } (can_become waits starts writes given start now, now.ran = true)
+      } (
+        can_become waits starts writes checks (programs given) start now,
+        now.ran = true,
+      )
     )
 
 let {pub} it_can_run :
   ∀ {s : type 0} (waits : s -> s -> type 0)
-      (starts writes : process -> s -> s -> type 0) (a b c : s) ->
+      (starts writes checks : process -> s -> s -> type 0) (a b c : s) ->
     (∀ (x : s) -> waits x x) -> starts creator_process a b ->
-    writes child_process b c -> finishes waits starts writes a := opaque
+    checks child_process b b -> writes child_process b c ->
+    finishes waits starts writes checks a := opaque
       | {s : type 0} (waits : s -> s -> type 0)
-        (starts writes : process -> s -> s -> type 0) (a b c : s)
+        (starts writes checks : process -> s -> s -> type 0) (a b c : s)
         (same : ∀ (x : s) -> waits x x) (d_start : starts creator_process a b)
-        (d_name : writes child_process b c) ->
-          by_run {s := s} {waits := waits} {starts := starts} {
-            writes := writes
+        (d_look : checks child_process b b) (d_name : writes child_process b c) ->
+          by_run {s := s} {waits := waits} {starts := starts} {writes := writes} {
+            checks := checks
           } {start := a} {
             now := (
               moment c told_run (ends) (ends) (
@@ -55,13 +59,19 @@ let {pub} it_can_run :
               ) (spent) true
             )
           } (
-            until_run waits starts writes a b c same d_start d_name (at_first given a) (
-              until_sent waits starts writes a b c same d_start d_name (
-                at_first given a
+            until_run waits starts writes checks a b c same d_start d_look d_name (
+              at_first (programs given) a
+            ) (
+              until_sent waits starts writes checks a b c same d_start d_look d_name (
+                at_first (programs given) a
               ) (
-                until_named waits starts writes a b c same d_start d_name (
-                  at_first given a
-                ) (no_step_yet waits (does waits starts writes) (at_first given a))
+                until_named waits starts writes checks a b c same d_start d_look d_name (
+                  at_first (programs given) a
+                ) (
+                  no_step_yet waits (
+                    does waits starts writes checks
+                  ) (at_first (programs given) a)
+                )
               )
             ),
             refl,

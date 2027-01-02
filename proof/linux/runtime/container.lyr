@@ -12,19 +12,16 @@ let env.package.(
   model.table.(impossible),
   runtime.always.(about_to, always_good),
   runtime.begins.(
-    at_first, can_become, every_name_is_fine, every_run_is_the_first, names_fine,
-    runs_first,
+    all_verified, at_first, can_become, every_name_is_fine, every_name_was_checked,
+    every_run_is_the_first, has_it_first, names_checked, names_fine, runs_first,
   ),
   runtime.fit.(fit, fits),
-  runtime.hostname.(
-    child_verifies, create_verifies, name_request, programs, start_verifies,
-  ),
   runtime.knowing.(holds),
-  runtime.acting.(does, machine_rules, means),
+  runtime.acting.(does, machine_rules, means, role_inside),
   runtime.permit.(
     child_process, creator_process, held, process, role_of, spent, starter_process,
   ),
-  runtime.program.(confined, fact, nothing, program, role, same_role, then),
+  runtime.program.(checked, confined, fact, nothing, program, role, same_role, then),
   runtime.programs.(instruction, run, set_name),
   runtime.together.(good, knows, rules, together),
 )
@@ -32,116 +29,182 @@ let env.package.(
 // fine is what the machine says of a write by somebody who is inside.
 let {pub} names_are_fine :
   ∀ {s : type 0} (waits : s -> s -> type 0)
-      (starts writes : process -> s -> s -> type 0) (inside : process -> s -> type 0)
-      (fine : s -> s -> type 0) ->
-    fit waits starts writes inside ->
-    (∀ (w : process) (a b : s) -> inside w a -> writes w a b -> fine a b) ->
-    every_name_is_fine waits starts writes fine := opaque
+      (starts writes checks : process -> s -> s -> type 0)
+      (inside vouched : process -> s -> type 0) (fine : s -> s -> type 0) ->
+    fit waits starts writes checks inside vouched ->
+    (
+      ∀ (w : process) (a b : s) -> inside w a -> vouched w a -> writes w a b -> fine a b
+    ) ->
+    every_name_is_fine waits starts writes checks fine := opaque
       | {s : type 0} (waits : s -> s -> type 0)
-        (starts writes : process -> s -> s -> type 0) (inside : process -> s -> type 0)
-        (fine : s -> s -> type 0) (f : fit waits starts writes inside)
-        (spares : ∀ (w : process) (a b : s) -> inside w a -> writes w a b -> fine a b) ->
-          names_fine {s := s} {waits := waits} {starts := starts} {
-            writes := writes
+        (starts writes checks : process -> s -> s -> type 0)
+        (inside vouched : process -> s -> type 0) (fine : s -> s -> type 0)
+        (f : fit waits starts writes checks inside vouched) (
+          spares :
+            ∀ (w : process) (a b : s) ->
+              inside w a -> vouched w a -> writes w a b -> fine a b
+        ) ->
+          names_fine {s := s} {waits := waits} {starts := starts} {writes := writes} {
+            checks := checks
           } {fine := fine} (
-            | (n : name_request) (start : s) (now : together s) (w : process)
+            | (ps : process -> program) (start : s) (now : together s) (w : process)
               (otherwise : instruction) (rest : program) (next : s)
-              (past : can_become waits starts writes n start now)
+              (ok : all_verified ps)
+              (past : can_become waits starts writes checks ps start now)
               (turn : now.left w = then (set_name, otherwise, rest)) ->
                 spares w now.linux next (
                   (
-                    told inside now w otherwise rest (
-                      always_as_said waits starts writes inside f n start now past
+                    told inside vouched now w otherwise rest (
+                      always_as_said
+                        waits starts writes checks inside vouched f ps start now ok past
                     )
                   ).name turn
+                ) (
+                  (
+                    told inside vouched now w otherwise rest (
+                      always_as_said
+                        waits starts writes checks inside vouched f ps start now ok past
+                    )
+                  ).seen turn
                 )
+          )
+
+let {pub} names_are_checked :
+  ∀ {s : type 0} (waits : s -> s -> type 0)
+      (starts writes checks : process -> s -> s -> type 0)
+      (inside vouched : process -> s -> type 0) ->
+    fit waits starts writes checks inside vouched ->
+    every_name_was_checked waits starts writes checks vouched := opaque
+      | {s : type 0} (waits : s -> s -> type 0)
+        (starts writes checks : process -> s -> s -> type 0)
+        (inside vouched : process -> s -> type 0)
+        (f : fit waits starts writes checks inside vouched) ->
+          names_checked {s := s} {waits := waits} {starts := starts} {
+            writes := writes
+          } {checks := checks} {vouched := vouched} (
+            | (ps : process -> program) (start : s) (now : together s) (w : process)
+              (otherwise : instruction) (rest : program) (ok : all_verified ps)
+              (past : can_become waits starts writes checks ps start now)
+              (turn : now.left w = then (set_name, otherwise, rest)) ->
+                (
+                  told inside vouched now w otherwise rest (
+                    always_as_said
+                      waits starts writes checks inside vouched f ps start now ok past
+                  )
+                ).seen turn
           )
 
 let {pub} runs_are_the_first :
   ∀ {s : type 0} (waits : s -> s -> type 0)
-      (starts writes : process -> s -> s -> type 0) (inside : process -> s -> type 0) ->
-    fit waits starts writes inside -> every_run_is_the_first waits starts writes :=
-  opaque
-    | {s : type 0} (waits : s -> s -> type 0)
-      (starts writes : process -> s -> s -> type 0) (inside : process -> s -> type 0)
-      (f : fit waits starts writes inside) ->
-        runs_first {s := s} {waits := waits} {starts := starts} {writes := writes} (
-          | (n : name_request) (start : s) (now : together s) (w : process)
-            (otherwise : instruction) (rest : program)
-            (past : can_become waits starts writes n start now)
-            (turn : now.left w = then (run, otherwise, rest)) ->
-              (
+      (starts writes checks : process -> s -> s -> type 0)
+      (inside vouched : process -> s -> type 0) ->
+    fit waits starts writes checks inside vouched ->
+    every_run_is_the_first waits starts writes checks := opaque
+      | {s : type 0} (waits : s -> s -> type 0)
+        (starts writes checks : process -> s -> s -> type 0)
+        (inside vouched : process -> s -> type 0)
+        (f : fit waits starts writes checks inside vouched) ->
+          runs_first {s := s} {waits := waits} {starts := starts} {writes := writes} {
+            checks := checks
+          } (
+            | (ps : process -> program) (start : s) (now : together s) (w : process)
+              (otherwise : instruction) (rest : program) (ok : all_verified ps)
+              (past : can_become waits starts writes checks ps start now)
+              (turn : now.left w = then (run, otherwise, rest)) ->
                 (
-                  told inside now w otherwise rest (
-                    always_as_said waits starts writes inside f n start now past
-                  )
-                ).first turn
-              ).never
-        )
+                  (
+                    told inside vouched now w otherwise rest (
+                      always_as_said
+                        waits starts writes checks inside vouched f ps start now ok past
+                    )
+                  ).first turn
+                ).never
+          )
 
 let always_as_said :
   ∀ {s : type 0} (waits : s -> s -> type 0)
-      (starts writes : process -> s -> s -> type 0) (inside : process -> s -> type 0) ->
-    fit waits starts writes inside ->
-    ∀ (n : name_request) (start : s) (now : together s) ->
-    can_become waits starts writes n start now -> good (means inside) now := opaque
+      (starts writes checks : process -> s -> s -> type 0)
+      (inside vouched : process -> s -> type 0) ->
+    fit waits starts writes checks inside vouched ->
+    ∀ (ps : process -> program) (start : s) (now : together s) ->
+    all_verified ps -> can_become waits starts writes checks ps start now ->
+    good (means inside vouched) now := opaque
       | {s : type 0} (waits : s -> s -> type 0)
-        (starts writes : process -> s -> s -> type 0) (inside : process -> s -> type 0)
-        (f : fit waits starts writes inside) (n : name_request) (start : s)
-        (now : together s) (past : can_become waits starts writes n start now) ->
-          always_good waits (does waits starts writes) (means inside) (
-            as_rules waits starts writes inside f
-          ) (at_first n start) now (good_at_first inside n start) past
+        (starts writes checks : process -> s -> s -> type 0)
+        (inside vouched : process -> s -> type 0)
+        (f : fit waits starts writes checks inside vouched) (ps : process -> program)
+        (start : s) (now : together s) (ok : all_verified ps)
+        (past : can_become waits starts writes checks ps start now) ->
+          always_good waits (does waits starts writes checks) (means inside vouched) (
+            as_rules waits starts writes checks inside vouched f
+          ) (at_first ps start) now (good_at_first inside vouched ps start ok) past
 
 let as_rules :
   ∀ {s : type 0} (waits : s -> s -> type 0)
-      (starts writes : process -> s -> s -> type 0) (inside : process -> s -> type 0) ->
-    fit waits starts writes inside ->
-    rules waits (does waits starts writes) (means inside) := opaque
+      (starts writes checks : process -> s -> s -> type 0)
+      (inside vouched : process -> s -> type 0) ->
+    fit waits starts writes checks inside vouched ->
+    rules waits (does waits starts writes checks) (means inside vouched) := opaque
       | {s : type 0} (waits : s -> s -> type 0)
-        (starts writes : process -> s -> s -> type 0) (inside : process -> s -> type 0)
-        (f : fit waits starts writes inside) ->
+        (starts writes checks : process -> s -> s -> type 0)
+        (inside vouched : process -> s -> type 0)
+        (f : fit waits starts writes checks inside vouched) ->
           elim (
-            | (f : fit waits starts writes inside) ->
-              rules waits (does waits starts writes) (means inside)
+            | (f : fit waits starts writes checks inside vouched) ->
+              rules waits (does waits starts writes checks) (means inside vouched)
           ) (
             | (
               m : (
-                (∀ (w : process) (a b : s) -> waits a b -> inside w a -> inside w b),
+                (∀ (w : process) (a b : s) -> waits a b -> inside  w a -> inside  w b),
+                (∀ (w : process) (a b : s) -> waits a b -> vouched w a -> vouched w b),
                 (∀ (w : process) (a b : s) -> starts w a b -> waits a b),
                 (∀ (w : process) (a b : s) -> writes w a b -> waits a b),
+                (∀ (w : process) (a b : s) -> checks w a b -> waits a b),
                 (∀ (w : process) (a b : s) -> starts w a b -> inside child_process b),
+                (∀ (w : process) (a b : s) -> checks w a b -> vouched w b),
               )
-            ) -> machine_rules waits starts writes inside m.0 m.1.0 m.1.1.0 m.1.1.1
+            ) ->
+              machine_rules
+                waits starts writes checks inside vouched m.0 m.1.0 m.1.1.0 m.1.1.1.0
+                m.1.1.1.1.0 m.1.1.1.1.1.0 m.1.1.1.1.1.1
           ) f
 
 let told :
-  ∀ {s : type 0} (inside : process -> s -> type 0) (now : together s) (w : process)
-      (otherwise : instruction) (rest : program) ->
-    good (means inside) now ->
+  ∀ {s : type 0} (inside vouched : process -> s -> type 0) (now : together s)
+      (w : process) (otherwise : instruction) (rest : program) ->
+    good (means inside vouched) now ->
     (
-      name  : now.left w = then (set_name, otherwise, rest) -> inside w now.linux,
+      name  : now.left w = then (set_name, otherwise, rest) -> inside  w now.linux,
+      seen  : now.left w = then (set_name, otherwise, rest) -> vouched w now.linux,
       first :
         now.left w = then (run, otherwise, rest) ->
           (permit : now.permit = held w, never : now.ran = true -> 1 ≤ 0),
     ) :=
   opaque
-    | {s : type 0} (inside : process -> s -> type 0) (now : together s) (w : process)
-      (otherwise : instruction) (rest : program) (h : good (means inside) now) -> (
+    | {s : type 0} (inside vouched : process -> s -> type 0) (now : together s)
+      (w : process) (otherwise : instruction) (rest : program)
+      (h : good (means inside vouched) now) -> (
         name :=
           | (turn : now.left w = then (set_name, otherwise, rest)) ->
             itself inside w now.linux (
               (
-                about_to (means inside) now w (set_name, otherwise, rest) h turn
+                about_to (means inside vouched) now w (set_name, otherwise, rest) h turn
               ).needed (confined (role_of w)) (is_itself (role_of w))
+            ),
+        seen :=
+          | (turn : now.left w = then (set_name, otherwise, rest)) ->
+            itself vouched w now.linux (
+              (
+                about_to (means inside vouched) now w (set_name, otherwise, rest) h turn
+              ).needed (checked (role_of w)) (is_itself (role_of w))
             ),
         first :=
           | (turn : now.left w = then (run, otherwise, rest)) -> (
             permit := (
-              about_to (means inside) now w (run, otherwise, rest) h turn
+              about_to (means inside vouched) now w (run, otherwise, rest) h turn
             ).permit refl,
             never := (
-              about_to (means inside) now w (run, otherwise, rest) h turn
+              about_to (means inside vouched) now w (run, otherwise, rest) h turn
             ).first refl,
           ),
       )
@@ -149,13 +212,13 @@ let told :
 let is_itself : ∀ (r : role) -> same_role r r = true :=
   | r -> elim (| (r : role) -> same_role r r = true) refl refl refl r
 
-// That its role is confined means for a process that it is inside itself.
+// What is said of its role holds for a process itself.
 let itself :
   ∀ {s : type 0} (inside : process -> s -> type 0) (w : process) (now : s) ->
-    means inside (confined (role_of w)) now -> inside w now := opaque
+    role_inside inside (role_of w) now -> inside w now := opaque
       | {s : type 0} (inside : process -> s -> type 0) (w : process) (now : s) ->
         elim (
-          | (w : process) -> means inside (confined (role_of w)) now -> inside w now
+          | (w : process) -> role_inside inside (role_of w) now -> inside w now
         ) (
           | (h : inside creator_process now) -> h
         ) (| (h : inside child_process now) -> h) (
@@ -163,56 +226,40 @@ let itself :
         ) w
 
 let good_at_first :
-  ∀ {s : type 0} (inside : process -> s -> type 0) (n : name_request) (start : s) ->
-    good (means inside) (at_first n start) := opaque
-      | {s : type 0} (inside : process -> s -> type 0) (n : name_request)
-        (start : s) -> (
+  ∀ {s : type 0} (inside vouched : process -> s -> type 0) (ps : process -> program)
+      (start : s) ->
+    all_verified ps -> good (means inside vouched) (at_first ps start) := opaque
+      | {s : type 0} (inside vouched : process -> s -> type 0) (ps : process -> program)
+        (start : s) (ok : all_verified ps) -> (
           each :=
-            | (w : process) -> each_at_first inside n start w,
-          sent := nothing_is_known inside start,
+            | (w : process) -> (
+              known := nothing,
+              has   := has_it_first w,
+              ok    := ok w,
+              have  := nothing_is_known inside vouched start,
+              mine  := who_has_it w,
+            ),
+          sent := nothing_is_known inside vouched start,
           once := absurd (held creator_process = spent),
         )
 
-let each_at_first :
-  ∀ {s : type 0} (inside : process -> s -> type 0) (n : name_request) (start : s)
-      (w : process) ->
-    knows (means inside) w start (held creator_process) (programs n w) := opaque
-      | {s : type 0} (inside : process -> s -> type 0) (n : name_request) (start : s)
-        (w : process) ->
-          elim (
-            | (w : process) ->
-              knows (means inside) w start (held creator_process) (programs n w)
-          ) (
-            known := nothing,
-            has   := true,
-            ok    := create_verifies,
-            have  := nothing_is_known inside start,
-            mine  :=
-              | (h : true = true) -> refl,
-          ) (
-            known := nothing,
-            has   := false,
-            ok    := child_verifies n,
-            have  := nothing_is_known inside start,
-            mine  := absurd (held creator_process = held child_process),
-          ) (
-            | (k : nat) -> (
-              known := nothing,
-              has   := false,
-              ok    := start_verifies,
-              have  := nothing_is_known inside start,
-              mine  := absurd (held creator_process = held (starter_process k)),
-            )
-          ) w
+let who_has_it :
+  ∀ (w : process) -> has_it_first w = true -> held creator_process = held w := opaque
+    | w ->
+      elim (
+        | (w : process) -> has_it_first w = true -> held creator_process = held w
+      ) (| (h : true = true) -> refl) (
+        absurd (held creator_process = held child_process)
+      ) (| (k : nat) -> absurd (held creator_process = held (starter_process k))) w
 
 let nothing_is_known :
-  ∀ {s : type 0} (inside : process -> s -> type 0) (now : s) ->
-    holds (means inside) nothing now := opaque
-      | {s : type 0} (inside : process -> s -> type 0) (now : s) (f : fact) ->
-        elim (| (f : fact) -> nothing f = true -> means inside f now) (
-          | (r : role) -> absurd (means inside (confined r) now)
-        ) (
-          | (r : role) (h : false = true) -> refl
+  ∀ {s : type 0} (inside vouched : process -> s -> type 0) (now : s) ->
+    holds (means inside vouched) nothing now := opaque
+      | {s : type 0} (inside vouched : process -> s -> type 0) (now : s) (f : fact) ->
+        elim (| (f : fact) -> nothing f = true -> means inside vouched f now) (
+          | (r : role) -> absurd (means inside vouched (confined r) now)
+        ) (| (r : role) (h : false = true) -> refl) (
+          | (r : role) -> absurd (means inside vouched (checked r) now)
         ) (| (h : false = true) -> refl) (| (h : false = true) -> refl) (
           | (h : false = true) -> refl
         ) (| (h : false = true) -> refl) f

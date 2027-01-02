@@ -3,7 +3,7 @@ let env.core.universe.(type)
 
 let env.package.(
   model.container.(every_kind),
-  model.history.(call_transition),
+  model.history.(call_transition, reachable),
   model.objects.(hostname, namespace_id, namespace_kind, task_id),
   model.state.(id_used, linux_state, the_namespace),
   model.syscalls.(sethostname, success),
@@ -23,3 +23,14 @@ let {pub} spares_the_host : linux_state -> linux_state -> linux_state -> type 0 
     ∀ (k : namespace_kind) (m : namespace_id k) ->
       id_used start (the_namespace (k := k, n := m)) ->
       b.namespaces k m = a.namespaces k m
+
+// Claims that say nothing. With one of them in the place of a law, a theorem shows that it
+// does without that law.
+let {pub} anything_holds : linux_state -> task_id -> type 0 :=
+  | now t -> 0 = 0
+
+let {pub} any_look : task_id -> linux_state -> linux_state -> type 0 :=
+  | t a b -> reachable a b
+
+let {pub} any_birth : task_id -> task_id -> linux_state -> linux_state -> type 0 :=
+  | t x a b -> reachable a b

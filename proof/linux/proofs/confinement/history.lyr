@@ -118,7 +118,7 @@ let {pub} outside_if_kept :
       ) x
 
 // Nothing new goes between two user namespaces that are there.
-let under_before :
+let {pub} under_before :
   ∀ (start later : linux_state) (root : user_namespace_id) ->
     well_formed start -> kept start later ->
     ∀ (u : user_namespace_id) ->

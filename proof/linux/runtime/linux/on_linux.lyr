@@ -1,27 +1,103 @@
-// The three proofs as one. On the Linux model the programs of a container are safe: no name
-// that they write changes a namespace that the host had, and the program of the container
-// is run at most once. For the clone see host_clone.lyr.
-let env.package.(
-  model.history.(reachable),
-  model.objects.(hostname),
-  model.state.(linux_state),
-  model.well_formed.(well_formed),
-  runtime.always_safe.(always_safe),
-  runtime.linux.law_confining.(linux_confines),
-  runtime.linux.law_ordinary.(linux_is_ordinary),
-  runtime.linux.law_sparing.(linux_spares_the_host),
-  runtime.linux.meaning.(newly_rooted, renames, spares_the_host),
-  runtime.linux.starts.(starts),
-  runtime.tasks.(safe),
+// The programs of a container on the Linux model, twice. Each theorem does without what the
+// other one rests on: the first without the check, and the second without the clone.
+let env.core.(
+  bool.(bool),
+  proof.(refl),
+  universe.(type),
 )
 
+let env.package.(
+  model.history.(reachable),
+  model.objects.(hostname, task_id, user_namespace_id),
+  model.state.(linux_state),
+  model.syscalls.(sethostname, success),
+  model.table.(has_entry),
+  model.well_formed.(well_formed),
+  runtime.always_safe.(always_safe),
+  runtime.decisions.lasting.(
+    has_its_own_name, it_spares_the_maker, looks, spares_the_maker,
+  ),
+  runtime.decisions.look.(tells_apart),
+  runtime.linux.calls_wait.(one_call),
+  runtime.linux.law_confining.(linux_confines),
+  runtime.linux.law_looking.(any_look_will_do, linux_looks),
+  runtime.linux.law_ordinary.(linux_is_ordinary),
+  runtime.linux.law_sparing.(linux_spares_the_host),
+  runtime.linux.meaning.(
+    any_birth, any_look, anything_holds, newly_rooted, renames, spares_the_host,
+  ),
+  runtime.linux.starts.(starts),
+  runtime.tasks.(are_confining, are_ordinary, are_sparing, safe),
+)
+
+// No name that they write changes a namespace that the host had at the start, and the
+// program of the container is run at most once. For the clone see host_clone.lyr. The check
+// may answer whatever it likes.
 let {pub} safe_on_linux :
   ∀ (start : linux_state) (name : hostname) ->
     well_formed start ->
-    safe reachable (renames name) starts (spares_the_host start) start := opaque
-      | start name h ->
-        always_safe {s := linux_state} reachable (renames name) starts (
-          newly_rooted start
-        ) (spares_the_host start) start (
-          linux_is_ordinary name
-        ) (linux_confines start) (linux_spares_the_host start name h)
+    safe reachable (renames name) starts any_look anything_holds (
+      spares_the_host start
+    ) start :=
+  opaque
+    | start name h ->
+      always_safe {s := linux_state} reachable (renames name) starts any_look (
+        newly_rooted start
+      ) anything_holds (spares_the_host start) start (
+        linux_is_ordinary name
+      ) (linux_confines start) (any_look_will_do start) (
+        linux_spares_the_host start name h
+      )
+
+// Whatever the clone made, with any flags: no name is written before the check said yes, and
+// none changes a UTS namespace of the maker or of anybody above it.
+let {pub} checked_on_linux :
+  ∀ {k : type 0} (same : k -> k -> bool) (key : user_namespace_id -> k)
+      (maker : user_namespace_id) (start : linux_state) (name : hostname) ->
+    tells_apart same key -> well_formed start ->
+    has_entry (start.user_namespaces maker) ->
+    safe reachable (renames name) any_birth (looks same key maker) (
+      has_its_own_name maker
+    ) (spares_the_maker maker) start :=
+  opaque
+    | {k : type 0} (same : k -> k -> bool) (key : user_namespace_id -> k)
+      (maker : user_namespace_id) (start : linux_state) (name : hostname)
+      (apart : tells_apart same key) (h : well_formed start)
+      (there : has_entry (start.user_namespaces maker)) ->
+        always_safe {s := linux_state} reachable (renames name) any_birth (
+          looks same key maker
+        ) anything_holds (has_its_own_name maker) (spares_the_maker maker) start (
+          are_ordinary {s := linux_state} {reached := reachable} {
+            named := renames name
+          } {started := any_birth} (
+            (| (t : task_id) (a b : linux_state) -> one_call a b t (sethostname name)),
+            (| (t x : task_id) (a b : linux_state) (past : reachable a b) -> past),
+          )
+        ) (
+          are_confining {s := linux_state} {reached := reachable} {
+            started := any_birth
+          } {rooted := anything_holds} {start := start} (
+            (
+              | (t x : task_id) (a b : linux_state) (past : reachable start a)
+                (did : reachable a b) -> refl
+            ),
+            (
+              | (t : task_id) (a b : linux_state) (past : reachable a b)
+                (any : 0 = 0) -> any
+            ),
+          )
+        ) (linux_looks same key maker start apart h there) (
+          are_sparing {s := linux_state} {reached := reachable} {
+            named := renames name
+          } {rooted := anything_holds} {
+            checked := has_its_own_name maker
+          } {spares := spares_the_maker maker} {start := start} (
+            | (t : task_id) (a b : linux_state) (past : reachable start a) (any : 0 = 0)
+              (mine : has_its_own_name maker a t) (did : renames name t a b) ->
+                it_spares_the_maker maker t a b mine (
+                  call    := sethostname name,
+                  outcome := success,
+                  did     := did,
+                )
+          )
+        )

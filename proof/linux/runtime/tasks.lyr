@@ -6,7 +6,7 @@ let env.core.universe.(type)
 let env.package.(
   model.objects.(task_id),
   model.table.(option, some, there_and),
-  runtime.begins.(every_name_is_fine, every_run_is_the_first),
+  runtime.begins.(every_name_is_fine, every_name_was_checked, every_run_is_the_first),
   runtime.permit.(child_process, process),
 )
 
@@ -14,7 +14,7 @@ let {pub} machine :=
   | {s : type 0} (reached : s -> s -> type 0) (start : s) : type 0 -> (
     now     : s,
     past    : reached start now,
-    task_of : process -> option task_id
+    task_of : process -> option task_id,
   )
 
 // A process that has its task keeps it.
@@ -38,7 +38,7 @@ let {pub} starts_child :=
       actor : a.task_of w = some t,
       did   : started t x a.now b.now,
       born  : b.task_of child_process = some x,
-      kept  : keeps_tasks reached start a b
+      kept  : keeps_tasks reached start a b,
     )
 
 let {pub} writes_name :=
@@ -47,9 +47,20 @@ let {pub} writes_name :=
       t     : task_id,
       actor : a.task_of w = some t,
       did   : named t a.now b.now,
-      kept  : keeps_tasks reached start a b
+      kept  : keeps_tasks reached start a b,
     )
 
+// The look that comes before the name. It tells the process something about itself.
+let {pub} checks_name :=
+  | {s : type 0} (reached : s -> s -> type 0) (looked : task_id -> s -> s -> type 0)
+    (start : s) (w : process) (a b : machine reached start) : type 0 -> (
+      t     : task_id,
+      actor : a.task_of w = some t,
+      did   : looked t a.now b.now,
+      kept  : keeps_tasks reached start a b,
+    )
+
+// The claim holds of the task of this process. It is about being confined or being checked.
 let {pub} inside :=
   | {s : type 0} (reached : s -> s -> type 0) (rooted : s -> task_id -> type 0)
     (start : s) (w : process) (a : machine reached start) : type 0 ->
@@ -61,7 +72,7 @@ let {pub} ordinary :=
     (started : task_id -> task_id -> s -> s -> type 0) : type 0 -> (
       | are_ordinary (
         (∀ (t : task_id) (a b : s) -> named t a b -> reached a b),
-        (∀ (t x : task_id) (a b : s) -> started t x a b -> reached a b)
+        (∀ (t x : task_id) (a b : s) -> started t x a b -> reached a b),
       )
     )
 
@@ -75,19 +86,30 @@ let {pub} confining :=
           ∀ (t x : task_id) (a b : s) ->
             reached start a -> started t x a b -> rooted b x
         ),
-        (∀ (t : task_id) (a b : s) -> reached a b -> rooted a t -> rooted b t)
+        (∀ (t : task_id) (a b : s) -> reached a b -> rooted a t -> rooted b t),
       )
     )
 
-// A rename by a confined task spares the host. That a clone does is a theorem by itself,
+// A look is a move of the kernel, what it finds is so, and it stays so.
+let {pub} looking :=
+  | {s : type 0} (reached : s -> s -> type 0) (looked : task_id -> s -> s -> type 0)
+    (checked : s -> task_id -> type 0) (start : s) : type 0 -> (
+      | are_looking (
+        (∀ (t : task_id) (a b : s) -> looked t a b -> reached a b),
+        (∀ (t : task_id) (a b : s) -> reached start a -> looked t a b -> checked b t),
+        (∀ (t : task_id) (a b : s) -> reached a b -> checked a t -> checked b t),
+      )
+    )
+
+// A rename by a task that is confined and was checked spares the host. That a clone does is a theorem by itself,
 // since it holds for every task: see linux/host_clone.lyr.
 let {pub} sparing :=
   | {s : type 0} (reached : s -> s -> type 0) (named : task_id -> s -> s -> type 0)
-    (rooted : s -> task_id -> type 0) (spares : s -> s -> type 0) (start : s)
+    (rooted checked : s -> task_id -> type 0) (spares : s -> s -> type 0) (start : s)
     : type 0 -> (
       | are_sparing (
         ∀ (t : task_id) (a b : s) ->
-          reached start a -> rooted a t -> named t a b -> spares a b
+          reached start a -> rooted a t -> checked a t -> named t a b -> spares a b
       )
     )
 
@@ -95,16 +117,22 @@ let {pub} sparing :=
 // is killed, and whatever the rest of the machine does meanwhile:
 let {pub} safe :=
   | {s : type 0} (reached : s -> s -> type 0) (named : task_id -> s -> s -> type 0)
-    (started : task_id -> task_id -> s -> s -> type 0) (spares : s -> s -> type 0)
-    (start : s) : type 0 -> (
+    (started : task_id -> task_id -> s -> s -> type 0)
+    (looked : task_id -> s -> s -> type 0) (checked : s -> task_id -> type 0)
+    (spares : s -> s -> type 0) (start : s) : type 0 -> (
       | is_safe (
         every_name_is_fine {s := machine reached start} (goes_on reached start) (
           starts_child reached started start
-        ) (writes_name reached named start) (
+        ) (writes_name reached named start) (checks_name reached looked start) (
           | (a b : machine reached start) -> spares a.now b.now
         ),
         every_run_is_the_first {s := machine reached start} (goes_on reached start) (
           starts_child reached started start
-        ) (writes_name reached named start)
+        ) (writes_name reached named start) (checks_name reached looked start),
+        every_name_was_checked {s := machine reached start} (goes_on reached start) (
+          starts_child reached started start
+        ) (writes_name reached named start) (
+          checks_name reached looked start
+        ) (inside reached checked start),
       )
     )

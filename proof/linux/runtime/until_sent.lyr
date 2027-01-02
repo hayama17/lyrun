@@ -25,11 +25,11 @@ let env.package.runtime.(
 
 let {pub} until_sent :
   ∀ {s : type 0} (waits : s -> s -> type 0)
-      (starts writes : process -> s -> s -> type 0) (a b c : s) ->
+      (starts writes checks : process -> s -> s -> type 0) (a b c : s) ->
     (∀ (x : s) -> waits x x) -> starts creator_process a b ->
-    writes child_process b c ->
+    checks child_process b b -> writes child_process b c ->
     ∀ (first : together s) ->
-    history waits (does waits starts writes) first (
+    history waits (does waits starts writes checks) first (
       moment c told_set_name (
         then (hear_ready, kill_child, then (publish, kill_child, ends))
       ) (
@@ -48,7 +48,7 @@ let {pub} until_sent :
         )
       ) (| (k : nat) -> start_program) (held creator_process) false
     ) ->
-    history waits (does waits starts writes) first (
+    history waits (does waits starts writes checks) first (
       moment c told_claim_permit (ends) (
         then (
           hear_published,
@@ -69,10 +69,11 @@ let {pub} until_sent :
     ) :=
   opaque
     | {s : type 0} (waits : s -> s -> type 0)
-      (starts writes : process -> s -> s -> type 0) (a b c : s)
+      (starts writes checks : process -> s -> s -> type 0) (a b c : s)
       (same : ∀ (x : s) -> waits x x) (d_start : starts creator_process a b)
-      (d_name : writes child_process b c) (first : together s) (
-        past : history waits (does waits starts writes) first (
+      (d_look : checks child_process b b) (d_name : writes child_process b c)
+      (first : together s) (
+        past : history waits (does waits starts writes checks) first (
           moment c told_set_name (
             then (hear_ready, kill_child, then (publish, kill_child, ends))
           ) (
@@ -93,7 +94,7 @@ let {pub} until_sent :
         )
       ) ->
         and_then {s := s} {waits := waits} {
-          does := (does waits starts writes)
+          does := (does waits starts writes checks)
         } {start := first} {
           now := (
             moment c told_find_child (ends) (
@@ -134,7 +135,7 @@ let {pub} until_sent :
           )
         } (
           and_then {s := s} {waits := waits} {
-            does := (does waits starts writes)
+            does := (does waits starts writes checks)
           } {start := first} {
             now := (
               moment c told_publish (ends) (
@@ -169,7 +170,7 @@ let {pub} until_sent :
             )
           } (
             and_then {s := s} {waits := waits} {
-              does := (does waits starts writes)
+              does := (does waits starts writes checks)
             } {start := first} {
               now := (
                 moment c told_hear_ready (then (publish, kill_child, ends)) (
@@ -200,7 +201,7 @@ let {pub} until_sent :
               )
             } (
               and_then {s := s} {waits := waits} {
-                does := (does waits starts writes)
+                does := (does waits starts writes checks)
               } {start := first} {
                 now := (
                   moment c told_say_ready (
@@ -233,7 +234,7 @@ let {pub} until_sent :
                 )
               } (
                 and_then {s := s} {waits := waits} {
-                  does := (does waits starts writes)
+                  does := (does waits starts writes checks)
                 } {start := first} {
                   now := (
                     moment c told_set_name (
@@ -272,7 +273,9 @@ let {pub} until_sent :
                   )
                 } (
                   past,
-                  child_goes_on waits (does waits starts writes) c c told_set_name (
+                  child_goes_on waits (
+                    does waits starts writes checks
+                  ) c c told_set_name (
                     then (hear_ready, kill_child, then (publish, kill_child, ends))
                   ) (| (k : nat) -> start_program) (
                     say_ready,
@@ -290,7 +293,9 @@ let {pub} until_sent :
                     held creator_process
                   ) false (same c) refl refl,
                 ),
-                create_goes_on waits (does waits starts writes) c c told_say_ready (
+                create_goes_on waits (
+                  does waits starts writes checks
+                ) c c told_say_ready (
                   then (
                     hear_published,
                     give_up,
@@ -308,7 +313,9 @@ let {pub} until_sent :
                   held creator_process
                 ) false (same c) refl refl,
               ),
-              create_goes_on waits (does waits starts writes) c c told_hear_ready (
+              create_goes_on waits (
+                does waits starts writes checks
+              ) c c told_hear_ready (
                 then (
                   hear_published,
                   give_up,
@@ -326,7 +333,9 @@ let {pub} until_sent :
                 ends,
               ) (held creator_process) (on_shelf) false (same c) refl refl,
             ),
-            start_goes_on waits (does waits starts writes) c c told_publish (ends) (
+            start_goes_on waits (
+              does waits starts writes checks
+            ) c c told_publish (ends) (
               then (
                 hear_published,
                 give_up,
@@ -342,7 +351,9 @@ let {pub} until_sent :
               then (claim_permit, give_up, then (send_permit, give_up, ends)),
             ) (on_shelf) (on_shelf) false refl (same c) refl refl,
           ),
-          start_goes_on waits (does waits starts writes) c c told_find_child (ends) (
+          start_goes_on waits (
+            does waits starts writes checks
+          ) c c told_find_child (ends) (
             then (
               hear_published,
               give_up,

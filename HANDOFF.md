@@ -12,7 +12,7 @@
 ## 今の状態
 
 - `lyrun ROOTFS COMMAND` でコンテナを 1 つ起動できる。`create` / `start` などはまだ無い
-- `./test.sh` は 28 項目すべて合格した。確認したのは Mac 上の `container`（Rosetta）だけで、実機の x86-64 では動かしていない
+- `./test.sh` は 29 項目すべて合格した。確認したのは Mac 上の `container`（Rosetta）だけで、実機の x86-64 では動かしていない
 - GitHub の repo は https://github.com/hayama17/lyrun で、公開している
 - 説明用のスライド: https://claude.ai/artifact/SBDkVWQHNSAQZHKqNJUhhc
 
@@ -78,7 +78,7 @@ Runtime と Properties まで書いた。起動が成功すれば、コンテナ
 - コンテナの Task が届く範囲は、User Namespace の木の中の場所で定義した（`model/container.lyr` の `confined`）
 - ソケットで fd を送る操作は、先に足さなくてよいと判断した。`confined` は、持っている fd について何も言わないためだ
 
-Runtime の設計は [docs/runtime-design.md](docs/runtime-design.md) で確定した。[docs/runtime-plan.md](docs/runtime-plan.md) の段階 0 は終わり、証明は `proof/linux/runtime/` にある。次は段階 1 に進む。下の照合の手順 3〜5 も、`clone` と `sethostname` については段階 1 で行う。
+Runtime の設計は [docs/runtime-design.md](docs/runtime-design.md) で確定した。[docs/runtime-plan.md](docs/runtime-plan.md) の段階 0 は終わり、証明は `proof/linux/runtime/` にある。段階 1 は、名前を書く前の判定を証明と実行で共有するところまで終わった。次は `config.json` の読み取りと `perform` を作る。下の照合の手順 3〜5 も、`clone` と `sethostname` については段階 1 で行う。
 
 今は、`runtime/` の C をモデルに照らす作業をしている。5 つの手順のうち、2 つめまで終わった。
 

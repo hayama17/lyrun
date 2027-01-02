@@ -1,12 +1,23 @@
 // The theorems are not about nothing: on a machine that has booted, a container goes all the
 // way to its program.
-let env.core.proof.(refl)
+let env.core.(
+  bool.(bool, false, true),
+  num.(nat),
+  proof.(elim, refl),
+  universe.(type),
+)
+
+let env.std.proof.truth.(absurd, by_case, carry)
 
 let env.package.(
   proofs.histories.(and_a_call),
   examples.booted.(booted),
   model.history.(at_start, reachable, syscall_transition),
-  model.objects.(name, task),
+  model.container.(under),
+  model.objects.(name, task, user_namespace_id, userns),
+  model.table.(impossible),
+  runtime.decisions.lasting.(looks),
+  runtime.decisions.look.(here_or_shown, parent_is_shown, right_is_yes, tells_apart),
   model.state.(linux_state),
   model.syscalls.(sethostname, success),
   runtime.kernel_runs.(begins_with, runs_on_a_kernel),
@@ -15,24 +26,72 @@ let env.package.(
   runtime.linux.meaning.(renames),
   runtime.linux.starts.(starts),
   runtime.reaches_run.(finishes),
-  runtime.tasks.(goes_on, machine, starts_child, writes_name),
+  runtime.tasks.(checks_name, goes_on, machine, starts_child, writes_name),
 )
 
 let {pub} a_container_reaches_its_program :
-  finishes {s := machine reachable booted} (goes_on reachable booted) (
-    starts_child reachable starts booted
-  ) (writes_name reachable (renames (name 5)) booted) (
-    begins_with reachable booted (stands_still booted) (task 0)
-  ) :=
-  opaque runs_on_a_kernel {s := linux_state} reachable (
-    renames (name 5)
-  ) starts booted after_clone (after_name) (task 0) (task 1) stands_still (
-    one_clone booted after_clone (task 0) (task 1) a_clone_succeeds
-  ) (
-    and_a_call booted after_clone after_name (task 1) (sethostname (name 5)) success (
-      one_clone booted after_clone (task 0) (task 1) a_clone_succeeds
-    ) a_name_is_written
-  ) a_clone_succeeds a_name_is_written
+  ∀ {k : type 0} (same : k -> k -> bool) (key : user_namespace_id -> k) ->
+    tells_apart same key ->
+    finishes {s := machine reachable booted} (goes_on reachable booted) (
+      starts_child reachable starts booted
+    ) (writes_name reachable (renames (name 5)) booted) (
+      checks_name reachable (looks same key (userns 0)) booted
+    ) (begins_with reachable booted (stands_still booted) (task 0)) :=
+  opaque
+    | {k : type 0} (same : k -> k -> bool) (key : user_namespace_id -> k)
+      (apart : tells_apart same key) ->
+        runs_on_a_kernel {s := linux_state} reachable (renames (name 5)) (
+          looks same key (userns 0)
+        ) starts booted after_clone (after_name) (task 0) (task 1) stands_still (
+          one_clone booted after_clone (task 0) (task 1) a_clone_succeeds
+        ) (
+          and_a_call booted after_clone after_name (task 1) (
+            sethostname (name 5)
+          ) success (
+            one_clone booted after_clone (task 0) (task 1) a_clone_succeeds
+          ) a_name_is_written
+        ) a_clone_succeeds (the_look_says_yes same key apart) a_name_is_written
+
+let the_look_says_yes :
+  ∀ {k : type 0} (same : k -> k -> bool) (key : user_namespace_id -> k) ->
+    tells_apart same key ->
+    looks same key (userns 0) (task 1) after_clone after_clone := opaque
+      | {k : type 0} (same : k -> k -> bool) (key : user_namespace_id -> k)
+        (apart : tells_apart same key) -> (
+          first  := after_clone,
+          second := after_clone,
+          own    := userns 1,
+          owner  := userns 1,
+          below  := false,
+          begins := stands_still after_clone,
+          lives  := refl,
+          on     := stands_still after_clone,
+          owned  := refl,
+          ends   := stands_still after_clone,
+          shown  :=
+            | (up : parent_is_shown after_clone (userns 1) (userns 0)) ->
+              impossible (false = true) up,
+          yes := right_is_yes same key (userns 0) (
+            userns 1
+          ) after_clone (task 1) false apart (
+            lives := refl,
+            owns  := refl,
+            apart := host_is_not_in_there,
+          ) (absurd (parent_is_shown after_clone (userns 1) (userns 0))),
+        )
+
+let host_is_not_in_there : under after_clone (userns 1) (userns 0) -> 1 ≤ 0 := opaque
+  | below ->
+    by_case (here_or_shown after_clone (userns 1) (userns 0) below) (
+      | (same : userns 1 = userns 0) -> carry is_second same refl
+    ) (| (up : parent_is_shown after_clone (userns 1) (userns 0)) -> up)
+
+let is_second : user_namespace_id -> type 0 :=
+  | u ->
+    elim (| (u : user_namespace_id) -> type 0) (
+      | (n : nat) ->
+        elim (| (n : nat) -> type 0) (1 ≤ 0) (| (m : nat) (r : type 0) -> 0 = 0) n
+    ) u
 
 let stands_still : ∀ (a : linux_state) -> reachable a a := opaque
   | a -> at_start {link := syscall_transition} {start := a} {now := a} refl

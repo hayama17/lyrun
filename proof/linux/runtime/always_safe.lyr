@@ -3,71 +3,96 @@ let env.core.(proof.(elim), universe.(type))
 
 let env.package.(
   model.objects.(task_id),
-  runtime.container.(names_are_fine, runs_are_the_first),
+  runtime.container.(names_are_checked, names_are_fine, runs_are_the_first),
   runtime.fit.(fit, fits),
   runtime.permit.(child_process, process),
   runtime.present.(there_at, there_is, there_still),
   runtime.tasks.(
-    confining, goes_on, inside, is_safe, machine, ordinary, safe, sparing, starts_child,
-    writes_name,
+    checks_name, confining, goes_on, inside, is_safe, looking, machine, ordinary, safe,
+    sparing, starts_child, writes_name,
   ),
 )
 
 let {pub} always_safe :
   ∀ {s : type 0} (reached : s -> s -> type 0) (named : task_id -> s -> s -> type 0)
       (started : task_id -> task_id -> s -> s -> type 0)
-      (rooted : s -> task_id -> type 0) (spares : s -> s -> type 0) (start : s) ->
+      (looked : task_id -> s -> s -> type 0) (rooted checked : s -> task_id -> type 0)
+      (spares : s -> s -> type 0) (start : s) ->
     ordinary reached named started -> confining reached started rooted start ->
-    sparing reached named rooted spares start ->
-    safe reached named started spares start := opaque
+    looking reached looked checked start ->
+    sparing reached named rooted checked spares start ->
+    safe reached named started looked checked spares start := opaque
       | {s : type 0} (reached : s -> s -> type 0) (named : task_id -> s -> s -> type 0)
         (started : task_id -> task_id -> s -> s -> type 0)
-        (rooted : s -> task_id -> type 0) (spares : s -> s -> type 0) (start : s)
-        (o : ordinary reached named started)
+        (looked : task_id -> s -> s -> type 0) (rooted checked : s -> task_id -> type 0)
+        (spares : s -> s -> type 0) (start : s) (o : ordinary reached named started)
         (c : confining reached started rooted start)
-        (p : sparing reached named rooted spares start) ->
+        (l : looking reached looked checked start)
+        (p : sparing reached named rooted checked spares start) ->
           is_safe {s := s} {reached := reached} {named := named} {
             started := started
+          } {looked := looked} {
+            checked := checked
           } {spares := spares} {start := start} (
             names_are_fine {s := machine reached start} (goes_on reached start) (
               starts_child reached started start
-            ) (writes_name reached named start) (inside reached rooted start) (
+            ) (writes_name reached named start) (
+              checks_name reached looked start
+            ) (inside reached rooted start) (inside reached checked start) (
               | (a b : machine reached start) -> spares a.now b.now
-            ) (a_kernel_fits reached named started rooted start o c) (
+            ) (a_kernel_fits reached named started looked rooted checked start o c l) (
               | (w : process) (a b : machine reached start)
                 (within : inside reached rooted start w a)
+                (seen : inside reached checked start w a)
                 (d : writes_name reached named start w a b) ->
                   (
-                    open_sparing reached named rooted spares start p
+                    open_sparing reached named rooted checked spares start p
                   ) d.t a.now b.now a.past (
                     there_is (rooted a.now) (a.task_of w) d.t d.actor within
-                  ) d.did
+                  ) (there_is (checked a.now) (a.task_of w) d.t d.actor seen) d.did
             ),
             runs_are_the_first {s := machine reached start} (goes_on reached start) (
               starts_child reached started start
-            ) (writes_name reached named start) (inside reached rooted start) (
-              a_kernel_fits reached named started rooted start o c
+            ) (writes_name reached named start) (
+              checks_name reached looked start
+            ) (inside reached rooted start) (inside reached checked start) (
+              a_kernel_fits reached named started looked rooted checked start o c l
+            ),
+            names_are_checked {s := machine reached start} (goes_on reached start) (
+              starts_child reached started start
+            ) (writes_name reached named start) (
+              checks_name reached looked start
+            ) (inside reached rooted start) (inside reached checked start) (
+              a_kernel_fits reached named started looked rooted checked start o c l
             ),
           )
 
 let a_kernel_fits :
   ∀ {s : type 0} (reached : s -> s -> type 0) (named : task_id -> s -> s -> type 0)
       (started : task_id -> task_id -> s -> s -> type 0)
-      (rooted : s -> task_id -> type 0) (start : s) ->
+      (looked : task_id -> s -> s -> type 0) (rooted checked : s -> task_id -> type 0)
+      (start : s) ->
     ordinary reached named started -> confining reached started rooted start ->
+    looking reached looked checked start ->
     fit {s := machine reached start} (goes_on reached start) (
       starts_child reached started start
-    ) (writes_name reached named start) (inside reached rooted start) :=
+    ) (writes_name reached named start) (
+      checks_name reached looked start
+    ) (inside reached rooted start) (inside reached checked start) :=
   opaque
     | {s : type 0} (reached : s -> s -> type 0) (named : task_id -> s -> s -> type 0)
       (started : task_id -> task_id -> s -> s -> type 0)
-      (rooted : s -> task_id -> type 0) (start : s) (o : ordinary reached named started)
-      (c : confining reached started rooted start) ->
+      (looked : task_id -> s -> s -> type 0) (rooted checked : s -> task_id -> type 0)
+      (start : s) (o : ordinary reached named started)
+      (c : confining reached started rooted start)
+      (l : looking reached looked checked start) ->
         fits {s := machine reached start} {waits := goes_on reached start} {
           starts := starts_child reached started start
-        } {
-          writes := writes_name reached named start
-        } {inside := inside reached rooted start} (
+        } {writes := writes_name reached named start} {
+          checks := checks_name reached looked start
+        } {inside := inside reached rooted start} {
+          vouched := inside reached checked start
+        } (
           (
             | (w : process) (a b : machine reached start)
               (d : goes_on reached start a b) ->
@@ -76,6 +101,18 @@ let a_kernel_fits :
                     (
                       open_confining reached started rooted start c
                     ).1 t a.now b.now d.past
+                ) (d.kept w)
+          ),
+          (
+            | (w : process) (a b : machine reached start)
+              (d : goes_on reached start a b) ->
+                there_still (checked a.now) (
+                  checked b.now
+                ) (a.task_of w) (b.task_of w) (
+                  | (t : task_id) ->
+                    (
+                      open_looking reached looked checked start l
+                    ).1.1 t a.now b.now d.past
                 ) (d.kept w)
           ),
           (
@@ -96,11 +133,29 @@ let a_kernel_fits :
           ),
           (
             | (w : process) (a b : machine reached start)
+              (d : checks_name reached looked start w a b) -> (
+                past := (
+                  open_looking reached looked checked start l
+                ).0 d.t a.now b.now d.did,
+                kept := d.kept,
+              )
+          ),
+          (
+            | (w : process) (a b : machine reached start)
               (d : starts_child reached started start w a b) ->
                 there_at (rooted b.now) (b.task_of child_process) d.x d.born (
                   (
                     open_confining reached started rooted start c
                   ).0 d.t d.x a.now b.now a.past d.did
+                )
+          ),
+          (
+            | (w : process) (a b : machine reached start)
+              (d : checks_name reached looked start w a b) ->
+                there_at (checked b.now) (b.task_of w) d.t (d.kept w d.t d.actor) (
+                  (
+                    open_looking reached looked checked start l
+                  ).1.0 d.t a.now b.now a.past d.did
                 )
           ),
         )
@@ -167,26 +222,63 @@ let open_confining :
 
 let open_sparing :
   ∀ {s : type 0} (reached : s -> s -> type 0) (named : task_id -> s -> s -> type 0)
-      (rooted : s -> task_id -> type 0) (spares : s -> s -> type 0) (start : s) ->
-    sparing reached named rooted spares start ->
+      (rooted checked : s -> task_id -> type 0) (spares : s -> s -> type 0)
+      (start : s) ->
+    sparing reached named rooted checked spares start ->
     (
       ∀ (t : task_id) (a b : s) ->
-        reached start a -> rooted a t -> named t a b -> spares a b
+        reached start a -> rooted a t -> checked a t -> named t a b -> spares a b
     ) :=
   opaque
     | {s : type 0} (reached : s -> s -> type 0) (named : task_id -> s -> s -> type 0)
-      (rooted : s -> task_id -> type 0) (spares : s -> s -> type 0) (start : s)
-      (h : sparing reached named rooted spares start) ->
+      (rooted checked : s -> task_id -> type 0) (spares : s -> s -> type 0) (start : s)
+      (h : sparing reached named rooted checked spares start) ->
         elim (
-          | (h : sparing reached named rooted spares start) -> (
+          | (h : sparing reached named rooted checked spares start) -> (
             ∀ (t : task_id) (a b : s) ->
-              reached start a -> rooted a t -> named t a b -> spares a b
+              reached start a -> rooted a t -> checked a t -> named t a b -> spares a b
           )
         ) (
           | (
             m : (
               ∀ (t : task_id) (a b : s) ->
-                reached start a -> rooted a t -> named t a b -> spares a b
+                reached start a -> rooted a t -> checked a t -> named t a b ->
+                spares a b
+            )
+          ) -> m
+        ) h
+
+let open_looking :
+  ∀ {s : type 0} (reached : s -> s -> type 0) (looked : task_id -> s -> s -> type 0)
+      (checked : s -> task_id -> type 0) (start : s) ->
+    looking reached looked checked start ->
+    (
+      (∀ (t : task_id) (a b : s) -> looked t a b -> reached a b),
+      (∀ (t : task_id) (a b : s) -> reached start a -> looked t a b -> checked b t),
+      (∀ (t : task_id) (a b : s) -> reached a b -> checked a t -> checked b t),
+    ) :=
+  opaque
+    | {s : type 0} (reached : s -> s -> type 0) (looked : task_id -> s -> s -> type 0)
+      (checked : s -> task_id -> type 0) (start : s)
+      (h : looking reached looked checked start) ->
+        elim (
+          | (h : looking reached looked checked start) -> (
+            (∀ (t : task_id) (a b : s) -> looked t a b -> reached a b),
+            (
+              ∀ (t : task_id) (a b : s) ->
+                reached start a -> looked t a b -> checked b t
+            ),
+            (∀ (t : task_id) (a b : s) -> reached a b -> checked a t -> checked b t),
+          )
+        ) (
+          | (
+            m : (
+              (∀ (t : task_id) (a b : s) -> looked t a b -> reached a b),
+              (
+                ∀ (t : task_id) (a b : s) ->
+                  reached start a -> looked t a b -> checked b t
+              ),
+              (∀ (t : task_id) (a b : s) -> reached a b -> checked a t -> checked b t),
             )
           ) -> m
         ) h

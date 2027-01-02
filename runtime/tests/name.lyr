@@ -1,0 +1,95 @@
+// Children that were made in all the ways that clone has, right and wrong, ask for their
+// name on a real Linux.
+let env.core.(
+  bool.(bool, false, true),
+  effect.(diverge, fail),
+  failure.(oom),
+  mem.(alloc),
+  num.(i32, i64, u32, u64),
+  option.(none, some),
+  ptr.(unsafe),
+  text.(string),
+)
+let env.std.io.(println)
+let env.linux.(end_here, ended, maps_itself, opened, spawn)
+let env.name.(check_name, no, not_seen, set_name, yes)
+
+let linux := (
+  target     := "x86_64-linux-none",
+  convention := "sysv64",
+  failure    := "infallible",
+)
+
+let c_unshare : i32 -> i32 / unsafe := foreign (symbol := "unshare", ..linux)
+
+let c_sleep : u32 -> u32 / unsafe := foreign (symbol := "sleep", ..linux)
+
+// 0 written, 1 refused, 2 not seen, 3 refused by the kernel.
+let rename : i64 -> u32 / unsafe, diverge :=
+  | maker -> match check_name maker with
+    | yes mine -> match set_name mine "inside" 6 with
+      | 0 -> 0
+      | _ -> 3
+    | no       -> 1
+    | not_seen -> 2
+
+let moved_on : () -> bool / unsafe, diverge :=
+  | () -> match maps_itself () with
+    | true  -> match c_unshare 0x10000000 with
+      | 0 -> true
+      | _ -> false
+    | false -> false
+
+// 2 makes one more user namespace before it asks.
+let in_child : u32 -> i64 -> u32 / unsafe, diverge :=
+  | 2 maker -> match moved_on () with
+    | true  -> rename maker
+    | false -> 8
+  | _ maker -> rename maker
+
+// What the child ended with. 8 is for no second user namespace, and 9 for no child.
+let try : u64 -> u32 -> i64 -> u64 / unsafe, diverge :=
+  | flags how maker -> match spawn flags with
+    | 0 -> (
+      let _ := end_here (in_child how maker);
+      9
+    )
+    | n -> match ended n with
+      | some code -> code
+      | none      -> 9
+
+// This process takes a user namespace below its own for that of the maker. Its name is the
+// one of the host, and that belongs to where the process is.
+let turned_around : () -> u32 / alloc, unsafe, diverge, fail oom :=
+  | () -> match spawn 0x10000000 with
+    | 0 -> (
+      let _ := c_sleep 1;
+      let _ := end_here 0;
+      9
+    )
+    | n when 0 < n -> (
+      let got := rename (opened (string.view "/proc/${n}/ns/user"));
+      let _   := ended n;
+      got
+    )
+    | _            -> 9
+
+let main :=
+  | () -> (
+    let _     := with unsafe;
+    let maker := opened "/proc/self/ns/user";
+    let a     := try 0x14000000 1 maker;
+    println "user and uts: ${a}";
+    let b := try 0x10000000 1 maker;
+    println "user alone: ${b}";
+    let c := try 0x4000000 1 maker;
+    println "uts alone: ${c}";
+    let d := try 0 1 maker;
+    println "nothing new: ${d}";
+    let e := try 0x14000000 2 maker;
+    println "moved on: ${e}";
+    let f := try 0x14000000 1 (0 - 1);
+    println "maker not seen: ${f}";
+    let g := turned_around ();
+    println "maker below: ${g}"
+  )

@@ -1,8 +1,0 @@
-// What lyrun asks before it writes a host name, and the only place that says so. The proofs
-// read it about the namespaces of the model, and the native code about what it saw in /proc.
-let env.core.universe.(type)
-
-// The task has left the user namespace of the one who made it, and its UTS namespace
-// belongs to the one where it is now.
-let {pub} may_rename : (k -> k -> a) -> (a -> a -> a) -> (a -> a) -> k -> k -> k -> a :=
-  | same both not maker own owner -> both (not (same own maker)) (same owner own)

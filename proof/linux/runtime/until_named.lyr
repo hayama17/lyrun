@@ -11,337 +11,228 @@ let env.package.runtime.(
   hostname.(child_program, create_program, given, start_program),
   moment.(child_goes_on, create_goes_on, moment),
   permit.(child_process, creator_process, held, process),
-  program.(ends, nothing, then),
+  program.(ends, nothing, program, then),
   programs.(
-    give_up, hear_born, hear_mapped, hear_published, hear_ready, kill_child, lock_down,
-    publish, run, say_ready, set_name, spawn, take_permit, write_maps,
+    check_name, give_up, hear_born, hear_mapped, hear_published, hear_ready, kill_child,
+    lock_down, publish, run, say_ready, set_name, spawn, take_permit, write_maps,
   ),
   together.(and_then, history, together),
   told_so_far.(
-    told_spawn, told_write_maps, told_hear_born, told_hear_mapped, told_set_name,
+    told_check_name, told_hear_born, told_hear_mapped, told_set_name, told_spawn,
+    told_write_maps,
   ),
 )
 
 let {pub} until_named :
   ∀ {s : type 0} (waits : s -> s -> type 0)
-      (starts writes : process -> s -> s -> type 0) (a b c : s) ->
+      (starts writes checks : process -> s -> s -> type 0) (a b c : s) ->
     (∀ (x : s) -> waits x x) -> starts creator_process a b ->
-    writes child_process b c ->
+    checks child_process b b -> writes child_process b c ->
     ∀ (first : together s) ->
-    history waits (does waits starts writes) first (
-      moment a nothing create_program (child_program given) (
-        | (k : nat) -> start_program
-      ) (held creator_process) false
+    history waits (does waits starts writes checks) first (
+      moment a nothing create_program (child_program given) starts_left (
+        held creator_process
+      ) false
     ) ->
-    history waits (does waits starts writes) first (
-      moment c told_set_name (
-        then (hear_ready, kill_child, then (publish, kill_child, ends))
-      ) (
-        then (
-          say_ready,
-          give_up,
-          then (
-            hear_published,
-            give_up,
-            then (
-              take_permit,
-              give_up,
-              then (lock_down, give_up, then (run, give_up, ends)),
-            ),
-          ),
-        )
-      ) (| (k : nat) -> start_program) (held creator_process) false
+    history waits (does waits starts writes checks) first (
+      moment c told_set_name ready_left say_left starts_left (
+        held creator_process
+      ) false
     ) :=
   opaque
     | {s : type 0} (waits : s -> s -> type 0)
-      (starts writes : process -> s -> s -> type 0) (a b c : s)
+      (starts writes checks : process -> s -> s -> type 0) (a b c : s)
       (same : ∀ (x : s) -> waits x x) (d_start : starts creator_process a b)
-      (d_name : writes child_process b c) (first : together s) (
-        past : history waits (does waits starts writes) first (
-          moment a nothing create_program (child_program given) (
-            | (k : nat) -> start_program
-          ) (held creator_process) false
+      (d_look : checks child_process b b) (d_name : writes child_process b c)
+      (first : together s) (
+        past : history waits (does waits starts writes checks) first (
+          moment a nothing create_program (child_program given) starts_left (
+            held creator_process
+          ) false
         )
       ) ->
         and_then {s := s} {waits := waits} {
-          does := (does waits starts writes)
+          does := does waits starts writes checks
         } {start := first} {
           now := (
-            moment b told_hear_mapped (
-              then (hear_ready, kill_child, then (publish, kill_child, ends))
-            ) (
-              then (
-                set_name,
-                give_up,
-                then (
-                  say_ready,
-                  give_up,
-                  then (
-                    hear_published,
-                    give_up,
-                    then (
-                      take_permit,
-                      give_up,
-                      then (lock_down, give_up, then (run, give_up, ends)),
-                    ),
-                  ),
-                ),
-              )
-            ) (| (k : nat) -> start_program) (held creator_process) false
+            moment b told_check_name ready_left name_left starts_left (
+              held creator_process
+            ) false
           )
         } {
           next := (
-            moment c told_set_name (
-              then (hear_ready, kill_child, then (publish, kill_child, ends))
-            ) (
-              then (
-                say_ready,
-                give_up,
-                then (
-                  hear_published,
-                  give_up,
-                  then (
-                    take_permit,
-                    give_up,
-                    then (lock_down, give_up, then (run, give_up, ends)),
-                  ),
-                ),
-              )
-            ) (| (k : nat) -> start_program) (held creator_process) false
+            moment c told_set_name ready_left say_left starts_left (
+              held creator_process
+            ) false
           )
         } (
-          and_then {s := s} {waits := waits} {
-            does := (does waits starts writes)
-          } {start := first} {
-            now := (
-              moment b told_hear_born (
-                then (hear_ready, kill_child, then (publish, kill_child, ends))
-              ) (
-                then (
-                  hear_mapped,
-                  give_up,
-                  then (
-                    set_name,
-                    give_up,
-                    then (
-                      say_ready,
-                      give_up,
-                      then (
-                        hear_published,
-                        give_up,
-                        then (
-                          take_permit,
-                          give_up,
-                          then (lock_down, give_up, then (run, give_up, ends)),
-                        ),
-                      ),
-                    ),
-                  ),
-                )
-              ) (| (k : nat) -> start_program) (held creator_process) false
-            )
-          } {
-            next := (
-              moment b told_hear_mapped (
-                then (hear_ready, kill_child, then (publish, kill_child, ends))
-              ) (
-                then (
-                  set_name,
-                  give_up,
-                  then (
-                    say_ready,
-                    give_up,
-                    then (
-                      hear_published,
-                      give_up,
-                      then (
-                        take_permit,
-                        give_up,
-                        then (lock_down, give_up, then (run, give_up, ends)),
-                      ),
-                    ),
-                  ),
-                )
-              ) (| (k : nat) -> start_program) (held creator_process) false
-            )
-          } (
+          (
             and_then {s := s} {waits := waits} {
-              does := (does waits starts writes)
+              does := does waits starts writes checks
             } {start := first} {
               now := (
-                moment b told_write_maps (
-                  then (hear_ready, kill_child, then (publish, kill_child, ends))
-                ) (child_program given) (
-                  | (k : nat) -> start_program
-                ) (held creator_process) false
+                moment b told_hear_mapped ready_left check_left starts_left (
+                  held creator_process
+                ) false
               )
             } {
               next := (
-                moment b told_hear_born (
-                  then (hear_ready, kill_child, then (publish, kill_child, ends))
-                ) (
-                  then (
-                    hear_mapped,
-                    give_up,
-                    then (
-                      set_name,
-                      give_up,
-                      then (
-                        say_ready,
-                        give_up,
-                        then (
-                          hear_published,
-                          give_up,
-                          then (
-                            take_permit,
-                            give_up,
-                            then (lock_down, give_up, then (run, give_up, ends)),
-                          ),
-                        ),
-                      ),
-                    ),
-                  )
-                ) (| (k : nat) -> start_program) (held creator_process) false
+                moment b told_check_name ready_left name_left starts_left (
+                  held creator_process
+                ) false
               )
             } (
-              and_then {s := s} {waits := waits} {
-                does := (does waits starts writes)
-              } {start := first} {
-                now := (
-                  moment b told_spawn (
-                    then (
-                      write_maps,
-                      kill_child,
-                      then (hear_ready, kill_child, then (publish, kill_child, ends)),
-                    )
-                  ) (child_program given) (
-                    | (k : nat) -> start_program
-                  ) (held creator_process) false
-                )
-              } {
-                next := (
-                  moment b told_write_maps (
-                    then (hear_ready, kill_child, then (publish, kill_child, ends))
-                  ) (child_program given) (
-                    | (k : nat) -> start_program
-                  ) (held creator_process) false
-                )
-              } (
+              (
                 and_then {s := s} {waits := waits} {
-                  does := (does waits starts writes)
+                  does := does waits starts writes checks
                 } {start := first} {
                   now := (
-                    moment a nothing create_program (child_program given) (
-                      | (k : nat) -> start_program
-                    ) (held creator_process) false
+                    moment b told_hear_born ready_left mapped_left starts_left (
+                      held creator_process
+                    ) false
                   )
                 } {
                   next := (
-                    moment b told_spawn (
-                      then (
-                        write_maps,
-                        kill_child,
-                        then (hear_ready, kill_child, then (publish, kill_child, ends)),
-                      )
-                    ) (child_program given) (
-                      | (k : nat) -> start_program
-                    ) (held creator_process) false
+                    moment b told_hear_mapped ready_left check_left starts_left (
+                      held creator_process
+                    ) false
                   )
                 } (
-                  past,
-                  create_goes_on waits (
-                    does waits starts writes
-                  ) a b nothing (child_program given) (| (k : nat) -> start_program) (
-                    spawn,
+                  (
+                    and_then {s := s} {waits := waits} {
+                      does := does waits starts writes checks
+                    } {start := first} {
+                      now := (
+                        moment b told_write_maps ready_left (
+                          child_program given
+                        ) starts_left (held creator_process) false
+                      )
+                    } {
+                      next := (
+                        moment b told_hear_born ready_left mapped_left starts_left (
+                          held creator_process
+                        ) false
+                      )
+                    } (
+                      (
+                        and_then {s := s} {waits := waits} {
+                          does := does waits starts writes checks
+                        } {start := first} {
+                          now := (
+                            moment b told_spawn maps_left (
+                              child_program given
+                            ) starts_left (held creator_process) false
+                          )
+                        } {
+                          next := (
+                            moment b told_write_maps ready_left (
+                              child_program given
+                            ) starts_left (held creator_process) false
+                          )
+                        } (
+                          (
+                            and_then {s := s} {waits := waits} {
+                              does := does waits starts writes checks
+                            } {start := first} {
+                              now := (
+                                moment a nothing create_program (
+                                  child_program given
+                                ) starts_left (held creator_process) false
+                              )
+                            } {
+                              next := (
+                                moment b told_spawn maps_left (
+                                  child_program given
+                                ) starts_left (held creator_process) false
+                              )
+                            } (
+                              past,
+                              create_goes_on waits (
+                                does waits starts writes checks
+                              ) a b nothing (child_program given) starts_left (
+                                spawn,
+                                give_up,
+                                maps_left,
+                              ) (held creator_process) (
+                                held creator_process
+                              ) false (d_start) refl refl,
+                            )
+                          ),
+                          create_goes_on waits (
+                            does waits starts writes checks
+                          ) b b told_spawn (child_program given) starts_left (
+                            write_maps,
+                            kill_child,
+                            ready_left,
+                          ) (held creator_process) (
+                            held creator_process
+                          ) false (same b) refl refl,
+                        )
+                      ),
+                      child_goes_on waits (
+                        does waits starts writes checks
+                      ) b b told_write_maps ready_left starts_left (
+                        hear_born,
+                        give_up,
+                        mapped_left,
+                      ) (held creator_process) (
+                        held creator_process
+                      ) false (same b) refl refl,
+                    )
+                  ),
+                  child_goes_on waits (
+                    does waits starts writes checks
+                  ) b b told_hear_born ready_left starts_left (
+                    hear_mapped,
                     give_up,
-                    then (
-                      write_maps,
-                      kill_child,
-                      then (hear_ready, kill_child, then (publish, kill_child, ends)),
-                    ),
+                    check_left,
                   ) (held creator_process) (
                     held creator_process
-                  ) false (d_start) refl refl,
-                ),
-                create_goes_on waits (
-                  does waits starts writes
-                ) b b told_spawn (child_program given) (| (k : nat) -> start_program) (
-                  write_maps,
-                  kill_child,
-                  then (hear_ready, kill_child, then (publish, kill_child, ends)),
-                ) (held creator_process) (
-                  held creator_process
-                ) false (same b) refl refl,
+                  ) false (same b) refl refl,
+                )
               ),
-              child_goes_on waits (does waits starts writes) b b told_write_maps (
-                then (hear_ready, kill_child, then (publish, kill_child, ends))
-              ) (| (k : nat) -> start_program) (
-                hear_born,
+              child_goes_on waits (
+                does waits starts writes checks
+              ) b b told_hear_mapped ready_left starts_left (
+                check_name,
                 give_up,
-                then (
-                  hear_mapped,
-                  give_up,
-                  then (
-                    set_name,
-                    give_up,
-                    then (
-                      say_ready,
-                      give_up,
-                      then (
-                        hear_published,
-                        give_up,
-                        then (
-                          take_permit,
-                          give_up,
-                          then (lock_down, give_up, then (run, give_up, ends)),
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              ) (held creator_process) (held creator_process) false (same b) refl refl,
-            ),
-            child_goes_on waits (does waits starts writes) b b told_hear_born (
-              then (hear_ready, kill_child, then (publish, kill_child, ends))
-            ) (| (k : nat) -> start_program) (
-              hear_mapped,
-              give_up,
-              then (
-                set_name,
-                give_up,
-                then (
-                  say_ready,
-                  give_up,
-                  then (
-                    hear_published,
-                    give_up,
-                    then (
-                      take_permit,
-                      give_up,
-                      then (lock_down, give_up, then (run, give_up, ends)),
-                    ),
-                  ),
-                ),
-              ),
-            ) (held creator_process) (held creator_process) false (same b) refl refl,
+                name_left,
+              ) (held creator_process) (held creator_process) false (d_look) refl refl,
+            )
           ),
-          child_goes_on waits (does waits starts writes) b c told_hear_mapped (
-            then (hear_ready, kill_child, then (publish, kill_child, ends))
-          ) (| (k : nat) -> start_program) (
+          child_goes_on waits (
+            does waits starts writes checks
+          ) b c told_check_name ready_left starts_left (
             set_name,
             give_up,
-            then (
-              say_ready,
-              give_up,
-              then (
-                hear_published,
-                give_up,
-                then (
-                  take_permit,
-                  give_up,
-                  then (lock_down, give_up, then (run, give_up, ends)),
-                ),
-              ),
-            ),
+            say_left,
           ) (held creator_process) (held creator_process) false (d_name) refl refl,
         )
+
+// What each process has left.
+let starts_left : nat -> program :=
+  | k -> start_program
+
+let ready_left : program := then (
+  hear_ready,
+  kill_child,
+  then (publish, kill_child, ends),
+)
+
+let maps_left : program := then (write_maps, kill_child, ready_left)
+
+let say_left : program := then (
+  say_ready,
+  give_up,
+  then (
+    hear_published,
+    give_up,
+    then (take_permit, give_up, then (lock_down, give_up, then (run, give_up, ends))),
+  ),
+)
+
+let name_left : program := then (set_name, give_up, say_left)
+
+let check_left : program := then (check_name, give_up, name_left)
+
+let mapped_left : program := then (hear_mapped, give_up, check_left)

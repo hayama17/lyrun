@@ -1,0 +1,60 @@
+// What a look finds is so, and it stays so.
+let env.core.(
+  bool.(bool),
+  proof.(refl),
+  universe.(type),
+)
+
+let env.package.(
+  model.history.(reachable),
+  model.objects.(task_id, user_namespace_id),
+  model.state.(linux_state),
+  model.table.(has_entry),
+  model.well_formed.(well_formed),
+  proofs.confinement.history.(history_keeps),
+  runtime.decisions.lasting.(
+    a_yes_gives_it, has_its_own_name, it_lasts, looks, still_there, whole,
+  ),
+  runtime.decisions.look.(tells_apart),
+  runtime.linux.meaning.(any_look, anything_holds),
+  runtime.tasks.(are_looking, looking),
+  theorems.lasting.(reachable_preserves_well_formed),
+)
+
+let {pub} linux_looks :
+  ∀ {k : type 0} (same : k -> k -> bool) (name : user_namespace_id -> k)
+      (maker : user_namespace_id) (start : linux_state) ->
+    tells_apart same name -> well_formed start ->
+    has_entry (start.user_namespaces maker) ->
+    looking reachable (looks same name maker) (has_its_own_name maker) start := opaque
+      | {k : type 0} (same : k -> k -> bool) (name : user_namespace_id -> k)
+        (maker : user_namespace_id) (start : linux_state)
+        (apart : tells_apart same name) (h : well_formed start)
+        (there : has_entry (start.user_namespaces maker)) ->
+          are_looking {s := linux_state} {reached := reachable} {
+            looked := looks same name maker
+          } {checked := has_its_own_name maker} {start := start} (
+            (| (t : task_id) (a b : linux_state) -> whole same name maker t a b),
+            (
+              | (t : task_id) (a b : linux_state) (past : reachable start a)
+                (l : looks same name maker t a b) ->
+                  a_yes_gives_it same name maker t a b apart (
+                    reachable_preserves_well_formed start a h past
+                  ) (still_there start a maker past there) l
+            ),
+            (| (t : task_id) (a b : linux_state) -> it_lasts maker t a b),
+          )
+
+let {pub} any_look_will_do :
+  ∀ (start : linux_state) -> looking reachable any_look anything_holds start := opaque
+    | start ->
+      are_looking {s := linux_state} {reached := reachable} {looked := any_look} {
+        checked := anything_holds
+      } {start := start} (
+        (| (t : task_id) (a b : linux_state) (past : reachable a b) -> past),
+        (
+          | (t : task_id) (a b : linux_state) (past : reachable start a)
+            (l : reachable a b) -> refl
+        ),
+        (| (t : task_id) (a b : linux_state) (past : reachable a b) (h : 0 = 0) -> h),
+      )

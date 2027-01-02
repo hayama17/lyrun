@@ -7,9 +7,12 @@ let env.core.(
 )
 
 let env.package.runtime.(
-  permit.(process),
+  begins.(all_verified, has_it_first),
+  permit.(process, role_of),
   program.(child, creator, ends, nothing, program, starter, then, verify),
-  programs.(child_steps, create_steps, give_up, instruction, set_name, start_steps),
+  programs.(
+    check_name, child_steps, create_steps, give_up, instruction, set_name, start_steps,
+  ),
 )
 
 let {pub} name_request : type 0 := (
@@ -26,7 +29,7 @@ let {pub} child_program : name_request -> program :=
   | n ->
     child_steps step ends (
       elim (| (n : name_request) -> program -> program) (
-        | (rest : program) -> step set_name give_up rest
+        | (rest : program) -> step check_name give_up (step set_name give_up rest)
       ) (| (rest : program) -> rest) n
     )
 
@@ -49,3 +52,11 @@ let {pub} child_verifies :
     ) refl refl n
 
 let {pub} start_verifies : verify starter start_program nothing false = true := refl
+
+let {pub} ours_are_verified : ∀ (n : name_request) -> all_verified (programs n) :=
+  opaque
+    | n w ->
+      elim (
+        | (w : process) ->
+          verify (role_of w) (programs n w) nothing (has_it_first w) = true
+      ) create_verifies (child_verifies n) (| (k : nat) -> start_verifies) w

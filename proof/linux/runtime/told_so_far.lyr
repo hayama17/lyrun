@@ -2,9 +2,9 @@
 let env.package.runtime.(
   program.(adds, child, creator, facts, nothing, starter, tells),
   programs.(
-    claim_permit, find_child, hear_born, hear_mapped, hear_published, hear_ready,
-    lock_down, publish, run, say_ready, send_permit, set_name, spawn, take_permit,
-    write_maps,
+    check_name, claim_permit, find_child, hear_born, hear_mapped, hear_published,
+    hear_ready, lock_down, publish, run, say_ready, send_permit, set_name, spawn,
+    take_permit, write_maps,
   ),
 )
 
@@ -16,7 +16,9 @@ let {pub} told_hear_born : facts := adds told_write_maps (tells child hear_born)
 
 let {pub} told_hear_mapped : facts := adds told_hear_born (tells child hear_mapped)
 
-let {pub} told_set_name : facts := adds told_hear_mapped (tells child set_name)
+let {pub} told_check_name : facts := adds told_hear_mapped (tells child check_name)
+
+let {pub} told_set_name : facts := adds told_check_name (tells child set_name)
 
 let {pub} told_say_ready : facts := adds told_set_name (tells child say_ready)
 

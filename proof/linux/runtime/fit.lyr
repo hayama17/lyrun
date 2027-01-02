@@ -8,12 +8,15 @@ let env.package.runtime.permit.(child_process, process)
 // full each time.
 let {pub} fit :=
   | {s : type 0} (waits : s -> s -> type 0)
-    (starts writes : process -> s -> s -> type 0) (inside : process -> s -> type 0)
-    : type 0 -> (
+    (starts writes checks : process -> s -> s -> type 0)
+    (inside vouched : process -> s -> type 0) : type 0 -> (
       | fits (
-        (∀ (w : process) (a b : s) -> waits a b -> inside w a -> inside w b),
+        (∀ (w : process) (a b : s) -> waits a b -> inside  w a -> inside  w b),
+        (∀ (w : process) (a b : s) -> waits a b -> vouched w a -> vouched w b),
         (∀ (w : process) (a b : s) -> starts w a b -> waits a b),
         (∀ (w : process) (a b : s) -> writes w a b -> waits a b),
+        (∀ (w : process) (a b : s) -> checks w a b -> waits a b),
         (∀ (w : process) (a b : s) -> starts w a b -> inside child_process b),
+        (∀ (w : process) (a b : s) -> checks w a b -> vouched w b),
       )
     )

@@ -1,0 +1,10 @@
+// What lyrun asks before it writes a host name, and the only place that says so. The proofs
+// ask it about the model, and the native code about what it sees in /proc.
+let env.core.universe.(type)
+
+// own is where the task is, owner has its UTS namespace, and maker is where create is.
+// below says that maker is somewhere under own, other than at own itself.
+let {pub} may_rename :
+  (k -> k -> a) -> (a -> a -> a) -> (a -> a) -> k -> k -> k -> a -> a :=
+  | same both not maker own owner below ->
+    both (not (same own maker)) (both (not below) (same owner own))

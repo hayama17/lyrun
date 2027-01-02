@@ -10,6 +10,7 @@ let {pub} instruction : type 0 := (
   | kill_child
   | hear_born
   | hear_mapped
+  | check_name
   | set_name
   | say_ready
   | hear_published
@@ -28,7 +29,7 @@ let {pub} create_steps : (instruction -> instruction -> p -> p) -> p -> p :=
       do write_maps kill_child (do hear_ready kill_child (do publish kill_child done))
     )
 
-// name_first is do set_name give_up, or nothing where the config asks for no name.
+// name_first is the check and the write of a name, or nothing where the config asks for none.
 let {pub} child_steps : (instruction -> instruction -> p -> p) -> p -> (p -> p) -> p :=
   | do done name_first ->
     do hear_born give_up (

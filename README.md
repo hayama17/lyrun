@@ -11,9 +11,11 @@ lyrun ROOTFS COMMAND [ARG...]
 | --- | --- |
 | `proof/launch.lyr` | 手順のモデルと証明。実行中のコンテナは、pivot と confine をちょうど 1 回ずつ通っている |
 | `proof/linux/` | Linux のオブジェクト、権限、syscall のモデル。説明は [docs/linux-model.md](docs/linux-model.md) にある。作りかけで、いずれ `proof/uts/` を置き換える |
-| `proof/linux/runtime/` | create、子、start のプログラムと、その証明。設計は [docs/runtime-design.md](docs/runtime-design.md) にある。`runtime/` とはまだつながっていない |
+| `proof/linux/runtime/` | create、子、start のプログラムと、その証明。設計は [docs/runtime-design.md](docs/runtime-design.md) にある。名前を書く前の判定は、`runtime/name.lyr` も使う |
 | `docs/probe/lyren/` | 設計が頼る Lyren の機能を確かめるコード。Lyren を上げるときに先に動かす |
 | `proof/uts/` | UTS namespace のモデルと証明。説明は [docs/uts-model.md](docs/uts-model.md) にある。`runtime/` とはまだつながっていない |
+| `runtime/name.lyr` | 判定が真のときだけ `sethostname` を呼べるようにする。今の lyrun はまだ使っていない |
+| `runtime/linux.lyr` | 上のファイルが使う、C の関数とメモリの扱い |
 | `runtime/steps.lyr` | 各手順が、次の手順に要る線形の値を返す |
 | `runtime/sys.c` | システムコール。ここは人が読んで確かめる |
 | `runtime/observe.c` | lyrun を外から止めながら動かし、Namespace とホスト名にしたことを記録する |

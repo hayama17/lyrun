@@ -21,6 +21,7 @@ let {pub} role : type 0 := (
 let {pub} fact : type 0 := (
   | confined role
   | locked   role
+  | checked  role
   | mapped
   | ready
   | published
@@ -49,56 +50,65 @@ let {pub} needs : role -> instruction -> facts :=
   | me i ->
     elim (
       | (i : instruction) -> facts
-    ) nothing child_confined nothing it_is_ready nothing nothing nothing (
-      only (same_role me) nobody true false false false
-    ) (only (same_role me) nobody true false false false) nothing nothing (
-      only (same_role me) nobody false false false false
+    ) nothing child_confined nothing it_is_ready nothing nothing nothing nothing (
+      only (same_role me) nobody (same_role me) true false false false
+    ) (only (same_role me) nobody nobody true false false false) nothing nothing (
+      only (same_role me) nobody nobody false false false false
     ) (
-      only (same_role me) (same_role me) false false false false
+      only (same_role me) (same_role me) nobody false false false false
     ) nothing it_is_found it_is_found nothing i
 
 let {pub} gives : role -> instruction -> facts :=
   | me i ->
     elim (
       | (i : instruction) -> facts
-    ) child_confined it_is_mapped it_is_ready it_is_published nothing child_confined it_is_mapped nothing it_is_ready it_is_published nothing (
-      only nobody (same_role me) false false false false
+    ) child_confined it_is_mapped it_is_ready it_is_published nothing child_confined it_is_mapped (
+      child_is_checked me
+    ) nothing it_is_ready it_is_published nothing (
+      only nobody (same_role me) nobody false false false false
     ) nothing it_is_found nothing nothing nothing i
 
 let {pub} tells : role -> instruction -> facts :=
   | me i ->
     elim (
       | (i : instruction) -> facts
-    ) child_confined it_is_mapped nothing it_is_published nothing nothing nothing nothing it_is_ready nothing nothing nothing nothing nothing nothing nothing nothing i
+    ) child_confined it_is_mapped nothing it_is_published nothing nothing nothing nothing nothing it_is_ready nothing nothing nothing nothing nothing nothing nothing nothing i
 
 let {pub} hears : role -> instruction -> facts :=
   | me i ->
     elim (
       | (i : instruction) -> facts
-    ) nothing nothing it_is_ready nothing nothing child_confined it_is_mapped nothing nothing it_is_published nothing nothing nothing nothing nothing nothing nothing i
+    ) nothing nothing it_is_ready nothing nothing child_confined it_is_mapped nothing nothing nothing it_is_published nothing nothing nothing nothing nothing nothing nothing i
+
+// Only the child can look at its own namespaces.
+let {pub} child_is_checked : role -> facts :=
+  | me ->
+    elim (| (me : role) -> facts) nothing (
+      only nobody nobody (same_role child) false false false false
+    ) nothing me
 
 let {pub} nobody : role -> bool :=
   | r -> false
 
-let {pub} nothing : facts := only nobody nobody false false false false
+let {pub} nothing : facts := only nobody nobody nobody false false false false
 
 let {pub} child_confined : facts := only (
   same_role child
-) nobody false false false false
+) nobody nobody false false false false
 
-let {pub} it_is_mapped : facts := only nobody nobody true false false false
+let {pub} it_is_mapped : facts := only nobody nobody nobody true false false false
 
-let {pub} it_is_ready : facts := only nobody nobody false true false false
+let {pub} it_is_ready : facts := only nobody nobody nobody false true false false
 
-let {pub} it_is_published : facts := only nobody nobody false false true false
+let {pub} it_is_published : facts := only nobody nobody nobody false false true false
 
-let {pub} it_is_found : facts := only nobody nobody false false false true
+let {pub} it_is_found : facts := only nobody nobody nobody false false false true
 
 let {pub} move : instruction -> permit_move :=
   | i ->
     elim (
       | (i : instruction) -> permit_move
-    ) keeps keeps keeps shelves keeps keeps keeps keeps keeps keeps takes keeps uses keeps claims sends keeps i
+    ) keeps keeps keeps shelves keeps keeps keeps keeps keeps keeps keeps takes keeps uses keeps claims sends keeps i
 
 let {pub} uses_up : permit_move -> bool :=
   | m -> elim (| (m : permit_move) -> bool) false true false true false true m
@@ -107,8 +117,9 @@ let {pub} has_after : permit_move -> bool -> bool :=
   | m has -> elim (| (m : permit_move) -> bool) has false true false true false m
 
 let {pub} only :
-  (role -> bool) -> (role -> bool) -> bool -> bool -> bool -> bool -> facts :=
-  | c l a b d e f -> elim (| (f : fact) -> bool) c l a b d e f
+  (role -> bool) -> (role -> bool) -> (role -> bool) -> bool -> bool -> bool -> bool ->
+    facts :=
+  | c l k a b d e f -> elim (| (f : fact) -> bool) c l k a b d e f
 
 let {pub} same_role : role -> role -> bool :=
   | a b ->
@@ -130,11 +141,17 @@ let {pub} covers : facts -> facts -> bool :=
           and (if_then (need (locked creator)) (known (locked creator))) (
             and (if_then (need (locked child)) (known (locked child))) (
               and (if_then (need (locked starter)) (known (locked starter))) (
-                and (if_then (need mapped) (known mapped)) (
-                  and (if_then (need ready) (known ready)) (
-                    and (
-                      if_then (need published) (known published)
-                    ) (if_then (need found) (known found))
+                and (if_then (need (checked creator)) (known (checked creator))) (
+                  and (if_then (need (checked child)) (known (checked child))) (
+                    and (if_then (need (checked starter)) (known (checked starter))) (
+                      and (if_then (need mapped) (known mapped)) (
+                        and (if_then (need ready) (known ready)) (
+                          and (
+                            if_then (need published) (known published)
+                          ) (if_then (need found) (known found))
+                        )
+                      )
+                    )
                   )
                 )
               )

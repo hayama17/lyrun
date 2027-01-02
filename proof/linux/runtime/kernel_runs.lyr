@@ -12,7 +12,7 @@ let env.package.(
   model.table.(has_entry, impossible, none, option, some),
   runtime.permit.(creator_process, process),
   runtime.reaches_run.(finishes,   it_can_run),
-  runtime.tasks.(goes_on, machine, starts_child, writes_name),
+  runtime.tasks.(checks_name, goes_on, machine, starts_child, writes_name),
 )
 
 let {pub} begins_with :=
@@ -24,25 +24,33 @@ let {pub} begins_with :=
     )
 
 let {pub} runs_on_a_kernel :
-  ∀ {s : type 0} (reached : s -> s -> type 0) (named : task_id -> s -> s -> type 0)
+  ∀ {s : type 0} (reached : s -> s -> type 0)
+      (named looked : task_id -> s -> s -> type 0)
       (started : task_id -> task_id -> s -> s -> type 0) (start b c : s) (t x : task_id)
       (same : ∀ (a : s) -> reached a a) ->
-    reached start b -> reached start c -> started t x start b -> named x b c ->
+    reached start b -> reached start c -> started t x start b -> looked x b b ->
+    named x b c ->
     finishes {s := machine reached start} (goes_on reached start) (
       starts_child reached started start
-    ) (writes_name reached named start) (begins_with reached start (same start) t) :=
+    ) (writes_name reached named start) (checks_name reached looked start) (
+      begins_with reached start (same start) t
+    ) :=
   opaque
-    | {s : type 0} (reached : s -> s -> type 0) (named : task_id -> s -> s -> type 0)
+    | {s : type 0} (reached : s -> s -> type 0)
+      (named looked : task_id -> s -> s -> type 0)
       (started : task_id -> task_id -> s -> s -> type 0) (start b c : s) (t x : task_id)
       (same : ∀ (a : s) -> reached a a) (to_b : reached start b)
-      (to_c : reached start c) (did : started t x start b) (wrote : named x b c) ->
+      (to_c : reached start c) (did : started t x start b) (saw : looked x b b)
+      (wrote : named x b c) ->
         it_can_run {s := machine reached start} (goes_on reached start) (
           starts_child reached started start
-        ) (writes_name reached named start) (begins_with reached start (same start) t) (
-          now     := b,
-          past    := to_b,
+        ) (writes_name reached named start) (checks_name reached looked start) (
+          begins_with reached start (same start) t
+        ) (now := b, past := to_b, task_of := tasks_are (some t) (some x)) (
+          now     := c,
+          past    := to_c,
           task_of := tasks_are (some t) (some x),
-        ) (now := c, past := to_c, task_of := tasks_are (some t) (some x)) (
+        ) (
           | (m : machine reached start) -> (
             past := same m.now,
             kept :=
@@ -55,6 +63,13 @@ let {pub} runs_on_a_kernel :
           did   := did,
           born  := refl,
           kept  := child_is_added t x,
+        ) (
+          t     := x,
+          actor := refl,
+          did   := saw,
+          kept  :=
+            | (w : process) (u : task_id)
+              (h : tasks_are (some t) (some x) w = some u) -> h,
         ) (
           t     := x,
           actor := refl,

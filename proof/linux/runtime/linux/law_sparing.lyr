@@ -6,22 +6,22 @@ let env.package.(
   model.syscalls.(sethostname),
   model.well_formed.(well_formed),
   runtime.linux.host.(a_call_from_inside),
-  runtime.linux.meaning.(newly_rooted, renames, spares_the_host),
+  runtime.linux.meaning.(anything_holds, newly_rooted, renames, spares_the_host),
   runtime.tasks.(are_sparing, sparing),
 )
 
 let {pub} linux_spares_the_host :
   ∀ (start : linux_state) (name : hostname) ->
     well_formed start ->
-    sparing reachable (renames name) (newly_rooted start) (
+    sparing reachable (renames name) (newly_rooted start) anything_holds (
       spares_the_host start
     ) start :=
   opaque
     | start name h ->
       are_sparing {s := linux_state} {reached := reachable} {named := renames name} {
         rooted := newly_rooted start
-      } {spares := spares_the_host start} {start := start} (
+      } {checked := anything_holds} {spares := spares_the_host start} {start := start} (
         | (t : task_id) (a b : linux_state) (past : reachable start a)
-          (mine : newly_rooted start a t) ->
+          (mine : newly_rooted start a t) (seen : 0 = 0) ->
             a_call_from_inside start a b t (sethostname name) h past mine
       )

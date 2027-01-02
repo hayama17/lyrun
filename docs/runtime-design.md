@@ -4,7 +4,7 @@
 進め方は [runtime-plan.md](runtime-plan.md) に、Linux の形式モデルは [linux-model.md](linux-model.md) に書いた。
 
 証明は `proof/linux/runtime/` に、技術検証は [docs/probe/lyren/](probe/lyren/README.md) にある。
-実行側は、まだ無い。計画の段階 1 で作る。
+実行側は、計画の段階 1 で作っている。今あるのは、名前を書く前の判定と、その後の `sethostname` である。
 
 ## 決めたこと
 
@@ -17,6 +17,65 @@
 7. 実行時検査もプログラムの命令にする。検査に失敗したときの動きも、検証の対象になる。
 8. デーモンを持たない。`create` と `start` は別のプロセスとして始まり、仕事が済むと終わる。
 9. 最初のリリースは、新しい User Namespace を必須にする。
+
+10. 安全性の判定は、証明と実行で同じ関数を使う。次の節の原則に従う。
+
+## 設計原則: 安全性の判定を共有する
+
+目指すのは、外からの入力や途中の処理が正しいことに、安全性が頼りすぎない構造である。
+`config.json` の解釈や起動手順の生成を間違えても、必要な条件が成り立たなければ、危険な操作は実行できないようにする。
+
+実行時検査を足すときは、可能な限り次の順で作る。
+
+1. 安全性の条件を、Linux Model の上の命題として書く。
+2. 観測した値から判定する純粋関数を書く。観測は、この関数の外で行う。
+3. 判定が真なら命題が成り立つことを証明する。正しい状態を拒否しないことも証明する。
+4. 実行側も、同じ関数で判定する。
+
+Linux Model に意味の無い条件は、この形にできない。その検査は「検証済み」と呼ばず、テストで確かめていると書く。
+
+最初の例は、ホスト名を書く前の判定 `may_rename` である。経緯は [shared-decisions.md](shared-decisions.md) に書いた。
+
+```lyren
+| same both not maker own owner below ->
+  both (not (same own maker)) (both (not below) (same owner own))
+```
+
+`maker` は作成側の User Namespace、`own` は子の User Namespace、`owner` は子の UTS を所有する User Namespace を指す。
+`below` は、`maker` の親が `own` かその下にあることを指す。
+
+### 瞬間の条件と、保たれる性質
+
+判定が成功したことと、後の操作が安全であることは、別の定理に分けた。
+
+| | 瞬間の条件 | 保たれる性質 |
+| --- | --- | --- |
+| 内容 | UTS の所有者は `own` である。`maker` は `own` でも、その下でもない | Task は `own` の下に隔離されている。`maker` はその外にいる |
+| いつ成り立つか | 判定した時点 | 判定した時点と、その後のすべての時点 |
+| 定義 | `own_name_now`（`decisions/look.lyr`） | `has_its_own_name`（`decisions/lasting.lyr`） |
+| 定理 | `yes_is_right`、`right_is_yes` | `a_yes_gives_it`、`it_lasts` |
+
+- `own_name_now` は、後の時点では使わない。Task が自分で Namespace を変えると、崩れることがあるためだ。
+- `has_its_own_name` は、だれが何をしても保たれる。`confinement_lasts` から導いた。
+- `own` と `owner` と `below` は、別々の syscall で読む。読む間に状態が変わってもよい形で証明した。
+- `it_spares_the_maker` は、この性質を持つ Task の書き込みについての定理である。作成側と、その祖先が所有する UTS は変わらない。
+
+### 検査を省略できないこと
+
+証明と実行の両方で、別々に防ぐ。
+
+| 場所 | 防ぎ方 |
+| --- | --- |
+| 証明 | `verify` を通る**すべての**プログラムについて、`set_name` を行おうとするプロセスは判定済みであると証明した。途中の失敗や、どの順番で進んだ場合も含む。定理は `every_name_was_checked` である |
+| 実行 | `sethostname` を呼ぶ関数は、判定が真のときだけ得られる値 `own_name` を求める。この値は、`runtime/name.lyr` の外では作れない |
+
+実行側の関門は、プログラムや `config.json` が間違っていても働く。次の書き方がビルドで落ちることを、`runtime/tests/check.sh` で確かめている。
+
+- `own_name` を自分で作る
+- 別のモジュールで `sethostname` を束縛する
+- `linux.lyr` の中の `syscall` や、任意のファイルへの書き込みを使う
+
+C の関数を束縛するファイルが増えると、この関門は迂回できる。束縛が 2 つのファイルにしか無いことも、同じ試験で確かめる。段階 3 で消す `steps.lyr` は除く。
 
 ## 全体の構成
 
@@ -50,6 +109,8 @@ flowchart TD
 | `verify` と Runtime Model | 事実、許可、プロセスの合成、安全の定義 | `proof/linux/runtime/` |
 | Linux Model | Linux のオブジェクト、権限、syscall | `proof/linux/` |
 | `perform` と配列 | 命令を順に `act` で起こす。失敗したら後始末の命令に移る | `runtime/perform.lyr` |
+| 判定 | 観測した値から、危険な操作をしてよいかを決める。証明と実行の両方が読む | `proof/linux/runtime/decisions/` |
+| 関門 | 観測して判定を呼ぶ。真のときだけ、その操作を行える値を返す | `runtime/name.lyr` |
 | Handler | 命令を syscall に変える。`unsafe` はここと `main` にだけ置く | `runtime/creator.lyr`、`child.lyr`、`starter.lyr` |
 | 試験用の Handler | 命令を記録し、指定した命令を失敗させる | `runtime/tests/` |
 
@@ -69,7 +130,7 @@ let {pub} create_steps : (instruction -> instruction -> p -> p) -> p -> p :=
 `p` は結果の型を表す文字である。証明側は `p` に `program` を入れ、実行側は配列を入れる。
 証明側は、このファイルから `program` を作って検証する。別に書いた写しは無い。
 
-選択は共有ファイルの外で行う。`hostname` があれば `set_name` を足す関数を、なければ何もしない関数を、子のプログラムに渡す。
+選択は共有ファイルの外で行う。`hostname` があれば `check_name` と `set_name` を足す関数を、なければ何もしない関数を、子のプログラムに渡す。
 
 ### 検査の考え方
 
@@ -94,6 +155,7 @@ sequenceDiagram
   participant S as start
   C->>K: spawn（1 回の clone で User、UTS などを作る）
   C->>K: write_maps
+  K->>K: check_name（自分の Namespace を見て判定する）
   K->>K: set_name
   K->>C: say_ready
   C->>C: publish（起動の許可を棚に置く）
@@ -121,15 +183,27 @@ sequenceDiagram
 ## 証明すること
 
 次の定理を証明した。create と子が 1 つずつ、start がいくつあってもよい。
+lyrun の 3 本のプログラムだけでなく、`verify` を通るすべてのプログラムについて成り立つ。
 プロセスの進む順番、途中の失敗、強制終了、ほかのプロセスの動きは問わない。
 
 | 定理 | 内容 |
 | --- | --- |
 | 名前 | `set_name` を行う Task は、起動前に無かった User Namespace の下にいる。その書き込みは、起動前からあった UTS と Network の Namespace を変えない |
+| 判定済みの名前 | 子がどう作られたかによらず、`set_name` を行う Task は判定済みである。その書き込みは、作成側と、その祖先が所有する UTS を変えない |
 | 起動は 1 回 | コンテナのプログラムは、高々 1 回しか始まらない |
 | 空でない | 起動直後を表す状態 `booted` から、`run` まで到達する実行がある |
 
-最終の定理は `linux/on_linux.lyr` の `safe_on_linux`、到達する例は `linux/example_run.lyr` の `a_container_reaches_its_program` にある。
+最終の定理は `linux/on_linux.lyr` に 2 つある。互いに、もう一方が頼るものを使わない。
+
+| 定理 | 頼るもの | 頼らないもの | 守る範囲 |
+| --- | --- | --- | --- |
+| `safe_on_linux` | `clone` が正しいフラグで成功したこと | 判定の答え | 起動前からあった UTS と Network のすべて |
+| `checked_on_linux` | 判定が真であること | `clone` のフラグと、子が生まれた経緯 | 作成側と、その祖先が所有する UTS |
+
+`checked_on_linux` は、ほかのコンテナの UTS を守るとは言わない。判定は、その Namespace が新しいかどうかを見ていないためだ。
+そこは `safe_on_linux` が言う。
+
+到達する例は `linux/example_run.lyr` の `a_container_reaches_its_program` にある。
 
 ### 定理の内部の仮定と、信頼境界
 
@@ -146,7 +220,9 @@ sequenceDiagram
 
 | 仮定 | コードの場所 | 扱い |
 | --- | --- | --- |
-| 起動前の Linux の状態が `well_formed` である | `safe_on_linux` の前提 | 残す |
+| 起動前の Linux の状態が `well_formed` である | `safe_on_linux` と `checked_on_linux` の前提 | 残す |
+| 起動前に、作成側の User Namespace がある | `checked_on_linux` の前提 | 残す。create が fd を開いておくことで満たす |
+| 読んだ番号が同じことと、同じ User Namespace であることが一致する | `checked_on_linux` の前提 `tells_apart` | 残す。比べる間は fd を開いておく |
 | 15 個の命令、失敗した命令、途中の死は「何でもよい到達」である | `acting.lyr` の `does`、`together.lyr` の `stops` | 段階 2 で syscall の意味に置き換える |
 | 外のプロセスは、メッセージを作らず、起動の許可も動かさない | `together.lyr` の `drifts` | 残す。管理ディレクトリの保護で満たす |
 | 起動の許可は 1 つだけで、初めは create が持つ | `begins.lyr` の `at_first` | 残す。管理ディレクトリを新しく作ることで満たす |
@@ -162,14 +238,30 @@ sequenceDiagram
 | `programs.lyr` を full 方言に直す 1 行の書き換えが、意味を変えない | 記録の Handler による試験 |
 | `request` が、`config.json` を正しく表す | 設定の組み合わせの試験。名前の有無だけは、段階 3 で証明する |
 | 管理ディレクトリを、root 以外が書けない | 実行時検査 |
+| `name.lyr` が、正しいファイルから値を読む | 作り方を変えた子と、作成側が下にいる場合の試験 |
+| `NS_GET_PARENT` の `EPERM` が、親が見える範囲に無いことを意味する | 実際の Linux での試験 |
+| 実行側の `same`、`both`、`not` が、等しさ、かつ、否定である | 読んで確かめる。判定の試験でも使う |
 | Lyren の検査器とコンパイラ、libc、カーネル、ホストの root | なし |
+
+判定を共有したことで、信頼の仮定は次のように変わった。
+
+| | 仮定 |
+| --- | --- |
+| 不要になった | 作成側の名前を守るために、Handler が `clone` に正しいフラグを渡すこと |
+| 不要になった | 作成側の名前を守るために、`config.json` の解釈と、プログラムの選択が正しいこと |
+| 新しく要る | 上の表の、`name.lyr` が読むファイル、`NS_GET_PARENT` の意味、`same`、`both`、`not` の 3 つ |
+| 新しく要る | 読んだ番号についての `tells_apart` |
+| 新しく要る | 判定の外で C の関数を束縛しないこと |
+
+新しい仮定が崩れると、`checked_on_linux` だけが当てはまらなくなる。`safe_on_linux` には影響しない。
+どちらの定理も、次の節の「何でもよい到達」には頼っている。
 
 段階 2 は内部の仮定を減らす。その代わり、Linux Model に足した操作の分だけ、実際の Linux との一致を信頼する範囲が広がる。
 足した操作は、段階 4 で照合する。
 
 ### 何でもよい到達という仮定
 
-`spawn` と `set_name` 以外の 15 個の命令には、次を仮定している。失敗した命令と、途中で死んだプロセスも同じである。
+`spawn`、`check_name`、`set_name` 以外の 15 個の命令には、次を仮定している。失敗した命令と、途中で死んだプロセスも同じである。
 
 > 実行後の Linux の状態は、Linux Model の syscall を 0 回以上行って届く状態である。プロセスと Task の対応は変わらない。
 
@@ -198,7 +290,7 @@ sequenceDiagram
 | `clone`、`sethostname` の効果 | ○ | | 記録と照合（段階 1 から） | |
 | ファイル、`uid_map`、`execve` の効果 | 段階 2 で足す | | 記録と照合 | |
 | 対応表が求めたとおりか | | ○ 子が `/proc/self/uid_map` を読む | | |
-| UTS を所有する User Namespace | | ○ `NS_GET_USERNS` で調べる | | |
+| UTS を所有する User Namespace | ○ 判定が真なら安全である | ○ `may_rename` で判定する | ○ 誤った子の作り方を試す | 読み方を信頼する |
 | `no_new_privs`、capability、残った fd | | ○ `run` の直前に読む | | |
 | 管理ディレクトリを他人が書けないこと | | ○ 所有者と権限を調べる | | root は信頼する |
 | `request` がプログラムに正しく反映されること | 段階 3 で足す | | ○ | |

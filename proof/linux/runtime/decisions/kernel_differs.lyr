@@ -1,10 +1,9 @@
 // The kernel and lyrun ask different questions, and neither answer follows from the other.
 let env.core.(bool.(bool, false, true), proof.(elim, refl))
 
-let env.std.proof.truth.(inverse)
+let env.std.proof.truth.(and, inverse)
 
 let env.package.(
-  decision.meaning.(answer),
   examples.access_state.(moved_in, populated),
   examples.booted.(booted, first_namespaces, holding_table),
   model.access.(different_user_namespace, may_set_hostname),
@@ -12,13 +11,15 @@ let env.package.(
     capability, credential, files, namespace_id, namespace_kind, ns, task_object, user,
     user_namespace_id, userns,
   ),
+  runtime.decisions.rename.(may_rename),
 )
 
 let same : user_namespace_id -> user_namespace_id -> bool :=
   | u v -> inverse (different_user_namespace u v)
 
+// The maker is not below the task in either case.
 let asks : user_namespace_id -> user_namespace_id -> user_namespace_id -> bool :=
-  answer same (| (u : user_namespace_id) -> u)
+  | maker own owner -> may_rename same and inverse maker own owner false
 
 // Root of the host may rename the host. lyrun does not let it.
 let {pub} the_kernel_allows_more :

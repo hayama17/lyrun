@@ -4,27 +4,65 @@ let env.core.(bool.(false, true), proof.(refl))
 let env.package.runtime.(
   program.(child, creator, ends, nothing, starter, then, verify),
   programs.(
-    claim_permit, find_child, give_up, hear_born, hear_mapped, lock_down, run,
-    send_permit, set_name, spawn, take_permit, write_maps,
+    check_name, claim_permit, find_child, give_up, hear_born, hear_mapped, lock_down,
+    run, send_permit, set_name, spawn, take_permit, write_maps,
   ),
 )
 
 // The parent knows that its child is confined, and still may not write a name.
 let parent_may_not_write :
   verify creator (
-    then (spawn, give_up, then (write_maps, give_up, then (set_name, give_up, ends)))
+    then (
+      spawn,
+      give_up,
+      then (
+        write_maps,
+        give_up,
+        then (check_name, give_up, then (set_name, give_up, ends)),
+      ),
+    )
   ) nothing true = false :=
   refl
 
-// The child may, with the same two facts.
+// The child may, with the same facts.
 let child_may_write :
+  verify child (
+    then (
+      hear_born,
+      give_up,
+      then (
+        hear_mapped,
+        give_up,
+        then (check_name, give_up, then (set_name, give_up, ends)),
+      ),
+    )
+  ) nothing false = true :=
+  refl
+
+// Being born with the right flags is not enough.
+let not_without_the_check :
   verify child (
     then (
       hear_born,
       give_up,
       then (hear_mapped, give_up, then (set_name, give_up, ends)),
     )
-  ) nothing false = true :=
+  ) nothing false = false :=
+  refl
+
+// Nor does it help to go on when the check has failed.
+let not_after_a_no :
+  verify child (
+    then (
+      hear_born,
+      give_up,
+      then (
+        hear_mapped,
+        give_up,
+        then (check_name, set_name, then (set_name, give_up, ends)),
+      ),
+    )
+  ) nothing false = false :=
   refl
 
 let no_running_without_a_permit :

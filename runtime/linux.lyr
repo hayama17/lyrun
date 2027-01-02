@@ -1,0 +1,156 @@
+// Linux through the C library, and the memory that calls need. A call that the proofs put a
+// condition on is not here but in a file with its check, like name.lyr. So syscall itself
+// stays in this module, and Lyren lets no other one bind it.
+let env.core.(
+  arith.(div),
+  array.(slice),
+  bool.(bool, decide_bool, false, true),
+  effect.(diverge),
+  mem.(mut, ref),
+  num.(i64, u8, u32, u64),
+  option.(none, option, some),
+  ptr.(ptr, ptr_mut, unsafe),
+  text.(str),
+)
+
+let linux := (
+  target     := "x86_64-linux-none",
+  convention := "sysv64",
+  failure    := "infallible",
+)
+
+let c_syscall : i64 -> u64 -> u64 -> u64 -> u64 -> i64 / unsafe := foreign (
+  symbol := "syscall",
+  ..linux
+)
+
+let c_errno : () -> u64 / unsafe := foreign (symbol := "__errno_location", ..linux)
+
+let c_malloc : u64 -> u64 / unsafe := foreign (symbol := "malloc", ..linux)
+
+let c_memset : u64 -> u32 -> u64 -> u64 / unsafe := foreign (
+  symbol := "memset",
+  ..linux
+)
+
+let c_copy_out : ptr_mut u64 -> u64 -> u64 -> u64 / unsafe := foreign (
+  symbol := "memcpy",
+  ..linux
+)
+
+// n bytes of zero, never given back: a process here lives for a few calls.
+let {pub} room : u64 -> u64 / unsafe :=
+  | n -> (
+    let p := c_malloc n;
+    let _ := c_memset p 0 n;
+    p
+  )
+
+let {pub} word_at : u64 -> u64 / unsafe :=
+  | p -> first_bytes p 8
+
+let first_bytes : u64 -> u64 -> u64 / unsafe :=
+  | p n -> (
+    let out := mut (u64 0);
+    let _   := c_copy_out (ptr.from_mut out) p n;
+    out
+  )
+
+let put_bytes : u64 -> ref (slice u8) -> u32 -> () / unsafe, diverge :=
+  | p b i when i < slice.len b -> (
+    let _ := c_memset (p + u64 i) (u32 b[i]) 1;
+    put_bytes p b (i + 1)
+  )
+  | _ _ _ -> ()
+
+// Bytes of a text at an address, and a zero behind them.
+let {pub} text_at : str -> u64 / unsafe, diverge :=
+  | s -> (
+    let b := str.bytes s;
+    let p := room (u64 (slice.len b) + 1);
+    put_bytes p b 0;
+    p
+  )
+
+// A file to read, closed by execve. Below zero if there is none.
+let {pub} opened : str -> i64 / unsafe, diverge :=
+  | path -> c_syscall 2 (text_at path) 0x80000 0 0
+
+// A process with the namespaces that the flags ask for, which goes on from here. It is zero
+// in the child, and SIGCHLD tells the parent of its end.
+let {pub} spawn : u64 -> i64 / unsafe :=
+  | flags -> c_syscall 56 (flags + 17) 0 0 0
+
+// What a child ended with.
+let {pub} ended : i64 -> option u64 / unsafe :=
+  | pid when 0 < pid -> (
+    let status := room 8;
+    match c_syscall 61 (u64 pid) status 0 0 with
+      | got when 0 < got -> some (div (word_at status) 256)
+      | _                -> none
+  )
+  | _                -> none
+
+let {pub} end_here : u32 -> i64 / unsafe :=
+  | code -> c_syscall 231 (u64 code) 0 0 0
+
+// Root in a new user namespace is the user that made it. Nobody else has a number there, and
+// without one Linux refuses a further user namespace.
+let {pub} maps_itself : () -> bool / unsafe, diverge :=
+  | () ->
+    match (
+      wrote "/proc/self/uid_map"   "0 0 1" 5,
+      wrote "/proc/self/setgroups" "deny"  4,
+      wrote "/proc/self/gid_map"   "0 0 1" 5,
+    ) with
+      | (true, true, true) -> true
+      | _                  -> false
+
+// Not public: /proc/sys/kernel/hostname is a file too.
+let wrote : str -> str -> u64 -> bool / unsafe, diverge :=
+  | path text size -> match c_syscall 2 (text_at path) 1 0 0 with
+    | fd when 0 ≤ fd -> match c_syscall 1 (u64 fd) (text_at text) size 0 with
+      | n when 0 < n -> true
+      | _            -> false
+    | _              -> false
+
+// How Linux names a file that is held open: the device and the inode number.
+let {pub} key := (
+  device : u64,
+  inode  : u64,
+)
+
+let {pub} same : key -> key -> bool :=
+  | a b -> both (decide_bool (a.device = b.device)) (decide_bool (a.inode = b.inode))
+
+let {pub} both : bool -> bool -> bool :=
+  | true b  -> b
+  | false _ -> false
+
+let {pub} not : bool -> bool :=
+  | true  -> false
+  | false -> true
+
+let {pub} key_of : i64 -> option key / unsafe :=
+  | fd when 0 ≤ fd -> (
+    let stat := room 144;
+    match c_syscall 5 (u64 fd) stat 0 0 with
+      | 0 -> some (key (device := word_at stat, inode := word_at (stat + 8)))
+      | _ -> none
+  )
+  | _              -> none
+
+// The user namespace that owns a namespace, by NS_GET_USERNS.
+let {pub} owner_of : i64 -> i64 / unsafe :=
+  | fd when 0 ≤ fd -> c_syscall 16 (u64 fd) 0xb701 0 0
+  | _              -> 0 - 1
+
+// Whether NS_GET_PARENT shows the parent of a user namespace. Linux says EPERM if that
+// parent is not where the caller is, nor under it. Any other error says nothing.
+let {pub} parent_shown : i64 -> option bool / unsafe :=
+  | fd when 0 ≤ fd -> match c_syscall 16 (u64 fd) 0xb702 0 0 with
+    | parent when 0 ≤ parent -> some true
+    | _ -> match first_bytes (c_errno ()) 4 with
+      | 1 -> some false
+      | _ -> none
+  | _              -> none

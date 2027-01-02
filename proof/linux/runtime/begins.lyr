@@ -1,41 +1,54 @@
 // A container from the first call of create, on any machine.
-let env.core.(bool.(false, true), universe.(type))
+let env.core.(
+  bool.(bool, false, true),
+  num.(nat),
+  proof.(elim),
+  universe.(type),
+)
 
 let env.package.runtime.(
   acting.(does),
-  hostname.(name_request, programs),
-  permit.(creator_process, held, process),
-  program.(nothing, program, then),
+  permit.(creator_process, held, process, role_of),
+  program.(nothing, program, then, verify),
   programs.(instruction, run, set_name),
   together.(history, together),
 )
 
+// Programs for the processes of a container, where each passes the check by itself. Where
+// they come from does not matter: the theorems are about all of them.
+let {pub} all_verified : (process -> program) -> type 0 :=
+  | ps -> ∀ (w : process) -> verify (role_of w) (ps w) nothing (has_it_first w) = true
+
+// The permit is made with the container, and create has it first.
+let {pub} has_it_first : process -> bool :=
+  | w -> elim (| (w : process) -> bool) true false (| (k : nat) -> false) w
+
 let {pub} at_first :=
-  | {s : type 0} (n : name_request) (now : s) : together s -> (
+  | {s : type 0} (ps : process -> program) (now : s) : together s -> (
     linux  := now,
     sent   := nothing,
-    left   := programs n,
+    left   := ps,
     permit := held creator_process,
     ran    := false,
   )
 
-// The history of a container, where only starts and writes are calls that are known.
+// The history of a container, where only starts, looks and writes are known.
 let {pub} can_become :=
   | {s : type 0} (waits : s -> s -> type 0)
-    (starts writes : process -> s -> s -> type 0) (n : name_request) (start : s)
-    (now : together s) : type 0 ->
-      history waits (does waits starts writes) (at_first n start) now
+    (starts writes checks : process -> s -> s -> type 0) (ps : process -> program)
+    (start : s) (now : together s) : type 0 ->
+      history waits (does waits starts writes checks) (at_first ps start) now
 
 // At any moment of any run, a process that is at set_name writes a name that is fine. Both
 // claims are sums of one, like fit, to keep the checker from comparing them in full.
 let {pub} every_name_is_fine :=
   | {s : type 0} (waits : s -> s -> type 0)
-    (starts writes : process -> s -> s -> type 0) (fine : s -> s -> type 0)
+    (starts writes checks : process -> s -> s -> type 0) (fine : s -> s -> type 0)
     : type 0 -> (
       | names_fine (
-        ∀ (n : name_request) (start : s) (now : together s) (w : process)
+        ∀ (ps : process -> program) (start : s) (now : together s) (w : process)
             (otherwise : instruction) (rest : program) (next : s) ->
-          can_become waits starts writes n start now ->
+          all_verified ps -> can_become waits starts writes checks ps start now ->
           now.left w = then (set_name, otherwise, rest) -> writes w now.linux next ->
           fine now.linux next
       )
@@ -44,11 +57,25 @@ let {pub} every_name_is_fine :=
 // At any moment of any run, a process that is at run is the first to be there.
 let {pub} every_run_is_the_first :=
   | {s : type 0} (waits : s -> s -> type 0)
-    (starts writes : process -> s -> s -> type 0) : type 0 -> (
+    (starts writes checks : process -> s -> s -> type 0) : type 0 -> (
       | runs_first (
-        ∀ (n : name_request) (start : s) (now : together s) (w : process)
+        ∀ (ps : process -> program) (start : s) (now : together s) (w : process)
             (otherwise : instruction) (rest : program) ->
-          can_become waits starts writes n start now ->
+          all_verified ps -> can_become waits starts writes checks ps start now ->
           now.left w = then (run, otherwise, rest) -> now.ran = true -> 1 ≤ 0
+      )
+    )
+
+// At any moment of any run, a process that is at set_name has been vouched for. So no way
+// through any program leads to the write and past the check.
+let {pub} every_name_was_checked :=
+  | {s : type 0} (waits : s -> s -> type 0)
+    (starts writes checks : process -> s -> s -> type 0)
+    (vouched : process -> s -> type 0) : type 0 -> (
+      | names_checked (
+        ∀ (ps : process -> program) (start : s) (now : together s) (w : process)
+            (otherwise : instruction) (rest : program) ->
+          all_verified ps -> can_become waits starts writes checks ps start now ->
+          now.left w = then (set_name, otherwise, rest) -> vouched w now.linux
       )
     )
