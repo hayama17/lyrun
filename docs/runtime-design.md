@@ -316,6 +316,7 @@ lyrun の 3 本のプログラムだけでなく、`verify` を通るすべて�
 | 命令 | Linux Model にある syscall を、呼ぶ順に並べたもの |
 | --- | --- |
 | `write_maps` | `close` 2 回、`uid_map` を書く、`gid_map` を開いて閉じる |
+| `hear_ready` | `/proc/PID/stat` と、子の記録のファイルを、1 つずつ開いて閉じる |
 | `publish` | 許可のファイルを開いて閉じる |
 | `kill_child`、create の `give_up` | コンテナのフォルダを開いて閉じる |
 | `hear_born` | `close` 2 回 |
@@ -542,6 +543,24 @@ bounding からは、`config.json` に無い capability を外す。外すには
 - **gid**: 実行側は `gid_map` も同じ関数で判定する。Linux Model に Group が無いので、意味は証明していない。
 - **実行全体の定理との関係**: `ready_at_execve` の `user` が、この判定の結果を使う。
 
+## `state`、`kill`、`delete`
+
+`runtime/commands.lyr` にある。起動のプログラムの外にあり、証明の対象ではない。テストで確かめている。
+
+`create` は、子の pid、開始時刻、bundle のパスを `/run/lyrun/ID/process` に書く。状態は、そのつど Linux に聞いて決める。
+
+| 状態 | 決め方 |
+| --- | --- |
+| `creating` | フォルダはあるが、子の記録がまだ無い |
+| `created` | 子が生きていて、FIFO `go` を開いている。子は `execve` までこれを開いている |
+| `running` | 子が生きていて、`go` を開いていない |
+| `stopped` | 子が居ないか、終わって回収を待っている |
+
+- **別のプロセスに signal を送らない**: pid は再利用される。先に pidfd を開き、その後で開始時刻が記録と同じことを確かめ、pidfd に送る。確かめた時に同じプロセスなら、pidfd を開いた時も同じプロセスだったからである。
+- **`kill`**: signal を省くと `TERM` を送る。PID 1 で動くプログラムは、自分で受け取る設定をしていない signal を、`KILL` と `STOP` を除いて無視する。
+- **`delete`**: 止まったコンテナだけを消す。`--force` を付けると、`KILL` を送り、終わるのを待ってから消す。コンテナが無くても成功する。
+- **残るプロセス**: `pid` の Namespace を分けない設定では、`delete` の後に子孫のプロセスが残りうる。分けていれば、PID 1 の終わりと一緒に全部終わる。
+
 ## 最初のリリースが対応する設定
 
 今は、下の表の Namespace を作る。`root.path` が `/` なら、ホストのファイルをそのまま使う。
@@ -655,5 +674,4 @@ OCI の仕様にある項目で対応しないものは、エラーにする。
 | --- | --- | --- |
 | `request` とプログラムの対応を証明していない | 選択は「名前の有無」の 1 つだけである | 3 |
 | rootfs の切り替えが、独立した命令になっていない | 命令を足す形になる | 3 |
-| `kill` と `delete` のときの pid の取り違え | 起動のプログラムの外にある。pidfd と開始時刻で防ぐ | 5 |
 | Mount Namespace の中身が Linux Model に無い | Linux Model の拡張で、Runtime Model は変わらない | 6 |

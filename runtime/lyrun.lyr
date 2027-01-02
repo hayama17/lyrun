@@ -1,5 +1,8 @@
 // lyrun create ID BUNDLE
 // lyrun start ID
+// lyrun state ID
+// lyrun kill ID [SIGNAL]
+// lyrun delete [--force] ID
 let env.core.(
   array.(slice),
   bool.(bool, decide_bool, false, true),
@@ -7,6 +10,7 @@ let env.core.(
   failure.(oom),
   mem.(alloc, ref),
   num.(u8, u32),
+  option.(none, some),
   ptr.(unsafe),
   result.(err, ok),
   text.(str, string),
@@ -14,6 +18,7 @@ let env.core.(
 let env.std.(fs, host.(reason))
 let env.package.(
   config.(refusal, refused, request_of),
+  commands.(delete_it, kill_it, signal_of, state_of),
   creator.(create),
   report.(no),
   linux.process.(end_here),
@@ -44,19 +49,40 @@ let does : str -> u32 / changes :=
   | "create\0${_}\0${_}\0${_}\0"               -> usage ()
   | "create\0${id}\0${bundle}\0" when is_id id -> created id bundle
   | "start\0${id}\0" when is_id id             -> start id
-  | _                                          -> usage ()
+  | "state\0${id}\0" when is_id id             -> ended_by "state" (| () -> state_of id)
+  | "kill\0${id}\0${signal}\0" when is_id id -> match signal_of signal with
+    | some n -> ended_by "kill" (| () -> kill_it id n)
+    | none   -> no "lyrun: kill: there is no such signal"
+  | "kill\0${id}\0" when is_id id -> ended_by "kill" (| () -> kill_it id 15)
+  | "delete\0--force\0${id}\0" when is_id id ->
+    ended_by "delete" (| () -> delete_it true id)
+  | "delete\0${id}\0" when is_id id -> ended_by "delete" (| () -> delete_it false id)
+  | _                               -> usage ()
+
+let ended_by : str -> (() -> () / (fail trouble, changes)) -> u32 / changes :=
+  | who run -> match with (attempt trouble) (run ()) with
+    | ok _  -> 0
+    | err e -> no "lyrun: ${who}: ${why e}"
 
 let usage : () -> u32 / io, alloc :=
-  | () -> no "usage: lyrun create ID BUNDLE, or lyrun start ID"
+  | () ->
+    no
+      "usage: lyrun create ID BUNDLE | start ID | state ID | kill ID [SIGNAL] | delete [--force] ID"
 
 let created : str -> str -> u32 / changes :=
+  | id given -> match fs.canonicalize "${given}" with
+    | err cause -> no "lyrun: bundle: ${reason cause}"
+    | ok bundle -> created_from id (string.view bundle)
+
+let created_from : str -> str -> u32 / changes :=
   | id bundle -> match fs.read_to_string "${bundle}/config.json" with
     | err cause -> no "lyrun: config.json: ${reason cause}"
-    | ok source -> match with (attempt refusal) (request_of bundle (string.view source)) with
-      | err (refused what) -> no "lyrun: config.json: ${what}"
-      | ok wanted -> match with (attempt trouble) (create id wanted) with
-        | ok status -> status
-        | err e     -> no "lyrun: create: ${why e}"
+    | ok source ->
+      match with (attempt refusal) (request_of bundle (string.view source)) with
+        | err (refused what) -> no "lyrun: config.json: ${what}"
+        | ok wanted -> match with (attempt trouble) (create id wanted) with
+          | ok status -> status
+          | err e     -> no "lyrun: create: ${why e}"
 
 // It becomes the name of a directory, so neither a / nor a dot in front.
 let is_id : str -> bool :=

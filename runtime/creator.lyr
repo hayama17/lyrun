@@ -14,6 +14,7 @@ let env.std.fs
 let env.package.(
   child.(live, told),
   config.(request),
+  container.(write_record),
   home.(forget, home_of, make, put_permit),
   launch.(launch, launch_of),
   linux.line.(closed, tell),
@@ -63,7 +64,10 @@ let step :
       write_maps_of (the c) l.wanted.uid_map l.wanted.gid_map;
       tell l.create.tells 0
     )
-    | hear_ready -> told l.create.hears
+    | hear_ready -> (
+      told l.create.hears;
+      write_record l.home (the c) (string.view l.wanted.bundle)
+    )
     | publish    -> (
       put_permit l.home;
       // The permit is on the shelf now, and a start may take it. If the child is gone, that

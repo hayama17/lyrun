@@ -177,6 +177,43 @@ for i in 1 2 3 4 5 6 7 8; do
   echo "$(cat one two three | grep -c 'start 0') $(cat ran)"
 done | sort | uniq -c | sed 's/^ *//' | check "one of three starts at once wins" "8 1 ran"
 
+# The number of the process differs each time.
+ask() { timeout 20 "$lyrun" "$@" 2>&1 | sed 's/"pid":[1-9][0-9]*/"pid":N/'; }
+pid_of() { cut -d' ' -f1 "/run/lyrun/$1/process"; }
+n=50 # as for the other loops
+next; bundle '["/bin/sleep","99"]'; c=c$n
+{ ask state $c; create; ask state $c; ask delete $c; start; ask state $c; ask delete $c; ask kill $c NONE
+  ask kill $c; sleep 0.3; ask state $c; ask kill $c 9; ask delete $c; ask state $c; ask delete $c; ask delete --force $c; } |
+  check "a container from its first state to its last" "lyrun: state: there is no container with this ID
+create 0
+{\"ociVersion\":\"1.2.1\",\"id\":\"$c\",\"status\":\"created\",\"pid\":N,\"bundle\":\"$work/b$n\"}
+lyrun: delete: the container has not stopped
+start 0
+{\"ociVersion\":\"1.2.1\",\"id\":\"$c\",\"status\":\"running\",\"pid\":N,\"bundle\":\"$work/b$n\"}
+lyrun: delete: the container has not stopped
+lyrun: kill: there is no such signal
+{\"ociVersion\":\"1.2.1\",\"id\":\"$c\",\"status\":\"stopped\",\"bundle\":\"$work/b$n\"}
+lyrun: kill: the container is neither created nor running
+lyrun: state: there is no container with this ID
+lyrun: delete: there is no container with this ID"
+
+next; bundle '["/bin/sh","-c","sleep 98 & sleep 98"]' '' ',{"type":"pid"}'
+{ create; start; sleep 0.3; ps -o args | grep -q 'sleep 98$' && echo runs; ask delete --force c$n; ps -o args | grep 'sleep 98$'; left; } |
+  check "delete by force ends every process of a container" "create 0
+start 0
+runs
+host is host"
+
+# As if the process of the container were gone, and another one had its number.
+next; bundle '["/bin/sleep","97"]'; c=c$n
+{ create; start; sleep 96 & other=$!; real=$(pid_of $c); printf "$other 1 /b" >"/run/lyrun/$c/process"
+  ask state $c; ask kill $c 9; ask delete --force $c; kill -0 $other && echo "the other one lives"; kill $other $real; } |
+  check "no signal to another process with the same number" "create 0
+start 0
+{\"ociVersion\":\"1.2.1\",\"id\":\"$c\",\"status\":\"stopped\",\"bundle\":\"/b\"}
+lyrun: kill: the container is neither created nor running
+the other one lives"
+
 n=100 # a loop before a pipe has an n of its own
 for i in 1 2 3 4 5 6 7 8 9 10 11 12; do next; bundle '["/bin/true"]'; create; start; done | sort | uniq -c |
   sed 's/^ *//' | check "a program that ends at once has started" "12 create 0
@@ -184,7 +221,7 @@ for i in 1 2 3 4 5 6 7 8 9 10 11 12; do next; bundle '["/bin/true"]'; create; st
 
 n=200; bundle '["/bin/true"]'
 for i in .. a/b .hidden ''; do timeout 9 "$lyrun" create "$i" "b$n" 2>&1; done | uniq -c | sed 's/^ *//' |
-  check "no ID that leads elsewhere" "4 usage: lyrun create ID BUNDLE, or lyrun start ID"
+  check "no ID that leads elsewhere" "4 usage: lyrun create ID BUNDLE | start ID | state ID | kill ID [SIGNAL] | delete [--force] ID"
 
 next; bundle '["/bin/true"]'
 { chmod 777 /run/lyrun; create; chmod 700 /run/lyrun; chown 1 /run/lyrun; create; chown 0 /run/lyrun

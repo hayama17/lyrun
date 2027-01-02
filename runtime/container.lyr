@@ -1,0 +1,112 @@
+// What became of a container, for state, kill and delete.
+//
+// Linux gives the number of a process that is gone to another one. So create writes down when
+// the process started, and a signal goes only to a descriptor of that same process.
+let env.core.(
+  bool.(bool, decide_bool, false, true),
+  effect.(attempt, diverge, effect, fail),
+  failure.(oom),
+  mem.(alloc, ref),
+  num.(i32, u32),
+  option.(none, option, some),
+  ptr.(unsafe),
+  result.(err, ok),
+  text.(str, string),
+)
+let env.std.(fs, host.(missing), list.(cons, list, nil), num.i32, text)
+let env.package.(
+  home.(home),
+  linux.line.(mouth_to),
+  linux.process.(child, handle, handle_of, name_of),
+  linux.trouble.(filed, no_memory, not_a_number, of_file, of_linux, trouble),
+)
+
+let {pub} looks : effect := (fs.read, unsafe, diverge, fail trouble)
+
+let {pub} record := (
+  pid     : i32,
+  started : string,
+  bundle  : string,
+)
+
+let {pub} status := (
+  | absent
+  // create has not finished, or it never will.
+  | creating
+  | created (record, handle)
+  | running (record, handle)
+  | stopped record
+)
+
+// The child is not waited for yet, so the number is still its own.
+let {pub} write_record : ref home -> child -> str -> () / looks, fs.write, alloc :=
+  | h c bundle -> (
+    let pid := name_of c;
+    with no_room
+      match life_of pid with
+        | some (_, started) ->
+          filed (fs.create_new_text h.process "${pid} ${started} ${bundle}")
+        | none -> fail (of_linux 3)
+  )
+
+let {pub} status_of_container : ref home -> status / looks, alloc :=
+  | h -> match fs.exists h.place with
+    | false -> absent
+    | true  -> match fs.read_to_string h.process with
+      | err missing -> creating
+      | err e       -> fail (of_file e)
+      | ok written -> with no_room
+        from_record h (record_in (string.view written))
+
+let from_record : ref home -> record -> status / looks, alloc, fail oom :=
+  | h r -> match held r with
+    | none   -> stopped r
+    // The child holds the line go until its execve, and nobody else does.
+    | some p -> match with (attempt trouble) (mouth_to (string.view h.go)) with
+      | ok _             -> created (r, p)
+      | err (of_linux 6) -> running (r, p)
+      | err e            -> fail e
+
+// A bundle can have blanks in its name, so it comes last.
+let record_in : str -> record / alloc, fail oom, fail trouble :=
+  | "${pid} ${started} ${bundle}" -> match i32.parse pid with
+    | ok n  -> record (pid := n, started := "${started}", bundle := "${bundle}")
+    | err _ -> fail not_a_number
+  | _                             -> fail not_a_number
+
+// First the descriptor and then the question. If the process of the record still has the
+// number after that, it had it all along, and the descriptor is its own.
+let held : ref record -> option handle / looks, alloc, fail oom :=
+  | r -> match with (attempt trouble) (handle_of r.pid) with
+    | err (of_linux 3) -> none
+    | err e            -> fail e
+    | ok p -> match life_of r.pid with
+      | none -> none
+      | some (ended, since) ->
+        match (ended, decide_bool (string.view since = string.view r.started)) with
+          | (false, true) -> some p
+          | _             -> none
+
+// Whether it has ended, and when it started. Nobody may have waited for one that ended.
+let life_of : i32 -> option (bool, string) / looks, alloc, fail oom :=
+  | pid -> match fs.read_to_string "/proc/${pid}/stat" with
+    | err _   -> none
+    // The name of the program is in brackets, and can have any sign in it.
+    | ok line -> match text.cut_last ")" (string.view line) with
+      | none -> none
+      | some (_, rest) -> (
+        // Each word has a blank before it: the state, and nineteen words later the start.
+        let words := text.parts " " rest;
+        let state := word_at 1 words;
+        some (decide_bool (state = "Z" ∨ state = "X"), "${word_at 20 words}")
+      )
+
+let word_at : u32 -> ref {r} (list string) -> str :=
+  | 0 (cons (w, _))     -> string.view w
+  | n (cons (_, later)) -> word_at (n - 1) later
+  | _ nil               -> ""
+
+let no_room : (() -> a / (fail oom, e)) -> a / fail trouble, e :=
+  | run -> match with (attempt oom) (run ()) with
+    | ok x  -> x
+    | err _ -> fail no_memory

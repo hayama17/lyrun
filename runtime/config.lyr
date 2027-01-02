@@ -19,6 +19,7 @@ let env.std.(
 )
 
 let {pub} request := (
+  bundle : string,
   // Where the files of the container are, or / for those of the host.
   root     : string,
   hostname : option string,
@@ -90,6 +91,7 @@ let from_json : str -> ref json -> request / may_refuse :=
       | _ -> no "/linux/namespaces" "has not one user";
     let uts := count "uts" kinds;
     request (
+      bundle   := "${bundle}",
       root     := the_root bundle (count "mount" kinds) (count "pid" kinds) c,
       hostname := name_of uts c,
       // The user namespace is always there.

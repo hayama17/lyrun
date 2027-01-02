@@ -150,8 +150,9 @@ rootfs の切り替えは Linux Model に無い。この段階では、テスト
 
 ## 段階 5: OCI のコマンドをそろえる
 
-- [ ] `state`、`kill`、`delete` を足す
-- [ ] pidfd と開始時刻で、別のプロセスに signal を送らないようにする
+- [x] `state`、`kill`、`delete` を足す
+- [x] pidfd と開始時刻で、別のプロセスに signal を送らないようにする
+- [ ] `containerd` が渡す `--root`、`--log`、`--bundle`、`--pid-file` を受け付ける
 - [ ] User Namespace を使う設定で、`containerd` から起動する
 - [ ] `containerd` が求める `mounts` と cgroup のうち、対応するものを決める
 

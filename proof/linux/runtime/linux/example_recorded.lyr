@@ -1,0 +1,14 @@
+// The calls of hear_ready can succeed too. Alone here because of its size, see
+// example_calls.lyr.
+let env.core.(bool.(true), proof.(refl))
+
+let env.package.(
+  examples.booted.(booted),
+  model.objects.(task),
+  runtime.linux.trying_calls.(all_go_well),
+  runtime.program.(creator),
+  runtime.programs.(hear_ready),
+)
+
+let {pub} create_keeps_a_record :
+  all_go_well (task 0) booted creator hear_ready = true := opaque refl

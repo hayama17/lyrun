@@ -11,7 +11,7 @@
 
 ## 今の状態
 
-- OCI の `config.json` から `create` と `start` ができる。入口は `runtime/lyrun.lyr` である。rootfs には `runtime/child/root.lyr` で切り替える
+- OCI の `config.json` から `create`、`start`、`state`、`kill`、`delete` ができる。入口は `runtime/lyrun.lyr` である。rootfs には `runtime/child/root.lyr` で切り替える
 - 古い `lyrun ROOTFS COMMAND` は消した。その C は、commit `d5ae6c7` の `runtime/sys.c` で読める
 - `./test.sh` は 32 項目すべて合格した。Mac 上の `container`（Rosetta）と、GitHub Actions の x86-64 の Linux の両方で動かしている
 - GitHub の repo は https://github.com/hayama17/lyrun で、公開している

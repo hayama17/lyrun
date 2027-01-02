@@ -30,8 +30,8 @@ let env.package.(
   runtime.permit.(child_process, process, role_of),
   runtime.program.(creator, ends, program, role),
   runtime.programs.(
-    check_name, find_child, give_up, hear_born, hear_mapped, instruction, kill_child,
-    lock_down, publish, run, write_maps,
+    check_name, find_child, give_up, hear_born, hear_mapped, hear_ready, instruction,
+    kill_child, lock_down, publish, run, write_maps,
   ),
   runtime.tasks.(keeps_tasks, machine),
 )
@@ -67,6 +67,9 @@ let {pub} calls_of : settings -> closed -> role -> instruction -> call_list :=
         )
       )
     )
+  // What Linux says about the child, and the record of it.
+  | _ d _ hear_ready  ->
+    opens false (closes d.first (opens false (closes d.first no_call)))
   | _ d _ publish     -> opens false (closes d.first no_call)
   | _ d me kill_child -> clears_up d me
   | _ d _ hear_born   -> closes d.first (closes d.second no_call)

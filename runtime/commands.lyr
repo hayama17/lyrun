@@ -1,0 +1,118 @@
+// state, kill and delete.
+let env.core.(
+  bool.(bool, false, true),
+  effect.(attempt, diverge, fail),
+  failure.(oom),
+  mem.(alloc, ref),
+  num.(u32, i64),
+  option.(none, option, some),
+  ptr.(unsafe),
+  result.(err, ok),
+  text.(str, string),
+)
+let env.std.(
+  encoding.json,
+  encoding.json.(members, text, whole),
+  fs,
+  host.(print),
+  list.(cons, list, nil),
+  num.u32,
+)
+let env.package.(
+  container.(
+    absent, created, creating, looks, record, running, status, status_of_container,
+    stopped,
+  ),
+  home.(home, home_of),
+  linux.process.(has_ended, handle, send),
+  linux.trouble.(filed, no_container, not_running, not_stopped, still_running, trouble),
+)
+
+// The state of the OCI specification. A container that has stopped has no pid.
+let {pub} state_of : str -> () / io, looks, alloc, fail oom :=
+  | id -> match status_of_container (home_of id) with
+    | absent         -> fail no_container
+    | creating       -> told id "creating" none
+    | created (r, _) -> told id "created" (some r)
+    | running (r, _) -> told id "running" (some r)
+    | stopped r ->
+      told id "stopped" (
+        some (record (pid := 0, started := r.started, bundle := r.bundle))
+      )
+
+let told : str -> str -> option record -> () / io, alloc, fail oom, fail trouble :=
+  | id what r -> (
+    let rest := match r with
+      | none   -> nil
+      | some r -> (
+        let bundle := cons ((name "bundle", text r.bundle), nil);
+        match r.pid with
+          | 0 -> bundle
+          | n -> cons ((name "pid", whole (i64 n)), bundle)
+      );
+    let all := members (
+      cons (
+        (name "ociVersion", text (name "1.2.1")),
+        cons ((name "id", text "${id}"), cons ((name "status", text "${what}"), rest)),
+      )
+    );
+    filed (print "${json.encode all}\n")
+  )
+
+let name : str -> string / alloc, fail oom :=
+  | s -> "${s}"
+
+let {pub} kill_it : str -> u32 -> () / looks, alloc, fail oom :=
+  | id signal -> match status_of_container (home_of id) with
+    | absent         -> fail no_container
+    | created (_, p) -> send p signal
+    | running (_, p) -> send p signal
+    | _              -> fail not_running
+
+// By force it may be there, or not be there, in any state. Without a PID namespace of its own
+// a container can leave processes behind, and nobody knows them here.
+let {pub} delete_it : bool -> str -> () / looks, fs.write, alloc, fail oom :=
+  | force id -> (
+    let h := home_of id;
+    match (status_of_container h, force) with
+      | (absent, true)         -> ()
+      | (absent, false)        -> fail no_container
+      | (stopped _, _)         -> gone h
+      | (creating, true)       -> gone h
+      | (created (_, p), true) -> killed h p
+      | (running (_, p), true) -> killed h p
+      | _                      -> fail not_stopped
+  )
+
+let killed : ref home -> handle -> () / looks, fs.write :=
+  | h p -> (
+    send p 9;
+    match has_ended p with
+      | true  -> gone h
+      | false -> fail still_running
+  )
+
+let gone : ref home -> () / fs.read, fs.write, fail trouble :=
+  | h -> filed (fs.remove_dir_all h.place)
+
+// A number, or a name with or without SIG. Linux has 1 to 64.
+let {pub} signal_of : str -> option u32 :=
+  | "SIG${name}" -> by_name name
+  | s -> match u32.parse s with
+    | ok n when 0 < n ∧ n ≤ 64 -> some n
+    | ok _  -> none
+    | err _ -> by_name s
+
+let by_name : str -> option u32 :=
+  | "HUP"   -> some 1
+  | "INT"   -> some 2
+  | "QUIT"  -> some 3
+  | "ABRT"  -> some 6
+  | "KILL"  -> some 9
+  | "USR1"  -> some 10
+  | "USR2"  -> some 12
+  | "TERM"  -> some 15
+  | "CONT"  -> some 18
+  | "STOP"  -> some 19
+  | "WINCH" -> some 28
+  | _       -> none

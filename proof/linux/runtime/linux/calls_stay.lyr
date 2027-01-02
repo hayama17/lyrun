@@ -97,7 +97,7 @@ let {pub} every_list_stays :
     all_stay wanted.uid (calls_of wanted d me i) := opaque
       | _ _ _ spawn            -> refl
       | _ _ _ write_maps       -> (refl, (refl, (refl, (refl, (refl, refl)))))
-      | _ _ _ hear_ready       -> refl
+      | _ _ _ hear_ready       -> (refl, (refl, (refl, (refl, refl))))
       | _ _ _ publish          -> (refl, (refl, refl))
       | wanted d me kill_child -> clearing_stays wanted.uid d me
       | _ _ _ hear_born        -> (refl, (refl, refl))

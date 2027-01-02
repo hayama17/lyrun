@@ -43,6 +43,6 @@ cd ../lyrun
 
 ## まだ無いもの
 
-cgroup、seccomp、イメージの取得、外部との通信、OCI の state / kill / delete。
+cgroup、seccomp、イメージの取得、外部との通信。`containerd` からの起動。
 rootfs に切り替わることは、証明ではなくテストで確かめている。コンテナの root が持つ capability は、`config.json` の `capabilities` にあるものだけである。
 信頼できないコードの隔離には使わない。

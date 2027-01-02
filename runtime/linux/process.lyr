@@ -1,14 +1,15 @@
 // The life of a process: clone, kill and exit.
 let env.core.(
-  effect.(fail),
+  bool.(bool, decide_bool),
+  effect.(diverge, fail),
   num.(i32, i64, u32, u64),
   ptr.(unsafe),
   universe.(type),
 )
 let env.package.(
   linux.abi.(linux),
-  linux.memory.(number_in, slot),
-  linux.trouble.(checked, done, trouble),
+  linux.memory.(number_in, put_number, slot),
+  linux.trouble.(checked, done, of_linux, trouble),
 )
 
 // The clone of C wants a stack and a function. This one goes on from here, as fork does. The
@@ -28,6 +29,8 @@ let c_kill : i32 -> i32 -> i32 / unsafe := foreign (symbol := "kill", ..linux)
 let c_exit : u32 -> i64 / unsafe := foreign (symbol := "_exit", ..linux)
 
 let c_signal : u32 -> u64 -> u64 / unsafe := foreign (symbol := "signal", ..linux)
+
+let c_poll : u64 -> u64 -> i32 -> i32 / unsafe := foreign (symbol := "poll", ..linux)
 
 let {pub} child : type 0 := (
   | child_with i32
@@ -61,6 +64,28 @@ let {pub} kill : child -> () / unsafe, fail trouble :=
     done (i64 (c_kill pid 9));
     let _ := ended (child_with pid);
     ()
+  )
+
+// A process that is held open, by a pidfd. Its number may go to another one, and this not.
+let {pub} handle : type 0 := (
+  | pidfd u64
+)
+
+let {pub} handle_of : i32 -> handle / unsafe, fail trouble :=
+  | pid when 0 < pid ->
+    pidfd (u64 (checked (c_syscall 434 (u64 pid) 0 0 0 0) & 0x7fffffff))
+  | _                -> fail (of_linux 3)
+
+let {pub} send : handle -> u32 -> () / unsafe, fail trouble :=
+  | (pidfd fd) signal -> done (c_syscall 424 fd (u64 signal) 0 0 0)
+
+// Waits for the end, for ten seconds at most. A pidfd can be read, 1, once it has ended.
+let {pub} has_ended : handle -> bool / unsafe, diverge, fail trouble :=
+  | (pidfd fd) -> (
+    let asked := slot ();
+    put_number asked (fd | (1 << 32));
+    let n := checked (i64 (c_poll asked 1 10000));
+    decide_bool (n = 1)
   )
 
 let {pub} end_here : u32 -> () / unsafe :=
