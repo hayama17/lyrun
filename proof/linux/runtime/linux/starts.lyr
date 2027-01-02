@@ -10,7 +10,7 @@ let env.std.proof.truth.(carry)
 
 let env.package.(
   model.environment.(environment),
-  model.history.(by_call, call_transition, call_transition_from_evaluator),
+  model.history.(by_call, call_transition_from_evaluator),
   model.objects.(namespace_kind, task_id),
   model.operations.(apply_operations, operation_sequence),
   model.state.(linux_state),

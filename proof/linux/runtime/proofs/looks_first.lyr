@@ -16,20 +16,17 @@ let env.package.(
     program, starter, verify,
   ),
   runtime.programs.(
-    spawn, write_maps, hear_ready, publish, kill_child, hear_born, hear_mapped,
-    check_name, set_name, say_ready, hear_published, take_permit, lock_down, run,
-    find_child, claim_permit, send_permit, hear_run, give_up, instruction,
+    check_name, claim_permit, find_child, give_up, hear_born, hear_mapped,
+    hear_published, hear_ready, hear_run, instruction, kill_child, lock_down, publish,
+    run, say_ready, send_permit, set_name, spawn, take_permit, write_maps,
   ),
   runtime.proofs.comes_first.(comes_first, verified_comes_first),
 )
 
 let {pub} needs_its_users : instruction -> type 0 :=
-  | i ->
-    elim (
-      | (i : instruction) -> type 0
-    ) (1 ≤ 0) (1 ≤ 0) (1 ≤ 0) (1 ≤ 0) (1 ≤ 0) (1 ≤ 0) (1 ≤ 0) (1 ≤ 0) (1 ≤ 0) (1 ≤ 0) (
-      1 ≤ 0
-    ) (1 ≤ 0) (0 = 0) (0 = 0) (1 ≤ 0) (1 ≤ 0) (1 ≤ 0) (1 ≤ 0) (1 ≤ 0) i
+  | lock_down -> 0 = 0
+  | run       -> 0 = 0
+  | _         -> 1 ≤ 0
 
 // Neither its maps nor that it is locked down, nor what nobody can know.
 let has_not_looked : facts -> type 0 :=
@@ -323,41 +320,42 @@ let it_looks_or_not :
 
 let {pub} the_look_or_not :
   ∀ (i : instruction) -> either (i = hear_mapped) (i = hear_mapped -> 1 ≤ 0) := opaque
-    | i ->
-      elim (
-        | (i : instruction) -> either (i = hear_mapped) (i = hear_mapped -> 1 ≤ 0)
-      ) (right (| (h : spawn = hear_mapped) -> carry is_the_look (symm h) refl)) (
-        right (| (h : write_maps = hear_mapped) -> carry is_the_look (symm h) refl)
-      ) (
-        right (| (h : hear_ready = hear_mapped) -> carry is_the_look (symm h) refl)
-      ) (right (| (h : publish = hear_mapped) -> carry is_the_look (symm h) refl)) (
-        right (| (h : kill_child = hear_mapped) -> carry is_the_look (symm h) refl)
-      ) (
-        right (| (h : hear_born = hear_mapped) -> carry is_the_look (symm h) refl)
-      ) (left refl) (
-        right (| (h : check_name = hear_mapped) -> carry is_the_look (symm h) refl)
-      ) (right (| (h : set_name = hear_mapped) -> carry is_the_look (symm h) refl)) (
-        right (| (h : say_ready = hear_mapped) -> carry is_the_look (symm h) refl)
-      ) (
-        right (| (h : hear_published = hear_mapped) -> carry is_the_look (symm h) refl)
-      ) (
-        right (| (h : take_permit = hear_mapped) -> carry is_the_look (symm h) refl)
-      ) (
-        right (| (h : lock_down = hear_mapped) -> carry is_the_look (symm h) refl)
-      ) (right (| (h : run = hear_mapped) -> carry is_the_look (symm h) refl)) (
-        right (| (h : find_child = hear_mapped) -> carry is_the_look (symm h) refl)
-      ) (
-        right (| (h : claim_permit = hear_mapped) -> carry is_the_look (symm h) refl)
-      ) (
-        right (| (h : send_permit = hear_mapped) -> carry is_the_look (symm h) refl)
-      ) (
-        right (| (h : hear_run = hear_mapped) -> carry is_the_look (symm h) refl)
-      ) (right (| (h : give_up = hear_mapped) -> carry is_the_look (symm h) refl)) i
+    | spawn -> right (| (h : spawn = hear_mapped) -> carry is_the_look (symm h) refl)
+    | write_maps  ->
+      right (| (h : write_maps = hear_mapped) -> carry is_the_look (symm h) refl)
+    | hear_ready  ->
+      right (| (h : hear_ready = hear_mapped) -> carry is_the_look (symm h) refl)
+    | publish     ->
+      right (| (h : publish = hear_mapped) -> carry is_the_look (symm h) refl)
+    | kill_child  ->
+      right (| (h : kill_child = hear_mapped) -> carry is_the_look (symm h) refl)
+    | hear_born   ->
+      right (| (h : hear_born = hear_mapped) -> carry is_the_look (symm h) refl)
+    | hear_mapped -> left refl
+    | check_name  ->
+      right (| (h : check_name = hear_mapped) -> carry is_the_look (symm h) refl)
+    | set_name    ->
+      right (| (h : set_name = hear_mapped) -> carry is_the_look (symm h) refl)
+    | say_ready   ->
+      right (| (h : say_ready = hear_mapped) -> carry is_the_look (symm h) refl)
+    | hear_published ->
+      right (| (h : hear_published = hear_mapped) -> carry is_the_look (symm h) refl)
+    | take_permit    ->
+      right (| (h : take_permit = hear_mapped) -> carry is_the_look (symm h) refl)
+    | lock_down ->
+      right (| (h : lock_down = hear_mapped) -> carry is_the_look (symm h) refl)
+    | run -> right (| (h : run = hear_mapped) -> carry is_the_look (symm h) refl)
+    | find_child   ->
+      right (| (h : find_child = hear_mapped) -> carry is_the_look (symm h) refl)
+    | claim_permit ->
+      right (| (h : claim_permit = hear_mapped) -> carry is_the_look (symm h) refl)
+    | send_permit  ->
+      right (| (h : send_permit = hear_mapped) -> carry is_the_look (symm h) refl)
+    | hear_run     ->
+      right (| (h : hear_run = hear_mapped) -> carry is_the_look (symm h) refl)
+    | give_up ->
+      right (| (h : give_up = hear_mapped) -> carry is_the_look (symm h) refl)
 
 let is_the_look : instruction -> type 0 :=
-  | i ->
-    elim (
-      | (i : instruction) -> type 0
-    ) (1 ≤ 0) (1 ≤ 0) (1 ≤ 0) (1 ≤ 0) (1 ≤ 0) (1 ≤ 0) (0 = 0) (1 ≤ 0) (1 ≤ 0) (1 ≤ 0) (
-      1 ≤ 0
-    ) (1 ≤ 0) (1 ≤ 0) (1 ≤ 0) (1 ≤ 0) (1 ≤ 0) (1 ≤ 0) (1 ≤ 0) (1 ≤ 0) i
+  | hear_mapped -> 0 = 0
+  | _           -> 1 ≤ 0

@@ -4,7 +4,6 @@
 let env.core.(
   bool.(bool, false, true),
   num.(nat),
-  proof.(elim),
   universe.(type),
 )
 
@@ -18,17 +17,19 @@ let env.package.(
   model.syscalls.(
     capset, close, execve, exit, of_kind, of_user, open_namespace, open_other, prctl,
     setresuid, success, syscall, syscall_outcome, write_uid_map_file,
-    namespace_selector,
   ),
   model.table.(some),
-  model.uid_maps.(last_line, uid_line, uid_map),
+  model.uid_maps.(last_line, uid_line),
   runtime.call_by_call.(
     after_a_yes, are_my_users_right, as_it_is, call_list, if_it_can, may_i_run, no_call,
-    open_my_namespace, question, planned_call, then_call, write_the_map_of_the_child,
+    open_my_namespace, planned_call, question, then_call, write_the_map_of_the_child,
   ),
   runtime.permit.(child_process, process, role_of),
-  runtime.program.(ends, program, role),
-  runtime.programs.(instruction),
+  runtime.program.(creator, ends, program, role),
+  runtime.programs.(
+    check_name, find_child, give_up, hear_born, hear_mapped, instruction, kill_child,
+    lock_down, publish, run, write_maps,
+  ),
   runtime.tasks.(keeps_tasks, machine),
 )
 
@@ -52,53 +53,51 @@ let {pub} closed : type 0 := (
 // it opens the one that owns the name, which has to be the caller's own. hear_mapped goes
 // on to the map of groups only if that of the users is right.
 let {pub} calls_of : settings -> closed -> role -> instruction -> call_list :=
-  | wanted d me i ->
-    elim (| (i : instruction) -> call_list) no_call (
-      closes d.first (
-        closes d.second (
-          then_call (
-            write_the_map_of_the_child (last_line wanted.uid_line),
-            opens false (closes d.third no_call),
-          )
-        )
-      )
-    ) no_call (opens false (closes d.first no_call)) (clears_up d me) (
-      closes d.first (closes d.second no_call)
-    ) (
-      opens false (
-        closes d.first (
-          then_call (
-            after_a_yes (asked := are_my_users_right, next := open_other false),
-            closes d.first no_call,
-          )
-        )
-      )
-    ) (
-      then_call (
-        open_my_namespace of_user,
+  | wanted d _ write_maps ->
+    closes d.first (
+      closes d.second (
         then_call (
-          open_my_namespace (of_kind uts),
-          then_call (open_my_namespace of_user, no_call),
-        ),
+          write_the_map_of_the_child (last_line wanted.uid_line),
+          opens false (closes d.third no_call),
+        )
       )
-    ) no_call no_call no_call no_call (
+    )
+  | _ d _ publish     -> opens false (closes d.first no_call)
+  | _ d me kill_child -> clears_up d me
+  | _ d _ hear_born   -> closes d.first (closes d.second no_call)
+  | _ d _ hear_mapped ->
+    opens false (
+      closes d.first (
+        then_call (
+          after_a_yes (asked := are_my_users_right, next := open_other false),
+          closes d.first no_call,
+        )
+      )
+    )
+  | _ _ _ check_name  ->
+    then_call (
+      open_my_namespace of_user,
       then_call (
-        as_it_is (setresuid wanted.uid),
-        drops_for wanted.uid (
-          then_call (as_it_is (prctl forbid_new_privileges), no_call)
-        ),
-      )
-    ) (
-      then_call (after_a_yes (asked := may_i_run, next := execve), no_call)
-    ) (opens true (opens true no_call)) no_call no_call no_call (clears_up d me) i
+        open_my_namespace (of_kind uts),
+        then_call (open_my_namespace of_user, no_call),
+      ),
+    )
+  | wanted _ _ lock_down ->
+    then_call (
+      as_it_is (setresuid wanted.uid),
+      drops_for wanted.uid (
+        then_call (as_it_is (prctl forbid_new_privileges), no_call)
+      ),
+    )
+  | _ _ _ run -> then_call (after_a_yes (asked := may_i_run, next := execve), no_call)
+  | _ _ _ find_child -> opens true (opens true no_call)
+  | _ d me give_up   -> clears_up d me
+  | _ _ _ _          -> no_call
 
 // The user 0 keeps its capabilities, and nobody else has any.
 let {pub} drops_for : nat -> call_list -> call_list :=
-  | uid rest ->
-    elim (| (uid : nat) -> call_list) rest (
-      | (below : nat) (r : call_list) ->
-        then_call (as_it_is (capset nothing_at_all), rest)
-    ) uid
+  | 0 rest -> rest
+  | _ rest -> then_call (as_it_is (capset nothing_at_all), rest)
 
 let {pub} nothing_at_all : capability_sets := (
   permitted :=
@@ -111,10 +110,8 @@ let {pub} nothing_at_all : capability_sets := (
 
 // Only create takes the directory of the container away.
 let {pub} clears_up : closed -> role -> call_list :=
-  | d me ->
-    elim (| (me : role) -> call_list) (
-      then_call (if_it_can (open_other true), closes d.first no_call)
-    ) no_call no_call me
+  | d creator -> then_call (if_it_can (open_other true), closes d.first no_call)
+  | _ _       -> no_call
 
 let opens : bool -> call_list -> call_list :=
   | on_exec rest -> then_call (as_it_is (open_other on_exec), rest)
@@ -128,23 +125,16 @@ let {pub} its_calls : settings -> process -> instruction -> call_list -> type 0 
 let {pub} is_planned :=
   | {start : linux_state} (says : question -> task_id -> linux_state -> type 0)
     (a : machine reachable start) (t : task_id) (p : planned_call) (c : syscall)
-    : type 0 ->
-      elim (
-        | (p : planned_call) -> type 0
-      ) (| (x : syscall) -> c = x) (| (x : syscall) -> c = x) (
-        | (k : namespace_selector) -> c = open_namespace (target := t, which := k)
-      ) (
-        | (lines : uid_map) -> (
-          x     : task_id,
-          child : a.task_of child_process = some x,
-          same  : c = write_uid_map_file (target := x, lines := lines),
-        )
-      ) (
-        | (m : (asked : question, next : syscall)) -> (
-          same   : c = m.next,
-          answer : says m.asked t a.now,
-        )
-      ) p
+    : type 0 -> match p with
+      | as_it_is x          -> c = x
+      | if_it_can x         -> c = x
+      | open_my_namespace k -> c = open_namespace (target := t, which := k)
+      | write_the_map_of_the_child lines -> (
+        x     : task_id,
+        child : a.task_of child_process = some x,
+        same  : c = write_uid_map_file (target := x, lines := lines),
+      )
+      | after_a_yes m -> (same : c = m.next, answer : says m.asked t a.now)
 
 // says is what has to be so for a yes, see answers.lyr.
 let {pub} makes_call :=

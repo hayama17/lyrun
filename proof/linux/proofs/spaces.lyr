@@ -2,7 +2,7 @@
 let env.core.(
   bool.(bool),
   num.(nat),
-  proof.(elim, refl),
+  proof.(refl),
   universe.(type),
 )
 
@@ -14,9 +14,12 @@ let env.package.(
     open_file_id, task_id, task_object, user_id, user_namespace, user_namespace_id,
     userns_decided,
   ),
-  model.operations.(apply_operation, apply_operations, operation, operation_sequence),
-  model.state.(linux_state, id_unused),
-  model.table.(holds_if_present, impossible, has_entry, option, put, some),
+  model.operations.(
+    apply_operation, apply_operations, create_user_namespace, operation,
+    operation_sequence,
+  ),
+  model.state.(linux_state),
+  model.table.(has_entry, holds_if_present, impossible, none, option, put, some),
   model.uid_maps.(uid_map),
   model.well_formed.(
     valid_user_namespace_depth, has_no_parent, depth_is_parent_plus_one,
@@ -248,55 +251,26 @@ let below_in_both :
       creator_had_setfcap := had,
     ) :=
   opaque
-    | now later kept creator depth had parent ->
-      elim (
-        | (parent : option user_namespace_id) ->
-          valid_user_namespace_depth now (
-            parent              := parent,
-            creator             := creator,
-            depth               := depth,
-            creator_had_setfcap := had,
-          ) ->
-            valid_user_namespace_depth later (
-              parent              := parent,
-              creator             := creator,
-              depth               := depth,
-              creator_had_setfcap := had,
-            )
-      ) (| (h : depth = 0) -> h) (
-        | (p : user_namespace_id) (h : depth_is_parent_plus_one depth (now p)) ->
-          carry (depth_is_parent_plus_one depth) (
-            symm (kept p (below_is_there depth (now p) h))
-          ) h
-      ) parent
+    | _ _ _ _ depth _ none -> (| (h : depth = 0) -> h)
+    | now _ kept _ depth _ (some p) -> (
+      | (h : depth_is_parent_plus_one depth (now p)) ->
+        carry (depth_is_parent_plus_one depth) (
+          symm (kept p (below_is_there depth (now p) h))
+        ) h
+    )
 
 let below_is_there :
   ∀ (depth : nat) (parent : option user_namespace) ->
     depth_is_parent_plus_one depth parent -> has_entry parent := opaque
-      | depth parent ->
-        elim (
-          | (parent : option user_namespace) ->
-            depth_is_parent_plus_one depth parent -> has_entry parent
-        ) (| (h : 1 ≤ 0) -> h) (
-          | (p : user_namespace) (h : depth = p.depth + 1) -> refl
-        ) parent
+      | _ none         -> (| (h : 1 ≤ 0) -> h)
+      | depth (some p) -> (| (h : depth = p.depth + 1) -> refl)
 
 // A new user namespace is one below a parent that was there before the call. It cannot be
 // below one that the same call makes, as a call makes at most one.
 let {pub} new_space_fits : linux_state -> operation -> type 0 :=
-  | now op ->
-    elim (| (op : operation) -> type 0) (
-      | (m : (t : task_id, o : task_object)) -> 0 = 0
-    ) (| (m : (t : task_id, o : task_object)) -> 0 = 0) (| (t : task_id) -> 0 = 0) (
-      | (m : (k : namespace_kind, n : namespace_id k, o : namespace k)) -> 0 = 0
-    ) (| (m : (k : namespace_kind, n : namespace_id k, o : namespace k)) -> 0 = 0) (
-      | (m : (u : user_namespace_id, o : user_namespace)) -> (
-        unused : has_entry (now.user_namespaces m.u) -> 1 ≤ 0,
-        fits   : valid_user_namespace_depth now.user_namespaces m.o,
-        below  : has_no_parent m.o -> 1 ≤ 0,
-      )
-    ) (| (m : (f : file_table_id, o : file_table)) -> 0 = 0) (
-      | (m : (f : file_table_id, o : file_table)) -> 0 = 0
-    ) (| (m : (f : open_file_id, o : open_file)) -> 0 = 0) (
-      | (m : (u : user_namespace_id, map : uid_map)) -> 0 = 0
-    ) op
+  | now (create_user_namespace m) -> (
+    unused : has_entry (now.user_namespaces m.u) -> 1 ≤ 0,
+    fits   : valid_user_namespace_depth now.user_namespaces m.o,
+    below  : has_no_parent m.o -> 1 ≤ 0,
+  )
+  | _ _ -> 0 = 0

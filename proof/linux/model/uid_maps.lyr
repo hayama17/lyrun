@@ -3,7 +3,6 @@
 let env.core.(
   bool.(bool, false, true),
   num.(nat),
-  proof.(elim),
   universe.(type),
 )
 
@@ -26,73 +25,53 @@ let {pub} uid_map : type 0 := (
 
 // make_kuid.
 let {pub} user_of_number : uid_map -> nat -> option user_id :=
-  | map n ->
-    elim (
-      | (x : option nat) -> option user_id
-    ) none (| (k : nat) -> some (user k)) (range_outside map n 1)
+  | map n -> match range_outside map n 1 with
+    | none   -> none
+    | some k -> some (user k)
 
 // map_id_range_down. A range has to fit into one line.
 let {pub} range_outside : uid_map -> nat -> nat -> option nat :=
-  | map first count ->
-    elim (| (map : uid_map) -> option nat) (
-      | (line : uid_line) -> range_of_line line first count
-    ) (
-      | (m : (line : uid_line, more : uid_map)) (in_more : option nat) ->
-        elim (| (x : option nat) -> option nat) in_more (| (k : nat) -> some k) (
-          range_of_line m.line first count
-        )
-    ) map
+  | (last_line line) first count -> range_of_line line first count
+  | (line_then (line, more)) first count -> match range_of_line line first count with
+    | none   -> range_outside more first count
+    | some k -> some k
 
 let range_of_line : uid_line -> nat -> nat -> option nat :=
-  | line first count ->
-    elim (| (x : option nat) -> option nat) none (
-      | (past : nat) ->
-        when_true (
-          no_more_than line.count (past + count)
-        ) (some (line.outside + past)) none
-    ) (above line.inside first)
+  | line first count -> match above line.inside first with
+    | none -> none
+    | some past ->
+      when_true (
+        no_more_than line.count (past + count)
+      ) (some (line.outside + past)) none
 
 // How far n is above the first number, if it is not below.
-let above : nat -> nat -> option nat := elim (
-  | (first : nat) -> nat -> option nat
-) (| (n : nat) -> some n) (
-  | (first : nat) (above_it : nat -> option nat) ->
-    elim (| (n : nat) -> option nat) none (
-      | (n : nat) (known : option nat) -> above_it n
-    )
-)
+let above : nat -> nat -> option nat :=
+  | 0 n                 -> some n
+  | (first + 1) 0       -> none
+  | (first + 1) (n + 1) -> above first n
 
 // What the kernel keeps of some lines, if the parent has all of their numbers.
 let {pub} in_the_kernel : uid_map -> uid_map -> option uid_map :=
-  | parent lines ->
-    elim (| (lines : uid_map) -> option uid_map) (
-      | (line : uid_line) ->
-        elim (| (x : option uid_line) -> option uid_map) none (
-          | (known : uid_line) -> some (last_line known)
-        ) (line_in_the_kernel parent line)
-    ) (
-      | (m : (line : uid_line, more : uid_map)) (more : option uid_map) ->
-        elim (| (x : option uid_line) -> option uid_map) none (
-          | (known : uid_line) ->
-            elim (| (x : option uid_map) -> option uid_map) none (
-              | (rest : uid_map) -> some (line_then (line := known, more := rest))
-            ) more
-        ) (line_in_the_kernel parent m.line)
-    ) lines
+  | parent (last_line line) -> match line_in_the_kernel parent line with
+    | none       -> none
+    | some known -> some (last_line known)
+  | parent (line_then (line, more)) ->
+    match (line_in_the_kernel parent line, in_the_kernel parent more) with
+      | (some known, some rest) -> some (line_then (line := known, more := rest))
+      | _                       -> none
 
 let line_in_the_kernel : uid_map -> uid_line -> option uid_line :=
-  | parent line ->
-    elim (| (x : option nat) -> option uid_line) none (
-      | (k : nat) -> some (inside := line.inside, outside := k, count := line.count)
-    ) (range_outside parent line.outside line.count)
+  | parent line -> match range_outside parent line.outside line.count with
+    | none   -> none
+    | some k -> some (inside := line.inside, outside := k, count := line.count)
 
 // No line is empty, and no number is in two lines, on either side.
 let {pub} is_valid_uid_map : uid_map -> bool :=
-  | lines ->
-    elim (| (lines : uid_map) -> bool) has_numbers (
-      | (m : (line : uid_line, more : uid_map)) (rest : bool) ->
-        and (has_numbers m.line) (and (every_line (share_nothing m.line) m.more) rest)
-    ) lines
+  | (last_line line) -> has_numbers line
+  | (line_then (line, more)) ->
+    and (has_numbers line) (
+      and (every_line (share_nothing line) more) (is_valid_uid_map more)
+    )
 
 let has_numbers : uid_line -> bool :=
   | line -> no_more_than line.count 1
@@ -107,15 +86,11 @@ let apart : nat -> nat -> nat -> nat -> bool :=
   | a many b more -> or (no_more_than b (a + many)) (no_more_than a (b + more))
 
 let {pub} every_line : (uid_line -> bool) -> uid_map -> bool :=
-  | fits lines ->
-    elim (| (lines : uid_map) -> bool) fits (
-      | (m : (line : uid_line, more : uid_map)) (rest : bool) -> and (fits m.line) rest
-    ) lines
+  | fits (last_line line)         -> fits line
+  | fits (line_then (line, more)) -> and (fits line) (every_line fits more)
 
 // The first number is the limit.
-let {pub} no_more_than : nat -> nat -> bool := elim (| (limit : nat) -> nat -> bool) (
-  elim (| (n : nat) -> bool) true (| (n : nat) (rest : bool) -> false)
-) (
-  | (limit : nat) (fits : nat -> bool) ->
-    elim (| (n : nat) -> bool) true (| (n : nat) (rest : bool) -> fits n)
-)
+let {pub} no_more_than : nat -> nat -> bool :=
+  | _ 0                 -> true
+  | 0 (n + 1)           -> false
+  | (limit + 1) (n + 1) -> no_more_than limit n

@@ -26,7 +26,7 @@ let {pub} after_a_call :
     type 0 :=
   | now root kinds later -> (
     state : kept now later,
-    tasks : ∀ (x : task_id) -> confined now root kinds x -> confined later root kinds x
+    tasks : ∀ (x : task_id) -> confined now root kinds x -> confined later root kinds x,
   )
 
 let {pub} gathered :
@@ -38,7 +38,7 @@ let {pub} gathered :
       seal (
         | (later : linux_state) (same : leads now r.operations later) -> (
           state := state_is_kept now later root kinds t r h same,
-          tasks := stays_confined now later root kinds t r h same
+          tasks := stays_confined now later root kinds t r h same,
         )
       )
 

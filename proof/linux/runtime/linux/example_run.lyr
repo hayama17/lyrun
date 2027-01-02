@@ -2,8 +2,7 @@
 // way to its program.
 let env.core.(
   bool.(bool, false, true),
-  num.(nat),
-  proof.(elim, refl),
+  proof.(refl),
   universe.(type),
 )
 
@@ -91,11 +90,8 @@ let host_is_not_in_there : under after_clone (userns 1) (userns 0) -> 1 ≤ 0 :=
     ) (| (up : parent_is_shown after_clone (userns 1) (userns 0)) -> up)
 
 let is_second : user_namespace_id -> type 0 :=
-  | u ->
-    elim (| (u : user_namespace_id) -> type 0) (
-      | (n : nat) ->
-        elim (| (n : nat) -> type 0) (1 ≤ 0) (| (m : nat) (r : type 0) -> 0 = 0) n
-    ) u
+  | (userns 0) -> 1 ≤ 0
+  | (userns _) -> 0 = 0
 
 let stands_still : ∀ (a : linux_state) -> reachable a a := opaque
   | a -> at_start {link := syscall_transition} {start := a} {now := a} refl

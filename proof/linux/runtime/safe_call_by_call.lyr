@@ -1,16 +1,12 @@
 // What is shown of whole instructions holds at every moment of a run call by call.
-let env.core.(
-  bool.(true),
-  proof.(elim),
-  universe.(type),
-)
+let env.core.(bool.(true), universe.(type))
 
 let env.package.(
   model.objects.(task_id),
   model.syscalls.(syscall_outcome),
   runtime.begins.(
     all_verified, can_become, every_name_is_fine, every_name_was_checked,
-    every_run_is_the_first,
+    every_run_is_the_first, names_checked, names_fine, runs_first,
   ),
   runtime.call_by_call.(call_history, call_list, in_calls, planned_call),
   runtime.permit.(process),
@@ -18,7 +14,7 @@ let env.package.(
   runtime.programs.(instruction, run, set_name),
   runtime.proofs.calls_are_a_run.(calls_are_a_run, small),
   runtime.tasks.(
-    checks_name, goes_on, inside, machine, safe, starts_child, writes_name,
+    checks_name, goes_on, inside, is_safe, machine, safe, starts_child, writes_name,
   ),
   runtime.together.(together),
 )
@@ -133,46 +129,17 @@ let {pub} tasks_are_safe :
         ) (writes_name reached named start) (
           checks_name reached looked start
         ) lists ps first now
-      ) ->
-        elim (
-          | (all : safe reached named started looked checked spares start) ->
-            is_safe_now {s := machine reached start} (
-              writes_name reached named start
-            ) (inside reached checked start) (
-              | (a b : machine reached start) -> spares a.now b.now
-            ) now.run
-        ) (
-          | (
-            m : (
-              every_name_is_fine {s := machine reached start} (goes_on reached start) (
-                starts_child reached started start
-              ) (writes_name reached named start) (checks_name reached looked start) (
-                | (a b : machine reached start) -> spares a.now b.now
-              ),
-              every_run_is_the_first {
-                s := machine reached start
-              } (goes_on reached start) (
-                starts_child reached started start
-              ) (writes_name reached named start) (checks_name reached looked start),
-              every_name_was_checked {
-                s := machine reached start
-              } (goes_on reached start) (
-                starts_child reached started start
-              ) (writes_name reached named start) (
-                checks_name reached looked start
-              ) (inside reached checked start),
-            )
-          ) ->
-            safe_call_by_call {
-              s := machine reached start
-            } (goes_on reached start) outside makes dying (
-              starts_child reached started start
-            ) (writes_name reached named start) (
-              checks_name reached looked start
-            ) lists (inside reached checked start) (
-              | (a b : machine reached start) -> spares a.now b.now
-            ) h m.0 m.1.0 m.1.1 ps first now ok past
-        ) all
+      ) -> match all with
+        | is_safe m ->
+          safe_call_by_call {
+            s := machine reached start
+          } (goes_on reached start) outside makes dying (
+            starts_child reached started start
+          ) (writes_name reached named start) (
+            checks_name reached looked start
+          ) lists (inside reached checked start) (
+            | (a b : machine reached start) -> spares a.now b.now
+          ) h m.0 m.1.0 m.1.1 ps first now ok past
 
 let at_any_moment :
   ∀ {s : type 0} (waits : s -> s -> type 0)
@@ -193,53 +160,18 @@ let at_any_moment :
         (ps : process -> program) (start : s) (now : together s) (ok : all_verified ps)
         (past : can_become waits starts writes checks ps start now) -> (
           name :=
-            | (w : process) (otherwise : instruction) (rest : program) (next : s) ->
-              elim (
-                | (names : every_name_is_fine waits starts writes checks fine) ->
-                  now.left w = then (set_name, otherwise, rest) ->
-                    writes w now.linux next -> fine now.linux next
-              ) (
-                | (
-                  m :
-                    ∀ (ps : process -> program) (start : s) (now : together s)
-                        (w : process) (otherwise : instruction) (rest : program)
-                        (next : s) ->
-                      all_verified ps ->
-                      can_become waits starts writes checks ps start now ->
-                      now.left w = then (set_name, otherwise, rest) ->
-                      writes w now.linux next -> fine now.linux next
-                ) -> m ps start now w otherwise rest next ok past
-              ) names,
+            | (w : process) (otherwise : instruction) (rest : program) (next : s) -> (
+              match names with
+                | names_fine m -> m ps start now w otherwise rest next ok past
+            ),
           seen :=
-            | (w : process) (otherwise : instruction) (rest : program) ->
-              elim (
-                | (looks : every_name_was_checked waits starts writes checks vouched) ->
-                  now.left w = then (set_name, otherwise, rest) -> vouched w now.linux
-              ) (
-                | (
-                  m :
-                    ∀ (ps : process -> program) (start : s) (now : together s)
-                        (w : process) (otherwise : instruction) (rest : program) ->
-                      all_verified ps ->
-                      can_become waits starts writes checks ps start now ->
-                      now.left w = then (set_name, otherwise, rest) ->
-                      vouched w now.linux
-                ) -> m ps start now w otherwise rest ok past
-              ) looks,
+            | (w : process) (otherwise : instruction) (rest : program) -> (
+              match looks with
+                | names_checked m -> m ps start now w otherwise rest ok past
+            ),
           once :=
-            | (w : process) (otherwise : instruction) (rest : program) ->
-              elim (
-                | (runs : every_run_is_the_first waits starts writes checks) ->
-                  now.left w = then (run, otherwise, rest) -> now.ran = true -> 1 ≤ 0
-              ) (
-                | (
-                  m :
-                    ∀ (ps : process -> program) (start : s) (now : together s)
-                        (w : process) (otherwise : instruction) (rest : program) ->
-                      all_verified ps ->
-                      can_become waits starts writes checks ps start now ->
-                      now.left w = then (run, otherwise, rest) -> now.ran = true ->
-                      1 ≤ 0
-                ) -> m ps start now w otherwise rest ok past
-              ) runs,
+            | (w : process) (otherwise : instruction) (rest : program) -> (
+              match runs with
+                | runs_first m -> m ps start now w otherwise rest ok past
+            ),
         )

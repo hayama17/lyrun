@@ -7,9 +7,9 @@ let env.package.(
     open_file_id, task_id, task_object, user_namespace, user_namespace_id,
   ),
   model.operations.(
-    apply_operation, apply_operations, sequence, change_task, create_file_table,
-    create_namespace, create_open_file, create_user_namespace, finish_task, nothing,
-    one, operation, operation_sequence, start_task, write_file_table, write_namespace,
+    apply_operation, apply_operations, change_task, create_file_table, create_namespace,
+    create_open_file, create_user_namespace, finish_task, nothing, one, operation,
+    operation_sequence, sequence, start_task, write_file_table, write_namespace,
     write_uid_map,
   ),
   model.state.(
@@ -28,13 +28,9 @@ let env.package.(
 )
 
 let {pub} every : (operation -> type 0) -> operation_sequence -> type 0 :=
-  | claim ops ->
-    elim (| (ops : operation_sequence) -> type 0) (0 = 0) claim (
-      | (m : (operation_sequence, operation_sequence)) (before after : type 0) -> (
-        before,
-        after,
-      )
-    ) ops
+  | _ nothing      -> 0 = 0
+  | claim (one op) -> claim op
+  | claim (sequence (first, then)) -> (every claim first, every claim then)
 
 let {pub} every_implies :
   ∀ (p q : operation -> type 0) ->
@@ -69,45 +65,24 @@ let {pub} every_both :
 
 // The identity that the operation begins to use, if any, is in the set.
 let {pub} creates_within : (object_id -> type 0) -> operation -> type 0 :=
-  | set op ->
-    elim (| (op : operation) -> type 0) (
-      | (m : (t : task_id, o : task_object)) -> set (the_task m.t)
-    ) (| (m : (t : task_id, o : task_object)) -> 0 = 0) (| (t : task_id) -> 0 = 0) (
-      | (m : (k : namespace_kind, n : namespace_id k, o : namespace k)) ->
-        set (the_namespace (k := m.k, n := m.n))
-    ) (| (m : (k : namespace_kind, n : namespace_id k, o : namespace k)) -> 0 = 0) (
-      | (m : (u : user_namespace_id, o : user_namespace)) ->
-        set (the_user_namespace m.u)
-    ) (
-      | (m : (f : file_table_id, o : file_table)) -> set (the_file_table m.f)
-    ) (| (m : (f : file_table_id, o : file_table)) -> 0 = 0) (
-      | (m : (f : open_file_id, o : open_file)) -> set (the_open_file m.f)
-    ) (| (m : (u : user_namespace_id, map : uid_map)) -> 0 = 0) op
+  | set (start_task m)            -> set (the_task m.t)
+  | set (create_namespace m)      -> set (the_namespace (k := m.k, n := m.n))
+  | set (create_user_namespace m) -> set (the_user_namespace m.u)
+  | set (create_file_table     m) -> set (the_file_table     m.f)
+  | set (create_open_file      m) -> set (the_open_file      m.f)
+  | _ _ -> 0 = 0
 
 // Every reference that the operation puts into an object leads into the set.
 let {pub} refers_only_to : (object_id -> type 0) -> operation -> type 0 :=
-  | set op ->
-    elim (| (op : operation) -> type 0) (
-      | (m : (t : task_id, o : task_object)) -> task_within set m.o
-    ) (
-      | (m : (t : task_id, o : task_object)) -> (
-        set (the_task m.t),
-        task_within set m.o,
-      )
-    ) (| (t : task_id) -> 0 = 0) (
-      | (m : (k : namespace_kind, n : namespace_id k, o : namespace k)) ->
-        namespace_within set m.k m.o
-    ) (
-      | (m : (k : namespace_kind, n : namespace_id k, o : namespace k)) ->
-        namespace_within set m.k m.o
-    ) (
-      | (m : (u : user_namespace_id, o : user_namespace)) ->
-        user_namespace_within set m.o
-    ) (| (m : (f : file_table_id, o : file_table)) -> file_table_within set m.o) (
-      | (m : (f : file_table_id, o : file_table)) -> file_table_within set m.o
-    ) (
-      | (m : (f : open_file_id, o : open_file)) -> open_file_within set m.o
-    ) (| (m : (u : user_namespace_id, map : uid_map)) -> 0 = 0) op
+  | set (start_task       m)      -> task_within set m.o
+  | set (change_task      m)      -> (set (the_task m.t), task_within set m.o)
+  | set (create_namespace m)      -> namespace_within set m.k m.o
+  | set (write_namespace  m)      -> namespace_within set m.k m.o
+  | set (create_user_namespace m) -> user_namespace_within set m.o
+  | set (create_file_table     m) -> file_table_within set m.o
+  | set (write_file_table      m) -> file_table_within set m.o
+  | set (create_open_file      m) -> open_file_within set m.o
+  | _ _ -> 0 = 0
 
 // To show a claim about the state after any operation, show it for each kind.
 let {pub} after_any :
@@ -150,10 +125,16 @@ let {pub} after_any :
         claim (write_uid_map m) (put_uid_map now m.u m.map)
     ) ->
     ∀ (op : operation) -> claim op (apply_operation now op) := opaque
-      | claim now start change finish create write space copy table open map op ->
-        elim (
-          | (op : operation) -> claim op (apply_operation now op)
-        ) start change finish create write space copy table open map op
+      | _ _ start _ _ _ _ _ _ _ _ _ (start_task x)            -> start x
+      | _ _ _ change _ _ _ _ _ _ _ _ (change_task x)          -> change x
+      | _ _ _ _ finish _ _ _ _ _ _ _ (finish_task x)          -> finish x
+      | _ _ _ _ _ create _ _ _ _ _ _ (create_namespace x)     -> create x
+      | _ _ _ _ _ _ write _ _ _ _ _ (write_namespace x)       -> write x
+      | _ _ _ _ _ _ _ space _ _ _ _ (create_user_namespace x) -> space x
+      | _ _ _ _ _ _ _ _ copy _ _ _ (create_file_table x)      -> copy x
+      | _ _ _ _ _ _ _ _ _ table _ _ (write_file_table x)      -> table x
+      | _ _ _ _ _ _ _ _ _ _ open _ (create_open_file x)       -> open x
+      | _ _ _ _ _ _ _ _ _ _ _ map (write_uid_map x)           -> map x
 
 // The same for a list: nothing changes nothing, and claims about two halves make one.
 let {pub} after_all :

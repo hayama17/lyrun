@@ -3,7 +3,7 @@
 let env.core.(
   bool.(bool, false, true),
   num.(nat),
-  proof.(elim, refl),
+  proof.(refl),
   universe.(type),
 )
 
@@ -11,7 +11,10 @@ let env.std.proof.(path.(symm, trans), truth.(absurd, carry))
 
 let env.package.(
   model.table.(impossible),
-  runtime.program.(has_after, permit_move, role, creator, child, starter, uses_up),
+  runtime.program.(
+    child, claims, creator, has_after, keeps, permit_move, role, sends, shelves,
+    starter, takes, uses, uses_up,
+  ),
 )
 
 // The processes of one container. start can be called any number of times.
@@ -22,7 +25,9 @@ let {pub} process : type 0 := (
 )
 
 let {pub} role_of : process -> role :=
-  | w -> elim (| (w : process) -> role) creator child (| (n : nat) -> starter) w
+  | creator_process     -> creator
+  | child_process       -> child
+  | (starter_process _) -> starter
 
 let {pub} permit_place : type 0 := (
   | held process
@@ -35,110 +40,111 @@ let {pub} permit_place : type 0 := (
 // written twice and a program run without asking. Only claiming and taking wait for it.
 let {pub} permit_moves :
   permit_move -> process -> permit_place -> permit_place -> type 0 :=
-  | m w a b ->
-    elim (
-      | (m : permit_move) -> type 0
-    ) (b = a) (b = on_shelf) (a = on_shelf, b = held w) (b = on_its_way) (
-      a = on_its_way,
-      b = held w
-    ) (b = spent) m
+  | keeps _ a b   -> b = a
+  | shelves _ _ b -> b = on_shelf
+  | claims w a b  -> (a = on_shelf, b = held w)
+  | sends _ _ b   -> b = on_its_way
+  | takes w a b   -> (a = on_its_way, b = held w)
+  | uses _ _ b    -> b = spent
 
 let {pub} ran_after : permit_move -> bool -> bool :=
-  | m ran -> elim (| (m : permit_move) -> bool) ran ran ran ran ran true m
+  | uses _ -> true
+  | _ ran  -> ran
 
 let {pub} mine_after :
   ∀ (m : permit_move) (w : process) (a b : permit_place) (has : bool) ->
     permit_moves m w a b -> (has = true -> a = held w) -> has_after m has = true ->
     b = held w := opaque
-      | m w a b has ->
-        elim (
-          | (m : permit_move) ->
-            permit_moves m w a b -> (has = true -> a = held w) ->
-              has_after m has = true -> b = held w
-        ) (
-          | (same : b = a) (mine : has = true -> a = held w) (h : has = true) ->
-            trans same (mine h)
-        ) (
-          | (p : b = on_shelf) (mine : has = true -> a = held w) -> absurd (b = held w)
-        ) (
-          | (p : (a = on_shelf, b = held w)) (mine : has = true -> a = held w)
-            (h : true = true) -> p.1
-        ) (
-          | (p : b = on_its_way) (mine : has = true -> a = held w) ->
-            absurd (b = held w)
-        ) (
-          | (p : (a = on_its_way, b = held w)) (mine : has = true -> a = held w)
-            (h : true = true) -> p.1
-        ) (| (p : b = spent) (mine : has = true -> a = held w) -> absurd (b = held w)) m
+      | keeps w a b has   -> (
+        | (same : b = a) (mine : has = true -> a = held w) (h : has = true) ->
+          trans same (mine h)
+      )
+      | shelves w a b has -> (
+        | (p : b = on_shelf) (mine : has = true -> a = held w) -> absurd (b = held w)
+      )
+      | claims w a b has  -> (
+        | (p : (a = on_shelf, b = held w)) (mine : has = true -> a = held w)
+          (h : true = true) -> p.1
+      )
+      | sends w a b has   -> (
+        | (p : b = on_its_way) (mine : has = true -> a = held w) -> absurd (b = held w)
+      )
+      | takes w a b has   -> (
+        | (p : (a = on_its_way, b = held w)) (mine : has = true -> a = held w)
+          (h : true = true) -> p.1
+      )
+      | uses w a b has    -> (
+        | (p : b = spent) (mine : has = true -> a = held w) -> absurd (b = held w)
+      )
 
 // What one process does with the permit cannot take it from another that holds it.
 let {pub} not_from_others :
   ∀ (m : permit_move) (w v : process) (a b : permit_place) ->
     permit_moves m w a b -> (uses_up m = true -> a = held w) -> (v = w -> 1 ≤ 0) ->
     a = held v -> b = held v := opaque
-      | m w v a b ->
-        elim (
-          | (m : permit_move) ->
-            permit_moves m w a b -> (uses_up m = true -> a = held w) ->
-              (v = w -> 1 ≤ 0) -> a = held v -> b = held v
-        ) (
-          | (same : b = a) (had : false = true -> a = held w) (other : v = w -> 1 ≤ 0)
-            (its : a = held v) -> trans same its
-        ) (
-          | (p : b = on_shelf) (had : true = true -> a = held w)
-            (other : v = w -> 1 ≤ 0) (its : a = held v) ->
-              impossible (b = held v) (other (one_holder a v w its (had refl)))
-        ) (
-          | (p : (a = on_shelf, b = held w)) (had : false = true -> a = held w)
-            (other : v = w -> 1 ≤ 0) (its : a = held v) ->
-              impossible (b = held v) (carry is_held (trans (symm its) p.0) refl)
-        ) (
-          | (p : b = on_its_way) (had : true = true -> a = held w)
-            (other : v = w -> 1 ≤ 0) (its : a = held v) ->
-              impossible (b = held v) (other (one_holder a v w its (had refl)))
-        ) (
-          | (p : (a = on_its_way, b = held w)) (had : false = true -> a = held w)
-            (other : v = w -> 1 ≤ 0) (its : a = held v) ->
-              impossible (b = held v) (carry is_held (trans (symm its) p.0) refl)
-        ) (
-          | (p : b = spent) (had : true = true -> a = held w) (other : v = w -> 1 ≤ 0)
-            (its : a = held v) ->
-              impossible (b = held v) (other (one_holder a v w its (had refl)))
-        ) m
+      | keeps w v a b   -> (
+        | (same : b = a) (had : false = true -> a = held w) (other : v = w -> 1 ≤ 0)
+          (its : a = held v) -> trans same its
+      )
+      | shelves w v a b -> (
+        | (p : b = on_shelf) (had : true = true -> a = held w) (other : v = w -> 1 ≤ 0)
+          (its : a = held v) ->
+            impossible (b = held v) (other (one_holder a v w its (had refl)))
+      )
+      | claims w v a b  -> (
+        | (p : (a = on_shelf, b = held w)) (had : false = true -> a = held w)
+          (other : v = w -> 1 ≤ 0) (its : a = held v) ->
+            impossible (b = held v) (carry is_held (trans (symm its) p.0) refl)
+      )
+      | sends w v a b   -> (
+        | (p : b = on_its_way) (had : true = true -> a = held w)
+          (other : v = w -> 1 ≤ 0) (its : a = held v) ->
+            impossible (b = held v) (other (one_holder a v w its (had refl)))
+      )
+      | takes w v a b   -> (
+        | (p : (a = on_its_way, b = held w)) (had : false = true -> a = held w)
+          (other : v = w -> 1 ≤ 0) (its : a = held v) ->
+            impossible (b = held v) (carry is_held (trans (symm its) p.0) refl)
+      )
+      | uses w v a b    -> (
+        | (p : b = spent) (had : true = true -> a = held w) (other : v = w -> 1 ≤ 0)
+          (its : a = held v) ->
+            impossible (b = held v) (other (one_holder a v w its (had refl)))
+      )
 
 // Once the program has run the permit is spent, and nothing brings it back.
 let {pub} spent_after :
   ∀ (m : permit_move) (w : process) (a b : permit_place) (ran : bool) ->
     permit_moves m w a b -> (uses_up m = true -> a = held w) ->
     (ran = true -> a = spent) -> ran_after m ran = true -> b = spent := opaque
-      | m w a b ran ->
-        elim (
-          | (m : permit_move) ->
-            permit_moves m w a b -> (uses_up m = true -> a = held w) ->
-              (ran = true -> a = spent) -> ran_after m ran = true -> b = spent
-        ) (
-          | (same : b = a) (had : false = true -> a = held w)
-            (once : ran = true -> a = spent) (h : ran = true) -> trans same (once h)
-        ) (
-          | (p : b = on_shelf) (had : true = true -> a = held w)
-            (once : ran = true -> a = spent) (h : ran = true) ->
-              impossible (b = spent) (not_held_and_spent a w (had refl) (once h))
-        ) (
-          | (p : (a = on_shelf, b = held w)) (had : false = true -> a = held w)
-            (once : ran = true -> a = spent) (h : ran = true) ->
-              impossible (b = spent) (carry is_spent (trans (symm (once h)) p.0) refl)
-        ) (
-          | (p : b = on_its_way) (had : true = true -> a = held w)
-            (once : ran = true -> a = spent) (h : ran = true) ->
-              impossible (b = spent) (not_held_and_spent a w (had refl) (once h))
-        ) (
-          | (p : (a = on_its_way, b = held w)) (had : false = true -> a = held w)
-            (once : ran = true -> a = spent) (h : ran = true) ->
-              impossible (b = spent) (carry is_spent (trans (symm (once h)) p.0) refl)
-        ) (
-          | (p : b = spent) (had : true = true -> a = held w)
-            (once : ran = true -> a = spent) (h : true = true) -> p
-        ) m
+      | keeps w a b ran   -> (
+        | (same : b = a) (had : false = true -> a = held w)
+          (once : ran = true -> a = spent) (h : ran = true) -> trans same (once h)
+      )
+      | shelves w a b ran -> (
+        | (p : b = on_shelf) (had : true = true -> a = held w)
+          (once : ran = true -> a = spent) (h : ran = true) ->
+            impossible (b = spent) (not_held_and_spent a w (had refl) (once h))
+      )
+      | claims w a b ran  -> (
+        | (p : (a = on_shelf, b = held w)) (had : false = true -> a = held w)
+          (once : ran = true -> a = spent) (h : ran = true) ->
+            impossible (b = spent) (carry is_spent (trans (symm (once h)) p.0) refl)
+      )
+      | sends w a b ran   -> (
+        | (p : b = on_its_way) (had : true = true -> a = held w)
+          (once : ran = true -> a = spent) (h : ran = true) ->
+            impossible (b = spent) (not_held_and_spent a w (had refl) (once h))
+      )
+      | takes w a b ran   -> (
+        | (p : (a = on_its_way, b = held w)) (had : false = true -> a = held w)
+          (once : ran = true -> a = spent) (h : ran = true) ->
+            impossible (b = spent) (carry is_spent (trans (symm (once h)) p.0) refl)
+      )
+      | uses w a b ran    -> (
+        | (p : b = spent) (had : true = true -> a = held w)
+          (once : ran = true -> a = spent) (h : true = true) -> p
+      )
 
 let {pub} not_held_and_spent :
   ∀ (a : permit_place) (w : process) -> a = held w -> a = spent -> 1 ≤ 0 := opaque
@@ -149,19 +155,13 @@ let one_holder :
     | a v w p q -> carry (held_by v) (trans (symm p) q) refl
 
 let held_by : process -> permit_place -> type 0 :=
-  | v p ->
-    elim (
-      | (p : permit_place) -> type 0
-    ) (| (w : process) -> v = w) (1 ≤ 0) (1 ≤ 0) (1 ≤ 0) p
+  | v (held w) -> v = w
+  | _ _        -> 1 ≤ 0
 
 let is_held : permit_place -> type 0 :=
-  | p ->
-    elim (
-      | (p : permit_place) -> type 0
-    ) (| (w : process) -> 0 = 0) (1 ≤ 0) (1 ≤ 0) (1 ≤ 0) p
+  | (held _) -> 0 = 0
+  | _        -> 1 ≤ 0
 
 let is_spent : permit_place -> type 0 :=
-  | p ->
-    elim (
-      | (p : permit_place) -> type 0
-    ) (| (w : process) -> 1 ≤ 0) (1 ≤ 0) (1 ≤ 0) (0 = 0) p
+  | spent -> 0 = 0
+  | _     -> 1 ≤ 0

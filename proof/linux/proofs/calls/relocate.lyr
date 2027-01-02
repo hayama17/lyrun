@@ -12,7 +12,7 @@ let env.package.(
     esrch, require_entry_or_fail, clone_unshare_flags, required_if_requested,
     may_clone_or_unshare, all_candidate_ids_are_free, reject_without_operations,
     evaluate_clone_or_unshare, task_after_clone_or_unshare, clone_unshare_operations,
-    syscall_result
+    syscall_result,
   ),
   model.table.(some),
   proofs.calls.offer.(all_unused, offer_is_unused),

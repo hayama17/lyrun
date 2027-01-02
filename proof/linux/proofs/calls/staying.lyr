@@ -2,7 +2,7 @@
 let env.core.(
   bool.(bool),
   num.(nat),
-  proof.(elim, refl),
+  proof.(refl),
   universe.(type),
 )
 
@@ -15,15 +15,14 @@ let env.package.(
   model.objects.(
     credential, file_descriptor, hostname, other_file, task_id, task_object, user_id,
   ),
-  model.operations.(change_task, finish_task, one),
+  model.operations.(change_task),
   model.privileges.(capability_sets, credentials_after_setresuid, privilege_change),
   model.state.(linux_state),
   model.syscalls.(
-    clone_unshare_flags, dispatch_syscall, eacces, eperm, evaluate_clone_or_unshare,
-    evaluate_setns, namespace_selector, succeed_with_operations, syscall,
-    syscall_result, clone, unshare, setns, sethostname, write_hostname_file,
-    write_uid_map_file, open_namespace, open_other, close, capset, prctl, setresuid,
-    execve, exit,
+    capset, clone, clone_unshare_flags, close, dispatch_syscall, eacces, eperm,
+    evaluate_clone_or_unshare, evaluate_setns, execve, exit, namespace_selector,
+    open_namespace, open_other, prctl, sethostname, setns, setresuid, syscall,
+    syscall_result, unshare, write_hostname_file, write_uid_map_file,
   ),
   model.table.(impossible, some),
   model.uid_maps.(uid_map),
@@ -37,20 +36,9 @@ let env.package.(
 )
 
 let {pub} stays_put : syscall -> type 0 :=
-  | call ->
-    elim (| (call : syscall) -> type 0) (| (f : clone_unshare_flags) -> 0 = 0) (
-      | (f : clone_unshare_flags) -> 1 ≤ 0
-    ) (
-      | (d : file_descriptor) -> 1 ≤ 0
-    ) (| (name : hostname) -> 0 = 0) (| (name : hostname) -> 0 = 0) (
-      | (m : (target : task_id, lines : uid_map)) -> 0 = 0
-    ) (
-      | (m : (target : task_id, which : namespace_selector)) -> 0 = 0
-    ) (| (close_on_exec : bool) -> 0 = 0) (| (d : file_descriptor) -> 0 = 0) (
-      | (sets : capability_sets) -> 0 = 0
-    ) (
-      | (change : privilege_change) -> 0 = 0
-    ) (| (number : nat) -> 0 = 0) (0 = 0) (0 = 0) call
+  | (unshare _) -> 1 ≤ 0
+  | (setns _)   -> 1 ≤ 0
+  | _           -> 0 = 0
 
 let fine_if_it_stays : (credential -> type 0) -> syscall -> syscall_result -> type 0 :=
   | claim call r -> stays_put call -> sealed (result_is_fine claim) r

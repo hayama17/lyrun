@@ -1,7 +1,7 @@
 // The smallest changes keep a state well formed, each under its own condition.
 let env.core.(
   num.(nat),
-  proof.(elim, refl),
+  proof.(refl),
   universe.(type),
 )
 
@@ -17,7 +17,7 @@ let env.package.(
     linux_state, object_id, id_used, the_file_table, the_namespace, the_open_file,
     the_task, the_user_namespace,
   ),
-  model.table.(holds_if_present, impossible, has_entry, option, put, some),
+  model.table.(has_entry, holds_if_present, impossible, none, option, put, some),
   model.updates.(
     put_user_namespace, mark_task_finished, put_file_table, put_namespace,
     put_open_file, put_task,
@@ -502,30 +502,18 @@ let parent_within :
     (∀ (u : user_namespace_id) -> has_entry (spaces u) -> set (the_user_namespace u)) ->
     ∀ (o : user_namespace) ->
     valid_user_namespace_depth spaces o -> user_namespace_within set o := opaque
-      | spaces set known o ->
-        elim (
-          | (p : option user_namespace_id) ->
-            elim (| (p : option user_namespace_id) -> type 0) (o.depth = 0) (
-              | (p : user_namespace_id) -> depth_is_parent_plus_one o.depth (spaces p)
-            ) p ->
-              holds_if_present (
-                | (p : user_namespace_id) -> set (the_user_namespace p)
-              ) p
-        ) (| (h : o.depth = 0) -> refl) (
-          | (p : user_namespace_id) (h : depth_is_parent_plus_one o.depth (spaces p)) ->
+      | spaces set known o -> match o.parent with
+        | none   -> (| (h : o.depth = 0) -> refl)
+        | some p -> (
+          | (h : depth_is_parent_plus_one o.depth (spaces p)) ->
             known p (below_something o.depth (spaces p) h)
-        ) o.parent
+        )
 
 let below_something :
   ∀ (depth : nat) (parent : option user_namespace) ->
     depth_is_parent_plus_one depth parent -> has_entry parent := opaque
-      | depth parent ->
-        elim (
-          | (parent : option user_namespace) ->
-            depth_is_parent_plus_one depth parent -> has_entry parent
-        ) (| (h : 1 ≤ 0) -> h) (
-          | (p : user_namespace) (h : depth = p.depth + 1) -> refl
-        ) parent
+      | _ none         -> (| (h : 1 ≤ 0) -> h)
+      | depth (some p) -> (| (h : depth = p.depth + 1) -> refl)
 
 let still_below :
   ∀ (spaces : user_namespace_id -> option user_namespace) (u : user_namespace_id)
@@ -534,20 +522,10 @@ let still_below :
     ∀ (o : user_namespace) ->
     valid_user_namespace_depth spaces o ->
     valid_user_namespace_depth (put userns_decided spaces u (some new)) o := opaque
-      | spaces u new absent o ->
-        elim (
-          | (p : option user_namespace_id) ->
-            elim (| (p : option user_namespace_id) -> type 0) (o.depth = 0) (
-              | (p : user_namespace_id) -> depth_is_parent_plus_one o.depth (spaces p)
-            ) p ->
-              elim (| (p : option user_namespace_id) -> type 0) (o.depth = 0) (
-                | (p : user_namespace_id) ->
-                  depth_is_parent_plus_one o.depth (
-                    put userns_decided spaces u (some new) p
-                  )
-              ) p
-        ) (| (h : o.depth = 0) -> h) (
-          | (p : user_namespace_id) (h : depth_is_parent_plus_one o.depth (spaces p)) ->
+      | spaces u new absent o -> match o.parent with
+        | none   -> (| (h : o.depth = 0) -> h)
+        | some p -> (
+          | (h : depth_is_parent_plus_one o.depth (spaces p)) ->
             at_put userns_decided (
               depth_is_parent_plus_one o.depth
             ) spaces u (some new) p (
@@ -560,4 +538,4 @@ let still_below :
                   )
                 )
             ) h
-        ) o.parent
+        )

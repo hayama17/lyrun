@@ -4,7 +4,7 @@ let env.core.(bool.(false, true), proof.(refl))
 
 let env.package.(
   examples.access_state.(
-    holding, its_uts, moved_in, nobody_special, open_world, with_its_uts
+    holding, its_uts, moved_in, nobody_special, open_world, with_its_uts,
   ),
   model.access.(may_enter_namespace, may_enter_user_namespace, may_set_hostname),
   model.objects.(ns, sys_admin, task, user, userns, uts),
@@ -24,12 +24,12 @@ let {pub} uts_entry_preconditions_hold :
   (
     found : with_its_uts.namespaces uts (ns 1) = some its_uts,
     owned : moved_in.user_namespace_id = its_uts.owner_user_namespace_id,
-    has   : moved_in.effective sys_admin = true
+    has   : moved_in.effective sys_admin = true,
   ) :=
   (
     found := refl,
     owned := refl,
-    has   := refl
+    has   := refl,
   )
 
 // Inside it has every capability, and none of them counts for what was there before.

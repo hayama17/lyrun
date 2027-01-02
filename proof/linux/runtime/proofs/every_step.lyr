@@ -1,22 +1,20 @@
 // To show that every step of a run keeps something of the child, show it of each kind of call.
 // Only after the end of the child may its task do anything else.
-let env.core.(proof.(elim), universe.(type))
+let env.core.universe.(type)
 
 let env.std.proof.(path.(trans), truth.(by_case, carry, either, left, right))
 
 let env.package.(
   model.syscalls.(syscall_outcome),
-  runtime.acting.(does),
   runtime.call_by_call.(
-    begins_to, breaks_off, call_list, call_step, in_calls, is_enough, no_call,
-    others_do_the_same, planned_call, stands_still, then_call,
+    breaks, breaks_off, call_list, call_step, completes, in_calls, is_killed,
+    one_call_more, planned_call, somebody_outside, then_call,
   ),
   runtime.permit.(child_process, process),
-  runtime.program.(ends, program, then),
+  runtime.program.(ends, program),
   runtime.programs.(instruction),
   runtime.proofs.at_its_calls.(at_its_calls, is_rest_of),
   runtime.proofs.whatever_it_does.(whatever_it_does),
-  runtime.together.(drifts, stops, succeeds),
 )
 
 // A sum of one, which the checker compares without unfolding the claim.
@@ -28,10 +26,7 @@ let {pub} keeps :=
 let {pub} it_keeps :
   ∀ {s : type 0} (claim : s -> type 0) (a b : s) ->
     keeps claim a b -> claim a -> claim b := opaque
-      | {s : type 0} (claim : s -> type 0) (a b : s) (h : keeps claim a b) ->
-        elim (
-          | (h : keeps claim a b) -> claim a -> claim b
-        ) (| (go : claim a -> claim b) -> go) h
+      | _ _ _ (kept_over go) -> go
 
 let {pub} every_step :
   ∀ {s : type 0} (claim : s -> s -> type 0)
@@ -65,131 +60,47 @@ let {pub} every_step :
     call_step outside makes dying starts writes checks lists now next ->
     either (claim now.run.linux next.run.linux) (next.run.left child_process = ends) :=
   opaque
-    | {s : type 0} (claim : s -> s -> type 0)
-      (outside : (process -> program) -> s -> s -> type 0)
-      (makes : process -> planned_call -> syscall_outcome -> s -> s -> type 0)
-      (dying : process -> s -> s -> type 0)
-      (starts writes checks : process -> s -> s -> type 0)
-      (lists : process -> instruction -> call_list -> type 0)
-      (still : ∀ (a b : s) -> a = b -> claim a b)
-      (starting : ∀ (w : process) (a b : s) -> starts w a b -> claim a b)
-      (writing : ∀ (w : process) (a b : s) -> writes w a b -> claim a b)
-      (checking : ∀ (w : process) (a b : s) -> checks w a b -> claim a b)
-      (ending : ∀ (w : process) (a b : s) -> dying w a b -> claim a b) (
-        outer :
-          ∀ (left : process -> program) (a b : s) ->
-            outside left a b -> either (left child_process = ends) (claim a b)
+    | claim _ _ _ _ _ _ _ _ _ _ _ _ outer _ _ now next _ (somebody_outside m) ->
+      by_case (outer now.run.left now.run.linux next.run.linux m.did.did) (
+        | (over : now.run.left child_process = ends) ->
+          after_its_end (
+            claim now.run.linux next.run.linux
+          ) (next.run.left child_process) (trans (m.did.left child_process) over)
       ) (
-        calling :
-          ∀ (w : process) (i : instruction) (all rest : call_list) (c : planned_call)
-              (o : syscall_outcome) (a b : s) ->
-            lists w i all -> is_rest_of (then_call (c, rest)) all -> makes w c o a b ->
-            claim a b
-      ) (
-        breaking :
-          ∀ (w : process) (i : instruction) (all now_left : call_list) (a b : s) ->
-            lists w i all -> is_rest_of now_left all ->
-            breaks_off makes w now_left a b -> claim a b
-      ) (now next : in_calls s) (its : at_its_calls lists now)
-      (d : call_step outside makes dying starts writes checks lists now next) ->
-        elim (
-          | (d : call_step outside makes dying starts writes checks lists now next) ->
-            either (claim now.run.linux next.run.linux) (
-              next.run.left child_process = ends
-            )
-        ) (
-          | (
-            m : (
-              did  : drifts (outside now.run.left) now.run next.run,
-              same : ∀ (v : process) -> next.doing v = now.doing v,
-            )
-          ) ->
-            by_case (outer now.run.left now.run.linux next.run.linux m.did.did) (
-              | (over : now.run.left child_process = ends) ->
-                after_its_end (
-                  claim now.run.linux next.run.linux
-                ) (next.run.left child_process) (trans (m.did.left child_process) over)
-            ) (
-              | (h : claim now.run.linux next.run.linux) ->
-                it_holds (
-                  claim now.run.linux next.run.linux
-                ) (next.run.left child_process) h
-            )
-        ) (
-          | {w : process} {m : (instruction, instruction, program)} {c : planned_call}
-            {rest : call_list} {o : syscall_outcome} (
-              k : (
-                turn   : now.run.left w = then m,
-                due    : now.doing w = then_call (c, rest),
-                enough : is_enough c o,
-                did    : drifts (makes w c o) now.run next.run,
-                goes   : next.doing w = rest,
-                others : others_do_the_same w now next,
-              )
-            ) ->
-              it_holds (
-                claim now.run.linux next.run.linux
-              ) (next.run.left child_process) (
-                calling w m.0 (
-                  its w m k.turn
-                ).all rest c o now.run.linux next.run.linux (its w m k.turn).its (
-                  carry (
-                    | (l : call_list) -> is_rest_of l (its w m k.turn).all
-                  ) k.due (its w m k.turn).part
-                ) k.did.did
-              )
-        ) (
-          | {w : process} {m : (instruction, instruction, program)} (
-            k : (
-              turn : now.run.left w = then m,
-              all  : now.doing w = no_call,
-              done : succeeds (
-                does (stands_still {s := s}) starts writes checks
-              ) w now.run next.run m,
-              goes   : begins_to lists w m.1.1 (next.doing w),
-              others : others_do_the_same w now next,
-            )
-          ) ->
-            it_holds (
-              claim now.run.linux next.run.linux
-            ) (next.run.left child_process) (
-              whatever_it_does
-                claim starts writes checks still starting writing checking w m.0
-                now.run.linux next.run.linux k.done.did
-            )
-        ) (
-          | {w : process} {m : (instruction, instruction, program)} (
-            k : (
-              turn : now.run.left w = then m,
-              done : stops (
-                breaks_off makes w (now.doing w)
-              ) w now.run next.run (then (m.1.0, m.1.0, ends)),
-              goes   : lists w m.1.0 (next.doing w),
-              others : others_do_the_same w now next,
-            )
-          ) ->
-            it_holds (
-              claim now.run.linux next.run.linux
-            ) (next.run.left child_process) (
-              breaking w m.0 (its w m k.turn).all (
-                now.doing w
-              ) now.run.linux next.run.linux (
-                its w m k.turn
-              ).its (its w m k.turn).part k.done.did
-            )
-        ) (
-          | {w : process} (
-            k : (
-              done   : stops (dying w) w now.run next.run ends,
-              others : others_do_the_same w now next,
-            )
-          ) ->
-            it_holds (
-              claim now.run.linux next.run.linux
-            ) (next.run.left child_process) (
-              ending w now.run.linux next.run.linux k.done.did
-            )
-        ) d
+        | (h : claim now.run.linux next.run.linux) ->
+          it_holds (claim now.run.linux next.run.linux) (next.run.left child_process) h
+      )
+    | claim _ _ _ _ _ _ _ _ _ _ _ _ _ calling _ now next its
+      (one_call_more {w := w} {m := m} {c := c} {rest := rest} {o := o} k) ->
+        it_holds (claim now.run.linux next.run.linux) (next.run.left child_process) (
+          calling w m.0 (
+            its w m k.turn
+          ).all rest c o now.run.linux next.run.linux (its w m k.turn).its (
+            carry (
+              | (l : call_list) -> is_rest_of l (its w m k.turn).all
+            ) k.due (its w m k.turn).part
+          ) k.did.did
+        )
+    | claim _ _ _ starts writes checks _ still starting writing checking _ _ _ _ now
+      next _ (completes {w := w} {m := m} k) ->
+        it_holds (claim now.run.linux next.run.linux) (next.run.left child_process) (
+          whatever_it_does
+            claim starts writes checks still starting writing checking w m.0
+            now.run.linux next.run.linux k.done.did
+        )
+    | claim _ _ _ _ _ _ _ _ _ _ _ _ _ _ breaking now next its
+      (breaks {w := w} {m := m} k) ->
+        it_holds (claim now.run.linux next.run.linux) (next.run.left child_process) (
+          breaking w m.0 (its w m k.turn).all (
+            now.doing w
+          ) now.run.linux next.run.linux (
+            its w m k.turn
+          ).its (its w m k.turn).part k.done.did
+        )
+    | claim _ _ _ _ _ _ _ _ _ _ _ ending _ _ _ now next _ (is_killed {w := w} k) ->
+      it_holds (claim now.run.linux next.run.linux) (next.run.left child_process) (
+        ending w now.run.linux next.run.linux k.done.did
+      )
 
 let it_holds : ∀ (claim : type 0) (p : program) -> claim -> either claim (p = ends) :=
   opaque

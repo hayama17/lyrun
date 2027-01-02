@@ -15,9 +15,12 @@ let env.package.(
     namespace_id, open_file, open_file_id, task_id, task_object, user_namespace,
     user_namespace_id, userns_decided,
   ),
-  model.operations.(apply_operation, apply_operations, operation, operation_sequence),
+  model.operations.(
+    apply_operation, apply_operations, operation, operation_sequence, write_namespace,
+    write_uid_map,
+  ),
   model.state.(linux_state, id_unused),
-  model.table.(impossible, has_entry, option, some, there_and, none),
+  model.table.(has_entry, impossible, none, option, some, there_and),
   model.uid_maps.(uid_map),
   model.updates.(put_namespace),
   proofs.operations.(after_all, after_any, creates_within, every),
@@ -46,22 +49,10 @@ let {pub} owned_by :
   | k u entry -> there_and (| (o : namespace k) -> o.owner_user_namespace_id = u) entry
 
 let {pub} keeps_owner : linux_state -> operation -> type 0 :=
-  | now op ->
-    elim (| (op : operation) -> type 0) (
-      | (m : (t : task_id, o : task_object)) -> 0 = 0
-    ) (| (m : (t : task_id, o : task_object)) -> 0 = 0) (| (t : task_id) -> 0 = 0) (
-      | (m : (k : namespace_kind, n : namespace_id k, o : namespace k)) -> 0 = 0
-    ) (
-      | (m : (k : namespace_kind, n : namespace_id k, o : namespace k)) ->
-        owned_by m.k m.o.owner_user_namespace_id (now.namespaces m.k m.n)
-    ) (
-      | (m : (u : user_namespace_id, o : user_namespace)) -> 0 = 0
-    ) (| (m : (f : file_table_id, o : file_table)) -> 0 = 0) (
-      | (m : (f : file_table_id, o : file_table)) -> 0 = 0
-    ) (| (m : (f : open_file_id, o : open_file)) -> 0 = 0) (
-      | (m : (u : user_namespace_id, map : uid_map)) ->
-        has_entry (now.uid_maps m.u) -> 1 ≤ 0
-    ) op
+  | now (write_namespace m) ->
+    owned_by m.k m.o.owner_user_namespace_id (now.namespaces m.k m.n)
+  | now (write_uid_map m)   -> has_entry (now.uid_maps m.u) -> 1 ≤ 0
+  | _ _ -> 0 = 0
 
 let {pub} confined_later :
   ∀ (now later : linux_state) (root : user_namespace_id)
@@ -93,36 +84,27 @@ let same_owner :
     there_and (| (o : namespace k) -> under now root o.owner_user_namespace_id) x ->
     there_and (| (o : namespace k) -> under later root o.owner_user_namespace_id) y :=
   opaque
-    | now later root more k x y ->
-      elim (
-        | (x : option (namespace k)) ->
-          (∀ (u : user_namespace_id) -> owned_by k u x -> owned_by k u y) ->
-            there_and (
-              | (o : namespace k) -> under now root o.owner_user_namespace_id
-            ) x ->
-            there_and (
-              | (o : namespace k) -> under later root o.owner_user_namespace_id
-            ) y
-      ) (
-        | (same : ∀ (u : user_namespace_id) -> 1 ≤ 0 -> owned_by k u y) (h : 1 ≤ 0) ->
-          impossible (
-            there_and (
-              | (o : namespace k) -> under later root o.owner_user_namespace_id
-            ) y
-          ) h
-      ) (
-        | (o : namespace k) (
-          same :
-            ∀ (u : user_namespace_id) -> o.owner_user_namespace_id = u -> owned_by k u y
-        ) (h : under now root o.owner_user_namespace_id) ->
-          there_and_more (
-            | (p : namespace k) -> p.owner_user_namespace_id = o.owner_user_namespace_id
-          ) (| (p : namespace k) -> under later root p.owner_user_namespace_id) (
-            | (p : namespace k)
-              (q : p.owner_user_namespace_id = o.owner_user_namespace_id) ->
-                carry (under later root) (symm q) (more o.owner_user_namespace_id h)
-          ) y (same o.owner_user_namespace_id refl)
-      ) x
+    | _ later root _ k none y -> (
+      | (same : ∀ (u : user_namespace_id) -> 1 ≤ 0 -> owned_by k u y) (h : 1 ≤ 0) ->
+        impossible (
+          there_and (
+            | (o : namespace k) -> under later root o.owner_user_namespace_id
+          ) y
+        ) h
+    )
+    | now later root more k (some o) y -> (
+      | (
+        same :
+          ∀ (u : user_namespace_id) -> o.owner_user_namespace_id = u -> owned_by k u y
+      ) (h : under now root o.owner_user_namespace_id) ->
+        there_and_more (
+          | (p : namespace k) -> p.owner_user_namespace_id = o.owner_user_namespace_id
+        ) (| (p : namespace k) -> under later root p.owner_user_namespace_id) (
+          | (p : namespace k)
+            (q : p.owner_user_namespace_id = o.owner_user_namespace_id) ->
+              carry (under later root) (symm q) (more o.owner_user_namespace_id h)
+        ) y (same o.owner_user_namespace_id refl)
+    )
 
 let {pub} under_later :
   ∀ (now later : linux_state) (root : user_namespace_id) ->
@@ -397,22 +379,16 @@ let owners_kept :
 let owned_is_there :
   ∀ (k : namespace_kind) (u : user_namespace_id) (x : option (namespace k)) ->
     owned_by k u x -> has_entry x := opaque
-      | k u x ->
-        elim (
-          | (x : option (namespace k)) -> owned_by k u x -> has_entry x
-        ) (| (h : 1 ≤ 0) -> h) (
-          | (o : namespace k) (h : o.owner_user_namespace_id = u) -> refl
-        ) x
+      | _ _ none     -> (| (h : 1 ≤ 0) -> h)
+      | _ u (some o) -> (| (h : o.owner_user_namespace_id = u) -> refl)
 
 let one_owner :
   ∀ (k : namespace_kind) (x : option (namespace k)) (v : user_namespace_id) ->
     owned_by k v x -> ∀ (u : user_namespace_id) -> owned_by k u x -> v = u := opaque
-      | k x v ->
-        elim (
-          | (x : option (namespace k)) ->
-            owned_by k v x -> ∀ (u : user_namespace_id) -> owned_by k u x -> v = u
-        ) (| (h : 1 ≤ 0) (u : user_namespace_id) (g : 1 ≤ 0) -> impossible (v = u) h) (
-          | (o : namespace k) (h : o.owner_user_namespace_id = v)
-            (u : user_namespace_id) (g : o.owner_user_namespace_id = u) ->
-              trans (symm h) g
-        ) x
+      | _ none v     -> (
+        | (h : 1 ≤ 0) (u : user_namespace_id) (g : 1 ≤ 0) -> impossible (v = u) h
+      )
+      | _ (some o) v -> (
+        | (h : o.owner_user_namespace_id = v) (u : user_namespace_id)
+          (g : o.owner_user_namespace_id = u) -> trans (symm h) g
+      )

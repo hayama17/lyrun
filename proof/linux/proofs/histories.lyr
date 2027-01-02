@@ -5,7 +5,7 @@ let env.std.proof.truth.(carry)
 
 let env.package.(
   model.history.(
-    call_transition, reflexive_transitive_closure, syscall_transition, reachable, then
+    call_transition, reflexive_transitive_closure, syscall_transition, reachable, then,
   ),
   model.objects.(task_id),
   model.state.(linux_state),
@@ -48,5 +48,5 @@ let {pub} and_a_call :
       | a b c t call why past did ->
         then {link := syscall_transition} {start := a} {now := b} {later := c} (
           past,
-          (t := t, did := (call := call, outcome := why, did := did))
+          (t := t, did := (call := call, outcome := why, did := did)),
         )

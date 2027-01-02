@@ -32,8 +32,8 @@ refuse() {
   turn; refuse "a second first user namespace may be added" proofs/updates 's/only first v v_old/v_old/' proofs/updates still_one_first &
   turn; refuse "the identity of an ended task is free again" model/updates 's/some finished/none/' proofs/used one_keeps_used &
   turn; refuse "task 0 does not open in time" examples/lifetime '/^let {pub} state_with_open_uts_descriptor :/,/^$/s/leading_to (ns 1)/leading_to (ns 0)/' examples/lifetime descriptor_keeps_namespace &
-  turn; refuse "a maker has no power from outside" model/capable 's/(made : creator = who.user) -> true/(made : creator = who.user) -> false/' theorems/capability made_has_reason &
-  turn; refuse "a capability counts everywhere" model/capable '/^let {pub} check_effective_or_fallback :/,/^$/s/-> otherwise) d/-> who.effective c) d/' theorems/capability here_has_reason &
+  turn; refuse "a maker has no power from outside" model/capable 's/| _ _ _ (yes _) (yes _) -> true/| _ _ otherwise (yes _) (yes _) -> otherwise/' theorems/capability made_has_reason &
+  turn; refuse "a capability counts everywhere" model/capable '/^let {pub} check_effective_or_fallback :/,/^$/s/| _ _ otherwise (no _) -> otherwise/| who c _ (no _) -> who.effective c/' theorems/capability here_has_reason &
   turn; refuse "setns asks only for power over the target" model/access '/^let {pub} may_enter_namespace :/,/^$/s/sys_admin who.user_namespace_id/sys_admin (userns 1)/;s/userns_decided, uts/userns, userns_decided, uts/' theorems/access may_enter_requires_effective_sys_admin &
   turn; refuse "a less powerful task may look" model/access '/^let {pub} may_inspect_as_peer :/,/^$/s/whom.permitted who.effective/who.effective who.effective/' examples/root_cases only_equals_are_open &
   turn; refuse "the environment can grant" model/access '/^let {pub} may_open_task_namespace :/,/^$/s/-> and (/-> or (/' theorems/access may_open_requires_inspection_permission &
@@ -49,11 +49,11 @@ refuse() {
   turn; refuse "a message is heard that nobody sent" runtime/together '/hears (role_of w) m.0 f = true -> now.sent f = true/s/now.sent f = true/0 = 0/' runtime/proofs/given given &
   turn; refuse "a process tells what it does not know" runtime/program '/^let {pub} tells :/,/^$/s/child_confined/it_is_mapped/' runtime/acting told_is_given &
   turn; refuse "two starts claim one permit" runtime/permit 's/(a = on_shelf, b = held w)/(a = a, b = held w)/' runtime/permit not_from_others &
-  turn; refuse "running keeps the permit" runtime/program 's/takes keeps uses/takes keeps keeps/' runtime/container told &
+  turn; refuse "running keeps the permit" runtime/program 's/| run          -> uses/| run          -> keeps/' runtime/container told &
   turn; refuse "a name is written by anybody" runtime/program '/^let {pub} needs :/,/^$/s/only (same_role me) nobody (same_role me) true/only nobody nobody (same_role me) true/' runtime/container told &
   turn; refuse "a name is written without a look" runtime/program '/^let {pub} needs :/,/^$/s/only (same_role me) nobody (same_role me) true/only (same_role me) nobody nobody true/' runtime/container told &
   turn; refuse "the child skips the look" runtime/hostname 's/step check_name give_up (step set_name give_up rest)/step set_name give_up rest/' runtime/hostname child_verifies &
-  turn; refuse "create looks for the child" runtime/program '/^let {pub} child_is_checked :/,/^$/s/) nothing (/) (only nobody nobody (same_role child) false false false false) (/' runtime/acting look_vouches &
+  turn; refuse "create looks for the child" runtime/program '/^let {pub} child_is_checked :/,/^$/s/| _     -> nothing/| _     -> only nobody nobody (same_role child) false false false false/' runtime/acting look_vouches &
   turn; refuse "a look finds what it likes" runtime/tasks '/^let {pub} checks_name :/,/^$/s/a.task_of w = some t/0 = 0/' runtime/kernel_as_machine a_kernel_fits &
   turn; refuse "the owner is not asked for" runtime/decisions/rename 's/(same owner own)/(not below)/' runtime/decisions/look yes_owns &
   turn; refuse "nobody asks where the maker is" runtime/decisions/three_looks 's/shown  : parent_is_shown b own maker -> below = true/shown  : 0 = 0/' runtime/decisions/lasting a_yes_gives_it &
@@ -68,9 +68,9 @@ refuse() {
   turn; refuse "no_new_privs does not hold execve back" model/execve '/^let {pub} is_downgraded :/,/^$/s/or o.no_new_privs (world.unsafe_to_gain_in_execve t)/world.unsafe_to_gain_in_execve t/' theorems/execve no_new_capability &
   turn; refuse "the ambient set need not be permitted" model/execve '/^let {pub} may_execve :/,/^$/s/and (o.credential.permitted c)/and true/' theorems/execve no_new_capability &
   turn; refuse "the look before execve forgets no_new_privs" theorems/ready 's/bound : o.no_new_privs = true/bound : 0 = 0/' theorems/execve a_program_stays_in_the_limit &
-  turn; refuse "a call does what it likes" runtime/linux/calls '/^let {pub} makes_call :/,/^$/s/call_transition t c o a.now b.now/0 = 0/' runtime/linux/small_steps linux_is_small &
+  turn; refuse "a call does what it likes" runtime/linux/calls '/^let {pub} makes_call :/,/^$/s/call_transition t c o a.now b.now/0 = 0/' runtime/linux/each_goes_on callers_go_on &
   turn; refuse "an instruction that breaks off does what it likes" runtime/call_by_call '/^let {pub} breaks_off :/,/^$/s/makes w c (failed why) a b/0 = 0/' runtime/proofs/calls_are_a_run broken_off &
-  turn; refuse "a killed process does what it likes" runtime/linux/calls '/^let {pub} ends_now :/,/^$/s/call_transition t exit success a.now b.now/0 = 0/' runtime/linux/small_steps linux_is_small &
+  turn; refuse "a killed process does what it likes" runtime/linux/calls '/^let {pub} ends_now :/,/^$/s/call_transition t exit success a.now b.now/0 = 0/' runtime/linux/each_goes_on the_dying_go_on &
   turn; refuse "the look is from another run" runtime/linux/looked_back '/^let {pub} looked_back :/,/^$/s/reachable start before/0 = 0/' runtime/linux/law_looking_back linux_looks_back &
   turn; refuse "lock_down leaves a user its capabilities" runtime/linux/calls '/^let {pub} nothing_at_all :/,/^)/s/-> false/-> true/' runtime/linux/no_power nothing_is_left &
   turn; refuse "nobody asks who is meant outside" runtime/decisions/users 's/(same outside_now outside)/(same count_now count)/' runtime/decisions/asked_users yes_is_right &

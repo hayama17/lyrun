@@ -1,0 +1,49 @@
+// A call of anyone is a way for the machine to go on, and so is none.
+let env.core.(proof.(refl), universe.(type))
+
+let env.package.(
+  model.history.(at_start, call_transition, reachable, syscall_transition),
+  model.objects.(task_id),
+  model.state.(linux_state),
+  model.syscalls.(exit, success, syscall, syscall_outcome),
+  proofs.histories.(and_a_call),
+  runtime.call_by_call.(planned_call, question),
+  runtime.linux.calls.(ends_now, makes_call, outsider_calls),
+  runtime.permit.(process),
+  runtime.program.(program),
+  runtime.tasks.(goes_on, machine),
+)
+
+let {pub} outsiders_go_on :
+  ∀ (start : linux_state) (left : process -> program) (a b : machine reachable start) ->
+    outsider_calls start left a b -> goes_on reachable start a b := opaque
+      | start left a b d -> (
+        past := one_call a.now b.now d.t d.did.call d.did.outcome d.did.did,
+        kept := d.kept,
+      )
+
+let {pub} callers_go_on :
+  ∀ (start : linux_state) (says : question -> task_id -> linux_state -> type 0)
+      (w : process) (p : planned_call) (o : syscall_outcome)
+      (a b : machine reachable start) ->
+    makes_call start says w p o a b -> goes_on reachable start a b := opaque
+      | start says w p o a b d -> (
+        past := one_call a.now b.now d.t d.c o d.did,
+        kept := d.kept,
+      )
+
+let {pub} the_dying_go_on :
+  ∀ (start : linux_state) (w : process) (a b : machine reachable start) ->
+    ends_now start w a b -> goes_on reachable start a b := opaque
+      | start w a b d -> (
+        past := one_call a.now b.now d.t exit success d.did,
+        kept := d.kept,
+      )
+
+let {pub} nothing_happens : ∀ (a : linux_state) -> reachable a a := opaque
+  | a -> at_start {link := syscall_transition} {start := a} {now := a} refl
+
+let one_call :
+  ∀ (a b : linux_state) (t : task_id) (c : syscall) (o : syscall_outcome) ->
+    call_transition t c o a b -> reachable a b := opaque
+      | a b t c o -> and_a_call a a b t c o (nothing_happens a)

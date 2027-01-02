@@ -1,5 +1,5 @@
 // A claim about every call as one value, which the checker compares without unfolding.
-let env.core.(proof.(elim), universe.(type))
+let env.core.universe.(type)
 
 let env.package.(
   model.environment.(environment),
@@ -43,15 +43,4 @@ let {pub} each_call :
     every_call go claim now ->
     ∀ (world : environment) (t : task_id) (call : syscall) ->
     sealed (claim t) (go world now t call) := opaque
-      | go claim now h ->
-        elim (
-          | (h : every_call go claim now) ->
-            ∀ (world : environment) (t : task_id) (call : syscall) ->
-              sealed (claim t) (go world now t call)
-        ) (
-          | (
-            each :
-              ∀ (world : environment) (t : task_id) (call : syscall) ->
-                sealed (claim t) (go world now t call)
-          ) -> each
-        ) h
+      | _ _ _ (for_every_call each) -> each

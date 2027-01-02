@@ -6,18 +6,16 @@ let env.std.proof.truth.(carry)
 let env.package.(
   model.container.(confined, object_confined, under),
   model.objects.(
-    active, file_table, file_table_id, namespace_kind, namespace, namespace_id,
-    open_file, open_file_id, task_id, task_entry, task_object, user_namespace,
-    user_namespace_id,
+    active, namespace_kind, task_id, task_entry, task_object, user_namespace_id,
   ),
   model.operations.(
     change_task, create_file_table, create_namespace, create_open_file,
-    create_user_namespace, operation, start_task, write_namespace, write_uid_map,
+    create_user_namespace, finish_task, operation, start_task, write_file_table,
+    write_namespace, write_uid_map,
   ),
   model.state.(linux_state, id_unused),
   model.syscalls.(errno, reject_without_operations, syscall_result),
   model.table.(some, there_and),
-  model.uid_maps.(uid_map),
   proofs.calls.bounds.(seal, sealed, unseal),
   proofs.confinement.later.(keeps_owner, kept),
   proofs.confinement.rules.(lawful, lawful_keeps_owner, obeys),
@@ -117,128 +115,86 @@ let mine :
         ) found h
 
 let {pub} changes_only : task_id -> operation -> type 0 :=
-  | t op ->
-    elim (| (op : operation) -> type 0) (
-      | (m : (t : task_id, o : task_object)) -> 0 = 0
-    ) (| (m : (t : task_id, o : task_object)) -> m.t = t) (| (t : task_id) -> 0 = 0) (
-      | (m : (k : namespace_kind, n : namespace_id k, o : namespace k)) -> 0 = 0
-    ) (
-      | (m : (k : namespace_kind, n : namespace_id k, o : namespace k)) -> 0 = 0
-    ) (
-      | (m : (u : user_namespace_id, o : user_namespace)) -> 0 = 0
-    ) (| (m : (f : file_table_id, o : file_table)) -> 0 = 0) (
-      | (m : (f : file_table_id, o : file_table)) -> 0 = 0
-    ) (| (m : (f : open_file_id, o : open_file)) -> 0 = 0) (
-      | (m : (u : user_namespace_id, map : uid_map)) -> 0 = 0
-    ) op
+  | t (change_task m) -> m.t = t
+  | _ _               -> 0 = 0
 
 let {pub} gives_confined :
   linux_state -> user_namespace_id -> (namespace_kind -> type 0) -> operation ->
     type 0 :=
-  | later root kinds op ->
-    elim (| (op : operation) -> type 0) (
-      | (m : (t : task_id, o : task_object)) -> object_confined later root kinds m.o
-    ) (
-      | (m : (t : task_id, o : task_object)) -> object_confined later root kinds m.o
-    ) (| (t : task_id) -> 0 = 0) (
-      | (m : (k : namespace_kind, n : namespace_id k, o : namespace k)) -> 0 = 0
-    ) (
-      | (m : (k : namespace_kind, n : namespace_id k, o : namespace k)) -> 0 = 0
-    ) (
-      | (m : (u : user_namespace_id, o : user_namespace)) -> 0 = 0
-    ) (| (m : (f : file_table_id, o : file_table)) -> 0 = 0) (
-      | (m : (f : file_table_id, o : file_table)) -> 0 = 0
-    ) (| (m : (f : open_file_id, o : open_file)) -> 0 = 0) (
-      | (m : (u : user_namespace_id, map : uid_map)) -> 0 = 0
-    ) op
+  | later root kinds (start_task  m) -> object_confined later root kinds m.o
+  | later root kinds (change_task m) -> object_confined later root kinds m.o
+  | _ _ _ _ -> 0 = 0
 
 let {pub} writes_inside :
   linux_state -> user_namespace_id -> (namespace_kind -> type 0) -> operation ->
     type 0 :=
-  | now root kinds op ->
-    elim (| (op : operation) -> type 0) (
-      | (m : (t : task_id, o : task_object)) -> 0 = 0
-    ) (| (m : (t : task_id, o : task_object)) -> 0 = 0) (| (t : task_id) -> 0 = 0) (
-      | (m : (k : namespace_kind, n : namespace_id k, o : namespace k)) -> 0 = 0
-    ) (
-      | (m : (k : namespace_kind, n : namespace_id k, o : namespace k)) ->
-        kinds m.k -> under now root m.o.owner_user_namespace_id
-    ) (
-      | (m : (u : user_namespace_id, o : user_namespace)) -> 0 = 0
-    ) (| (m : (f : file_table_id, o : file_table)) -> 0 = 0) (
-      | (m : (f : file_table_id, o : file_table)) -> 0 = 0
-    ) (| (m : (f : open_file_id, o : open_file)) -> 0 = 0) (
-      | (m : (u : user_namespace_id, map : uid_map)) -> 0 = 0
-    ) op
+  | now root kinds (write_namespace m) ->
+    kinds m.k -> under now root m.o.owner_user_namespace_id
+  | _ _ _ _ -> 0 = 0
 
 let lawful_is_fresh :
   ∀ (now later : linux_state) (root : user_namespace_id)
       (kinds : namespace_kind -> type 0) (t : task_id) (o : task_object) ->
     ∀ (op : operation) ->
     lawful now later root kinds t o op -> creates_within (id_unused now) op := opaque
-      | now later root kinds t o op ->
-        elim (
-          | (op : operation) ->
-            lawful now later root kinds t o op -> creates_within (id_unused now) op
-        ) (
-          | (m : (t : task_id, o : task_object))
-            (h : lawful now later root kinds t o (start_task m)) -> h.new
-        ) (
-          | (m : (t : task_id, o : task_object))
-            (h : lawful now later root kinds t o (change_task m)) -> refl
-        ) (| (x : task_id) (h : 0 = 0) -> refl) (
-          | (m : (k : namespace_kind, n : namespace_id k, o : namespace k))
-            (h : lawful now later root kinds t o (create_namespace m)) -> h
-        ) (
-          | (m : (k : namespace_kind, n : namespace_id k, o : namespace k))
-            (h : lawful now later root kinds t o (write_namespace m)) -> refl
-        ) (
-          | (m : (u : user_namespace_id, o : user_namespace))
-            (h : lawful now later root kinds t o (create_user_namespace m)) -> h
-        ) (
-          | (m : (f : file_table_id, o : file_table))
-            (h : lawful now later root kinds t o (create_file_table m)) -> h
-        ) (| (m : (f : file_table_id, o : file_table)) (h : 0 = 0) -> refl) (
-          | (m : (f : open_file_id, o : open_file))
-            (h : lawful now later root kinds t o (create_open_file m)) -> h
-        ) (
-          | (m : (u : user_namespace_id, map : uid_map))
-            (h : lawful now later root kinds t o (write_uid_map m)) -> refl
-        ) op
+      | now later root kinds t o (start_task m)  -> (
+        | (h : lawful now later root kinds t o (start_task m)) -> h.new
+      )
+      | now later root kinds t o (change_task m) -> (
+        | (h : lawful now later root kinds t o (change_task m)) -> refl
+      )
+      | _ _ _ _ _ _ (finish_task _) -> (| (h : 0 = 0) -> refl)
+      | now later root kinds t o (create_namespace m) -> (
+        | (h : lawful now later root kinds t o (create_namespace m)) -> h
+      )
+      | now later root kinds t o (write_namespace m)  -> (
+        | (h : lawful now later root kinds t o (write_namespace m)) -> refl
+      )
+      | now later root kinds t o (create_user_namespace m) -> (
+        | (h : lawful now later root kinds t o (create_user_namespace m)) -> h
+      )
+      | now later root kinds t o (create_file_table m)     -> (
+        | (h : lawful now later root kinds t o (create_file_table m)) -> h
+      )
+      | _ _ _ _ _ _ (write_file_table _) -> (| (h : 0 = 0) -> refl)
+      | now later root kinds t o (create_open_file m) -> (
+        | (h : lawful now later root kinds t o (create_open_file m)) -> h
+      )
+      | now later root kinds t o (write_uid_map m)    -> (
+        | (h : lawful now later root kinds t o (write_uid_map m)) -> refl
+      )
 
 let changes_itself :
   ∀ (now later : linux_state) (root : user_namespace_id)
       (kinds : namespace_kind -> type 0) (t : task_id) (o : task_object) ->
     ∀ (op : operation) -> lawful now later root kinds t o op -> changes_only t op :=
   opaque
-    | now later root kinds t o op ->
-      elim (
-        | (op : operation) -> lawful now later root kinds t o op -> changes_only t op
-      ) (
-        | (m : (t : task_id, o : task_object))
-          (h : lawful now later root kinds t o (start_task m)) -> refl
-      ) (
-        | (m : (t : task_id, o : task_object))
-          (h : lawful now later root kinds t o (change_task m)) -> h.itself
-      ) (| (x : task_id) (h : 0 = 0) -> refl) (
-        | (m : (k : namespace_kind, n : namespace_id k, o : namespace k))
-          (h : lawful now later root kinds t o (create_namespace m)) -> refl
-      ) (
-        | (m : (k : namespace_kind, n : namespace_id k, o : namespace k))
-          (h : lawful now later root kinds t o (write_namespace m)) -> refl
-      ) (
-        | (m : (u : user_namespace_id, o : user_namespace))
-          (h : lawful now later root kinds t o (create_user_namespace m)) -> refl
-      ) (
-        | (m : (f : file_table_id, o : file_table))
-          (h : lawful now later root kinds t o (create_file_table m)) -> refl
-      ) (| (m : (f : file_table_id, o : file_table)) (h : 0 = 0) -> refl) (
-        | (m : (f : open_file_id, o : open_file))
-          (h : lawful now later root kinds t o (create_open_file m)) -> refl
-      ) (
-        | (m : (u : user_namespace_id, map : uid_map))
-          (h : lawful now later root kinds t o (write_uid_map m)) -> refl
-      ) op
+    | now later root kinds t o (start_task m)  -> (
+      | (h : lawful now later root kinds t o (start_task m)) -> refl
+    )
+    | now later root kinds t o (change_task m) -> (
+      | (h : lawful now later root kinds t o (change_task m)) -> h.itself
+    )
+    | _ _ _ _ _ _ (finish_task _) -> (| (h : 0 = 0) -> refl)
+    | now later root kinds t o (create_namespace m) -> (
+      | (h : lawful now later root kinds t o (create_namespace m)) -> refl
+    )
+    | now later root kinds t o (write_namespace m)  -> (
+      | (h : lawful now later root kinds t o (write_namespace m)) -> refl
+    )
+    | now later root kinds t o (create_user_namespace m) -> (
+      | (h : lawful now later root kinds t o (create_user_namespace m)) -> refl
+    )
+    | now later root kinds t o (create_file_table m)     -> (
+      | (h : lawful now later root kinds t o (create_file_table m)) -> refl
+    )
+    | _ _ _ _ _ _ (write_file_table _) -> (| (h : 0 = 0) -> refl)
+    | now later root kinds t o (create_open_file m) -> (
+      | (h : lawful now later root kinds t o (create_open_file m)) -> refl
+    )
+    | now later root kinds t o (write_uid_map m)    -> (
+      | (h : lawful now later root kinds t o (write_uid_map m)) -> refl
+    )
 
 let gives_if_lawful :
   ∀ (now later : linux_state) (root : user_namespace_id)
@@ -246,35 +202,32 @@ let gives_if_lawful :
     kept now later -> object_confined now root kinds o ->
     ∀ (op : operation) ->
     lawful now later root kinds t o op -> gives_confined later root kinds op := opaque
-      | now later root kinds t o k c op ->
-        elim (
-          | (op : operation) ->
-            lawful now later root kinds t o op -> gives_confined later root kinds op
-        ) (
-          | (m : (t : task_id, o : task_object))
-            (h : lawful now later root kinds t o (start_task m)) -> h.fits k c
-        ) (
-          | (m : (t : task_id, o : task_object))
-            (h : lawful now later root kinds t o (change_task m)) -> h.fits k c
-        ) (| (x : task_id) (h : 0 = 0) -> refl) (
-          | (m : (k : namespace_kind, n : namespace_id k, o : namespace k))
-            (h : lawful now later root kinds t o (create_namespace m)) -> refl
-        ) (
-          | (m : (k : namespace_kind, n : namespace_id k, o : namespace k))
-            (h : lawful now later root kinds t o (write_namespace m)) -> refl
-        ) (
-          | (m : (u : user_namespace_id, o : user_namespace))
-            (h : lawful now later root kinds t o (create_user_namespace m)) -> refl
-        ) (
-          | (m : (f : file_table_id, o : file_table))
-            (h : lawful now later root kinds t o (create_file_table m)) -> refl
-        ) (| (m : (f : file_table_id, o : file_table)) (h : 0 = 0) -> refl) (
-          | (m : (f : open_file_id, o : open_file))
-            (h : lawful now later root kinds t o (create_open_file m)) -> refl
-        ) (
-          | (m : (u : user_namespace_id, map : uid_map))
-            (h : lawful now later root kinds t o (write_uid_map m)) -> refl
-        ) op
+      | now later root kinds t o k c (start_task m)  -> (
+        | (h : lawful now later root kinds t o (start_task m)) -> h.fits k c
+      )
+      | now later root kinds t o k c (change_task m) -> (
+        | (h : lawful now later root kinds t o (change_task m)) -> h.fits k c
+      )
+      | _ _ _ _ _ _ _ _ (finish_task _) -> (| (h : 0 = 0) -> refl)
+      | now later root kinds t o _ _ (create_namespace m) -> (
+        | (h : lawful now later root kinds t o (create_namespace m)) -> refl
+      )
+      | now later root kinds t o _ _ (write_namespace m)  -> (
+        | (h : lawful now later root kinds t o (write_namespace m)) -> refl
+      )
+      | now later root kinds t o _ _ (create_user_namespace m) -> (
+        | (h : lawful now later root kinds t o (create_user_namespace m)) -> refl
+      )
+      | now later root kinds t o _ _ (create_file_table m)     -> (
+        | (h : lawful now later root kinds t o (create_file_table m)) -> refl
+      )
+      | _ _ _ _ _ _ _ _ (write_file_table _) -> (| (h : 0 = 0) -> refl)
+      | now later root kinds t o _ _ (create_open_file m) -> (
+        | (h : lawful now later root kinds t o (create_open_file m)) -> refl
+      )
+      | now later root kinds t o _ _ (write_uid_map m)    -> (
+        | (h : lawful now later root kinds t o (write_uid_map m)) -> refl
+      )
 
 let writes_if_lawful :
   ∀ (now later : linux_state) (root : user_namespace_id)
@@ -282,32 +235,29 @@ let writes_if_lawful :
     object_confined now root kinds o ->
     ∀ (op : operation) ->
     lawful now later root kinds t o op -> writes_inside now root kinds op := opaque
-      | now later root kinds t o c op ->
-        elim (
-          | (op : operation) ->
-            lawful now later root kinds t o op -> writes_inside now root kinds op
-        ) (
-          | (m : (t : task_id, o : task_object))
-            (h : lawful now later root kinds t o (start_task m)) -> refl
-        ) (
-          | (m : (t : task_id, o : task_object))
-            (h : lawful now later root kinds t o (change_task m)) -> refl
-        ) (| (x : task_id) (h : 0 = 0) -> refl) (
-          | (m : (k : namespace_kind, n : namespace_id k, o : namespace k))
-            (h : lawful now later root kinds t o (create_namespace m)) -> refl
-        ) (
-          | (m : (k : namespace_kind, n : namespace_id k, o : namespace k))
-            (h : lawful now later root kinds t o (write_namespace m)) -> h.inside c
-        ) (
-          | (m : (u : user_namespace_id, o : user_namespace))
-            (h : lawful now later root kinds t o (create_user_namespace m)) -> refl
-        ) (
-          | (m : (f : file_table_id, o : file_table))
-            (h : lawful now later root kinds t o (create_file_table m)) -> refl
-        ) (| (m : (f : file_table_id, o : file_table)) (h : 0 = 0) -> refl) (
-          | (m : (f : open_file_id, o : open_file))
-            (h : lawful now later root kinds t o (create_open_file m)) -> refl
-        ) (
-          | (m : (u : user_namespace_id, map : uid_map))
-            (h : lawful now later root kinds t o (write_uid_map m)) -> refl
-        ) op
+      | now later root kinds t o _ (start_task m)  -> (
+        | (h : lawful now later root kinds t o (start_task m)) -> refl
+      )
+      | now later root kinds t o _ (change_task m) -> (
+        | (h : lawful now later root kinds t o (change_task m)) -> refl
+      )
+      | _ _ _ _ _ _ _ (finish_task _) -> (| (h : 0 = 0) -> refl)
+      | now later root kinds t o _ (create_namespace m) -> (
+        | (h : lawful now later root kinds t o (create_namespace m)) -> refl
+      )
+      | now later root kinds t o c (write_namespace m)  -> (
+        | (h : lawful now later root kinds t o (write_namespace m)) -> h.inside c
+      )
+      | now later root kinds t o _ (create_user_namespace m) -> (
+        | (h : lawful now later root kinds t o (create_user_namespace m)) -> refl
+      )
+      | now later root kinds t o _ (create_file_table m)     -> (
+        | (h : lawful now later root kinds t o (create_file_table m)) -> refl
+      )
+      | _ _ _ _ _ _ _ (write_file_table _) -> (| (h : 0 = 0) -> refl)
+      | now later root kinds t o _ (create_open_file m) -> (
+        | (h : lawful now later root kinds t o (create_open_file m)) -> refl
+      )
+      | now later root kinds t o _ (write_uid_map m)    -> (
+        | (h : lawful now later root kinds t o (write_uid_map m)) -> refl
+      )

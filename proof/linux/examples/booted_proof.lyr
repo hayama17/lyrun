@@ -1,5 +1,5 @@
 // The booted state and the empty one are well formed, so such states are possible.
-let env.core.(bool.(false), proof.(elim, refl))
+let env.core.(bool.(false), proof.(refl))
 
 let env.package.(
   examples.booted.(
@@ -8,12 +8,12 @@ let env.package.(
     holding_table, first_namespaces,
   ),
   model.objects.(
-    descriptor_entry, fd, fd_decided, file, file_table, file_table_id, files,
-    namespace_kind, name, namespace_id, network, not_modelled, ns, open_file_id,
-    other_file, task, task_id, user_namespace, user_namespace_id, userns, uts,
+    descriptor_entry, fd, fd_decided, file, file_table, file_table_id, files, name,
+    namespace_id, namespace_kind, network, not_modelled, ns, open_file_id, other_file,
+    task, task_id, user_namespace, user_namespace_id, userns, uts,
   ),
   model.state.(linux_state, id_used, the_open_file, the_task),
-  model.table.(holds_if_present, impossible, has_entry, some),
+  model.table.(holds_if_present, impossible, some),
   model.uid_maps.(last_line),
   model.updates.(put_task),
   model.well_formed.(file_table_within, references_stay_in, well_formed),
@@ -30,10 +30,11 @@ let {pub} booted_is_well_formed : well_formed booted := put_task_fits with_file_
   task 0
 ) (holding_table (files 0) first_namespaces) (with_file_table_fits) (
   namespaces :=
-    | (k : namespace_kind) ->
-      elim (
-        | (k : namespace_kind) -> has_entry (with_file_table.namespaces k (ns 0))
-      ) refl refl k,
+    | (k : namespace_kind) -> (
+      match k with
+        | uts     -> refl
+        | network -> refl
+    ),
   user_namespace := refl,
   file_table     := refl,
 )

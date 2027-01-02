@@ -6,13 +6,13 @@ let env.std.(proof.path.(symm, trans), proof.truth.(carry, first, second, togeth
 let env.package.(
   model.access.(
     has_sys_admin_on_owner, may_enter_namespace, may_inspect_task,
-    may_open_task_namespace
+    may_open_task_namespace,
   ),
   model.capable.(check_capability),
   model.environment.(environment),
   model.objects.(
     credential, namespace_kind, namespace, namespace_id, sys_admin, task_id,
-    user_namespace_id
+    user_namespace_id,
   ),
   model.state.(linux_state),
   model.table.(option, some),

@@ -1,27 +1,24 @@
 // What it means for a task to be confined. Linux has no object for a container: it is a
 // place in the tree of user namespaces, with the namespaces that belong there.
-let env.core.(proof.(elim), universe.(type))
+let env.core.universe.(type)
 
 let env.package.(
   model.objects.(
-    namespace_kind, namespace, namespace_id, task_id, task_entry, task_object,
-    user_namespace, user_namespace_id
+    active, finished, namespace, namespace_id, namespace_kind, task_id, task_object,
+    user_namespace, user_namespace_id,
   ),
   model.state.(linux_state),
-  model.table.(some, there_and),
+  model.table.(none, some, there_and),
 )
 
 // The kinds say which namespaces the container has for itself. One that shares the network
 // of the host is confined for uts alone.
 let {pub} confined :
   linux_state -> user_namespace_id -> (namespace_kind -> type 0) -> task_id -> type 0 :=
-  | now root kinds t ->
-    there_and (
-      | (life : task_entry) ->
-        elim (
-          | (life : task_entry) -> type 0
-        ) (object_confined now root kinds) (0 = 0) life
-    ) (now.tasks t)
+  | now root kinds t -> match now.tasks t with
+    | none            -> 1 ≤ 0
+    | some (active o) -> object_confined now root kinds o
+    | some finished   -> 0 = 0
 
 // A container that shares nothing that the model has.
 let {pub} every_kind : namespace_kind -> type 0 :=
@@ -33,7 +30,7 @@ let {pub} object_confined :
   | now root kinds o -> (
     user       : under now root o.credential.user_namespace_id,
     namespaces :
-      ∀ (k : namespace_kind) -> kinds k -> belongs_under now root k (o.namespaces k)
+      ∀ (k : namespace_kind) -> kinds k -> belongs_under now root k (o.namespaces k),
   )
 
 let {pub} belongs_under :
@@ -46,14 +43,8 @@ let {pub} belongs_under :
 
 let {pub} under :=
   | (now : linux_state) (root : user_namespace_id) : (user_namespace_id -> type 0) -> (
-    | at_root   {u : user_namespace_id} (root = u) : under now root u
-    | one_below {
-      u p : user_namespace_id
-    } {
-      o : user_namespace
-    } (
-      under now root p,
-      now.user_namespaces u = some o,
-      o.parent = some p
-    ) : under now root u
+    | at_root {u : user_namespace_id} (root = u) : under now root u
+    | one_below {u p : user_namespace_id} {o : user_namespace}
+      (under now root p, now.user_namespaces u = some o, o.parent = some p) :
+      under now root u
   )

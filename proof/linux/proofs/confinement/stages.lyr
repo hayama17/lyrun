@@ -9,7 +9,7 @@ let env.std.proof.truth.(absurd, carry)
 
 let env.package.(
   model.operations.(
-    apply_operation, apply_operations, sequence, operation, operation_sequence
+    apply_operation, apply_operations, sequence, operation, operation_sequence,
   ),
   model.state.(linux_state),
   model.syscalls.(operation_if_requested),
@@ -19,13 +19,8 @@ let {pub} when_asked :
   ∀ (s : linux_state) (asked : bool) (op : operation) (claim : linux_state -> type 0) ->
     claim (apply_operation s op) -> asked = true ->
     claim (apply_operations s (operation_if_requested asked op)) := opaque
-      | s asked op claim made ->
-        elim (
-          | (asked : bool) ->
-            asked = true -> claim (apply_operations s (operation_if_requested asked op))
-        ) (
-          | (h : false = true) -> absurd (claim s) h
-        ) (| (h : true = true) -> made) asked
+      | s false _ claim _ -> (| (h : false = true) -> absurd (claim s) h)
+      | _ true _ _ made   -> (| (h : true = true) -> made)
 
 let {pub} one_keeps : (linux_state -> type 0) -> operation -> type 0 :=
   | claim op -> ∀ (s : linux_state) -> claim s -> claim (apply_operation s op)
@@ -70,8 +65,8 @@ let {pub} hidden :=
 let {pub} show :
   ∀ (claim : operation_sequence -> type 0) (ops : operation_sequence) ->
     hidden claim ops -> claim ops := opaque
-      | claim ops h ->
-        elim (| (h : hidden claim ops) -> claim ops) (| (h : claim ops) -> h) h
+      | claim ops h -> match h with
+        | hide h -> h
 
 let {pub} ends_kept :
   ∀ (claim : linux_state -> type 0) (now later : linux_state)
@@ -122,11 +117,8 @@ let {pub} if_keeps :
   ∀ (claim : linux_state -> type 0) (asked : bool) (op : operation) ->
     one_keeps claim op -> hidden (keep claim) (operation_if_requested asked op) :=
   opaque
-    | claim asked op step ->
-      hide (
-        | (s : linux_state) (h : claim s) ->
-          elim (
-            | (asked : bool) ->
-              claim (apply_operations s (operation_if_requested asked op))
-          ) h (step s h) asked
-      )
+    | claim asked op step -> hide (
+      | (s : linux_state) (h : claim s) -> match asked with
+        | false -> h
+        | true  -> step s h
+    )

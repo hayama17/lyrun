@@ -12,18 +12,18 @@ let env.package.(
   model.environment.(environment),
   model.objects.(
     credential, file_table, namespace_kind, namespace, namespace_id, network, task_id,
-    task_object, user_namespace, user_namespace_id, uts
+    task_object, user_namespace, user_namespace_id, uts,
   ),
   model.operations.(
     apply_operation, change_task, create_file_table, create_namespace,
-    create_user_namespace, operation, start_task
+    create_user_namespace, operation, start_task,
   ),
   model.state.(linux_state),
   model.syscalls.(
     clone_unshare_flags, credentials_after_clone_or_unshare,
     namespace_creation_operations, user_namespace_creation_operations,
     file_table_copy_operations, evaluate_clone_or_unshare, task_after_clone_or_unshare,
-    clone_unshare_operations
+    clone_unshare_operations,
   ),
   model.table.(some),
   proofs.calls.offer.(all_unused),
@@ -109,11 +109,11 @@ let relocate_obeys :
     (
       all_unused world now ->
         ∀ (later : linux_state) (new : task_object) ->
-        (
-          kept now later -> object_confined now root kinds o ->
-            object_confined later root kinds new
-        ) ->
-        lawful now later root kinds t o (give new)
+          (
+            kept now later -> object_confined now root kinds o ->
+              object_confined later root kinds new
+          ) ->
+          lawful now later root kinds t o (give new)
     ) ->
     obeys now root kinds t o (evaluate_clone_or_unshare world now t o f give) := opaque
       | root kinds world now t o f give spaces names lawful_if ->
@@ -139,7 +139,7 @@ let relocate_obeys :
                     u := world.candidates.user_namespace,
                     o := user_namespace_for_creator o.credential (
                       user_namespace_depth_or_zero now.user_namespaces o.credential.user_namespace_id + 1
-                    )
+                    ),
                   )
                 ) new.user_namespace
               ) (
@@ -151,8 +151,8 @@ let relocate_obeys :
                       owner_user_namespace_id := (
                         credentials_after_clone_or_unshare world o f
                       ).user_namespace_id,
-                      content := a.content
-                    )
+                      content := a.content,
+                    ),
                   )
                 ) new.uts
               ) (
@@ -166,8 +166,8 @@ let relocate_obeys :
                       owner_user_namespace_id := (
                         credentials_after_clone_or_unshare world o f
                       ).user_namespace_id,
-                      content := b.content
-                    )
+                      content := b.content,
+                    ),
                   )
                 ) new.network
               ) (

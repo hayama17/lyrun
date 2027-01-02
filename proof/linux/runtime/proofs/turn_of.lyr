@@ -1,20 +1,18 @@
 // What one step of a run call by call is for one of the processes.
-let env.core.(proof.(elim, refl), universe.(type))
+let env.core.(proof.(refl), universe.(type))
 
-let env.std.proof.(path.(symm, trans), truth.(by_case, carry, either))
+let env.std.proof.(path.(symm), truth.(by_case, carry, either))
 
 let env.package.(
   model.syscalls.(syscall_outcome),
   model.table.(impossible),
-  runtime.acting.(does),
   runtime.call_by_call.(
-    begins_to, breaks_off, call_list, call_step, in_calls, is_enough, no_call,
-    others_do_the_same, planned_call, stands_still, then_call,
+    begins_to, breaks, call_list, call_step, completes, in_calls, is_enough, is_killed,
+    no_call, one_call_more, planned_call, somebody_outside, then_call,
   ),
   runtime.permit.(process),
   runtime.program.(ends, program, then),
   runtime.programs.(instruction),
-  runtime.together.(drifts, stops, succeeds),
 )
 
 let {pub} turn_of :=
@@ -73,72 +71,40 @@ let {pub} every_step_is_a_turn :
         (lists : process -> instruction -> call_list -> type 0) (v : process)
         (now next : in_calls s)
         (d : call_step outside makes dying starts writes checks lists now next) ->
-          elim (
-            | (d : call_step outside makes dying starts writes checks lists now next) ->
-              turn_of makes lists v now next
-          ) (
-            | (
-              m : (
-                did  : drifts (outside now.run.left) now.run next.run,
-                same : ∀ (v : process) -> next.doing v = now.doing v,
-              )
-            ) ->
+          match d with
+            | somebody_outside m ->
               untouched {s := s} {makes := makes} {
                 lists := lists
               } {v := v} {now := now} {next := next} (
                 left  := m.did.left v,
                 doing := m.same v,
               )
-          ) (
-            | {w : process} {m : (instruction, instruction, program)} {c : planned_call}
-              {rest : call_list} {o : syscall_outcome} (
-                k : (
-                  turn   : now.run.left w = then m,
-                  due    : now.doing w = then_call (c, rest),
-                  enough : is_enough c o,
-                  did    : drifts (makes w c o) now.run next.run,
-                  goes   : next.doing w = rest,
-                  others : others_do_the_same w now next,
-                )
-              ) ->
-                by_case (k.others v) (
-                  | (its : v = w) ->
-                    carry (
-                      | (x : process) -> turn_of makes lists x now next
-                    ) (symm its) (
-                      one_less {s := s} {makes := makes} {
-                        lists := lists
-                      } {v := w} {now := now} {next := next} {c := c} {
-                        rest := rest
-                      } {o := o} (
-                        left   := k.did.left w,
-                        due    := k.due,
-                        enough := k.enough,
-                        did    := k.did.did,
-                        goes   := k.goes,
-                      )
-                    )
-                ) (
-                  | (same : next.doing v = now.doing v) ->
-                    untouched {s := s} {makes := makes} {
+            | one_call_more {w := w} {c := c} {rest := rest} {o := o} k ->
+              by_case (k.others v) (
+                | (its : v = w) ->
+                  carry (| (x : process) -> turn_of makes lists x now next) (symm its) (
+                    one_less {s := s} {makes := makes} {
                       lists := lists
-                    } {v := v} {now := now} {next := next} (
-                      left  := k.did.left v,
-                      doing := same,
+                    } {v := w} {now := now} {next := next} {c := c} {
+                      rest := rest
+                    } {o := o} (
+                      left   := k.did.left w,
+                      due    := k.due,
+                      enough := k.enough,
+                      did    := k.did.did,
+                      goes   := k.goes,
                     )
-                )
-          ) (
-            | {w : process} {m : (instruction, instruction, program)} (
-              k : (
-                turn : now.run.left w = then m,
-                all  : now.doing w = no_call,
-                done : succeeds (
-                  does (stands_still {s := s}) starts writes checks
-                ) w now.run next.run m,
-                goes   : begins_to lists w m.1.1 (next.doing w),
-                others : others_do_the_same w now next,
+                  )
+              ) (
+                | (same : next.doing v = now.doing v) ->
+                  untouched {s := s} {makes := makes} {
+                    lists := lists
+                  } {v := v} {now := now} {next := next} (
+                    left  := k.did.left v,
+                    doing := same,
+                  )
               )
-            ) ->
+            | completes {w := w} {m := m} k ->
               it_or_another makes lists w v now next (k.done.others v) (k.others v) (
                 finished {s := s} {makes := makes} {
                   lists := lists
@@ -149,17 +115,7 @@ let {pub} every_step_is_a_turn :
                   begins := k.goes,
                 )
               )
-          ) (
-            | {w : process} {m : (instruction, instruction, program)} (
-              k : (
-                turn : now.run.left w = then m,
-                done : stops (
-                  breaks_off makes w (now.doing w)
-                ) w now.run next.run (then (m.1.0, m.1.0, ends)),
-                goes   : lists w m.1.0 (next.doing w),
-                others : others_do_the_same w now next,
-              )
-            ) ->
+            | breaks {w := w} {m := m} k    ->
               it_or_another makes lists w v now next (k.done.others v) (k.others v) (
                 gave_up {s := s} {makes := makes} {
                   lists := lists
@@ -169,13 +125,7 @@ let {pub} every_step_is_a_turn :
                   begins := k.goes,
                 )
               )
-          ) (
-            | {w : process} (
-              k : (
-                done   : stops (dying w) w now.run next.run ends,
-                others : others_do_the_same w now next,
-              )
-            ) ->
+            | is_killed {w := w} k ->
               it_or_another makes lists w v now next (k.done.others v) (k.others v) (
                 is_over {s := s} {makes := makes} {
                   lists := lists
@@ -184,7 +134,6 @@ let {pub} every_step_is_a_turn :
                   last := refl,
                 )
               )
-          ) d
 
 let it_or_another :
   ∀ {s : type 0}

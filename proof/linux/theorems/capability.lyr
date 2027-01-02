@@ -6,8 +6,8 @@ let env.core.(
 )
 
 let env.std.(
-  proof.path.(cong, symm, trans),
-  proof.set.(decision, yes),
+  proof.path.(cong,    symm, trans),
+  proof.set.(decision, no,   yes),
   proof.truth.(absurd, carry),
 )
 
@@ -84,15 +84,11 @@ let here_has_reason :
     ∀ (d : decision (u = who.user_namespace_id)) ->
     check_effective_or_fallback who c otherwise d = true ->
     has_capability now who c u := opaque
-      | now who c u otherwise reason d ->
-        elim (
-          | (d : decision (u = who.user_namespace_id)) ->
-            check_effective_or_fallback who c otherwise d = true ->
-              has_capability now who c u
-        ) (
-          | (same : u = who.user_namespace_id) (has : who.effective c = true) ->
-            carry (has_capability now who c) (symm same) (own has)
-        ) (| (other : u = who.user_namespace_id -> 1 ≤ 0) -> reason) d
+      | now who c _ _ _ (yes same) -> (
+        | (has : who.effective c = true) ->
+          carry (has_capability now who c) (symm same) (own has)
+      )
+      | _ _ _ _ _ reason (no _)    -> reason
 
 let above_has_reason :
   ∀ (now : linux_state) (who : credential) (c : capability) (u : user_namespace_id)
@@ -101,19 +97,13 @@ let above_has_reason :
     ∀ (space : option user_namespace) ->
     now.user_namespaces u = space -> check_parent_if_present who higher space = true ->
     has_capability now who c u := opaque
-      | now who c u higher known space ->
-        elim (
-          | (space : option user_namespace) ->
-            now.user_namespaces u = space ->
-              check_parent_if_present who higher space = true ->
-              has_capability now who c u
-        ) (
-          | (found : now.user_namespaces u = none) ->
-            absurd (has_capability now who c u)
-        ) (
-          | (o : user_namespace) (found : now.user_namespaces u = some o) ->
-            through_has_reason now who c u higher known o found o.parent refl
-        ) space
+      | now who c u _ _ none -> (
+        | (found : now.user_namespaces u = none) -> absurd (has_capability now who c u)
+      )
+      | now who c u higher known (some o) -> (
+        | (found : now.user_namespaces u = some o) ->
+          through_has_reason now who c u higher known o found o.parent refl
+      )
 
 let through_has_reason :
   ∀ (now : linux_state) (who : credential) (c : capability) (u : user_namespace_id)
@@ -124,17 +114,14 @@ let through_has_reason :
     ∀ (parent : option user_namespace_id) ->
     o.parent = parent -> check_via_parent who higher o.creator parent = true ->
     has_capability now who c u := opaque
-      | now who c u higher known o found parent ->
-        elim (
-          | (parent : option user_namespace_id) ->
-            o.parent = parent -> check_via_parent who higher o.creator parent = true ->
-              has_capability now who c u
-        ) (| (up : o.parent = none) -> absurd (has_capability now who c u)) (
-          | (p : user_namespace_id) (up : o.parent = some p) ->
+      | now who c u higher known o found parent -> match parent with
+        | none   -> (| (up : o.parent = none) -> absurd (has_capability now who c u))
+        | some p -> (
+          | (up : o.parent = some p) ->
             made_has_reason now who c u higher known o found p up (
               userns_decided p who.user_namespace_id
             ) (user_decided o.creator who.user)
-        ) parent
+        )
 
 let made_has_reason :
   ∀ (now : linux_state) (who : credential) (c : capability) (u : user_namespace_id)
@@ -148,40 +135,33 @@ let made_has_reason :
       (e : decision (o.creator = who.user)) ->
     check_creator_or_fallback who o.creator (higher p) d e = true ->
     has_capability now who c u := opaque
-      | now who c u higher known o found p up d e ->
-        elim (
-          | (d : decision (p = who.user_namespace_id)) ->
-            check_creator_or_fallback who o.creator (higher p) d e = true ->
-              has_capability now who c u
-        ) (
-          | (here : p = who.user_namespace_id) ->
-            elim (
-              | (e : decision (o.creator = who.user)) ->
-                check_creator_or_fallback who o.creator (higher p) (
-                  yes here
-                ) e = true ->
-                  has_capability now who c u
-            ) (
-              | (made : o.creator = who.user) (h : true = true) ->
-                as_creator {now := now} {who := who} {c := c} {u := u} {o := o} (
-                  found,
-                  trans up (cong (| (p : user_namespace_id) -> some p) here),
-                  made,
-                )
-            ) (
-              | (other : o.creator = who.user -> 1 ≤ 0) (h : higher p = true) ->
-                from_above {now := now} {
-                  who := who
-                } {c := c} {u := u} {p := p} {o := o} (known p h, found, up)
-            ) e
-        ) (
-          | (other : p = who.user_namespace_id -> 1 ≤ 0) (h : higher p = true) ->
-            from_above {now := now} {who := who} {c := c} {u := u} {p := p} {o := o} (
-              known p h,
-              found,
-              up,
-            )
-        ) d
+      | now who c u higher known o found p up (yes here) e -> (
+        match e with
+          | yes made -> (
+            | (h : true = true) ->
+              as_creator {now := now} {who := who} {c := c} {u := u} {o := o} (
+                found,
+                trans up (cong (| (p : user_namespace_id) -> some p) here),
+                made,
+              )
+          )
+          | no _     -> (
+            | (h : higher p = true) ->
+              from_above {now := now} {who := who} {c := c} {u := u} {p := p} {o := o} (
+                known p h,
+                found,
+                up,
+              )
+          )
+      )
+      | now who c u higher known o found p up (no _) _     -> (
+        | (h : higher p = true) ->
+          from_above {now := now} {who := who} {c := c} {u := u} {p := p} {o := o} (
+            known p h,
+            found,
+            up,
+          )
+      )
 
 let {pub} climb_at_home :
   ∀ (spaces : user_namespace_id -> option user_namespace) (who : credential)
@@ -213,11 +193,6 @@ let here_at_home :
   ∀ (who : credential) (c : capability) (otherwise : bool)
       (d : decision (who.user_namespace_id = who.user_namespace_id)) ->
     check_effective_or_fallback who c otherwise d = who.effective c := opaque
-      | who c otherwise d ->
-        elim (
-          | (d : decision (who.user_namespace_id = who.user_namespace_id)) ->
-            check_effective_or_fallback who c otherwise d = who.effective c
-        ) (| (same : who.user_namespace_id = who.user_namespace_id) -> refl) (
-          | (other : who.user_namespace_id = who.user_namespace_id -> 1 ≤ 0) ->
-            impossible (otherwise = who.effective c) (other refl)
-        ) d
+      | _ _ _ (yes _) -> refl
+      | who c otherwise (no other) ->
+        impossible (otherwise = who.effective c) (other refl)

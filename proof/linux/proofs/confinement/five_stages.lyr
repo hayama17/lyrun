@@ -7,7 +7,7 @@ let env.package.(
   model.syscalls.(operation_if_requested),
   proofs.confinement.stages.(
     both_keep, ends_kept, ends_made, first_makes, hide, if_keeps, leads, one_keeps,
-    second_makes
+    second_makes,
   ),
 )
 
@@ -21,8 +21,8 @@ let {pub} after_first :
         a,
         sequence (
           sequence (operation_if_requested i b, operation_if_requested j c),
-          sequence (operation_if_requested k d, one e)
-        )
+          sequence (operation_if_requested k d, one e),
+        ),
       )
     ) later ->
     claim later := opaque
@@ -30,7 +30,7 @@ let {pub} after_first :
         ends_kept claim now later a (
           sequence (
             sequence (operation_if_requested i b, operation_if_requested j c),
-            sequence (operation_if_requested k d, one e)
+            sequence (operation_if_requested k d, one e),
           )
         ) made (
           both_keep claim (
@@ -56,8 +56,8 @@ let {pub} after_second :
         a,
         sequence (
           sequence (operation_if_requested i b, operation_if_requested j c),
-          sequence (operation_if_requested k d, one e)
-        )
+          sequence (operation_if_requested k d, one e),
+        ),
       )
     ) later ->
     claim later := opaque
@@ -65,7 +65,7 @@ let {pub} after_second :
         ends_made claim now later a (
           sequence (
             sequence (operation_if_requested i b, operation_if_requested j c),
-            sequence (operation_if_requested k d, one e)
+            sequence (operation_if_requested k d, one e),
           )
         ) (
           first_makes claim (
@@ -91,8 +91,8 @@ let {pub} after_third :
         a,
         sequence (
           sequence (b, operation_if_requested j c),
-          sequence (operation_if_requested k d, one e)
-        )
+          sequence (operation_if_requested k d, one e),
+        ),
       )
     ) later ->
     claim later := opaque
@@ -100,7 +100,7 @@ let {pub} after_third :
         ends_made claim now later a (
           sequence (
             sequence (b, operation_if_requested j c),
-            sequence (operation_if_requested k d, one e)
+            sequence (operation_if_requested k d, one e),
           )
         ) (
           first_makes claim (sequence (b, operation_if_requested j c)) (

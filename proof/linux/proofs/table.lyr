@@ -3,13 +3,13 @@ let env.core.(proof.(elim, refl), universe.(type))
 
 let env.std.(
   proof.path.(symm),
-  proof.set.(decides, decision),
+  proof.set.(decides, no, yes),
   proof.truth.(carry),
 )
 
 let env.package.(
   model.objects.(namespace_kind, kind_decided, namespace, namespace_id, ns_decided),
-  model.table.(holds_if_present, impossible, option, put, some, there_and),
+  model.table.(holds_if_present, impossible, none, option, put, some, there_and),
   model.updates.(as_kind, put_of_kind),
 )
 
@@ -17,27 +17,21 @@ let {pub} weaken :
   ∀ {a : type 0} (p q : a -> type 0) ->
     (∀ (value : a) -> p value -> q value) ->
     ∀ (x : option a) -> holds_if_present p x -> holds_if_present q x := opaque
-      | {a : type 0} (p q : a -> type 0) (implies : ∀ (value : a) -> p value -> q value)
-        (x : option a) ->
-          elim (
-            | (x : option a) -> holds_if_present p x -> holds_if_present q x
-          ) (| (h : 0 = 0) -> h) implies x
+      | _ _ _ none           -> (| (h : 0 = 0) -> h)
+      | _ _ implies (some y) -> implies y
 
 let {pub} there_and_more :
   ∀ {a : type 0} (p q : a -> type 0) ->
     (∀ (value : a) -> p value -> q value) ->
     ∀ (x : option a) -> there_and p x -> there_and q x := opaque
-      | {a : type 0} (p q : a -> type 0) (implies : ∀ (value : a) -> p value -> q value)
-        (x : option a) ->
-          elim (
-            | (x : option a) -> there_and p x -> there_and q x
-          ) (| (h : 1 ≤ 0) -> h) implies x
+      | _ _ _ none           -> (| (h : 1 ≤ 0) -> h)
+      | _ _ implies (some y) -> implies y
 
 let {pub} whatever_is_there :
   ∀ {a : type 0} (p : a -> type 0) ->
     (∀ (value : a) -> p value) -> ∀ (x : option a) -> holds_if_present p x := opaque
-      | {a : type 0} (p : a -> type 0) (all : ∀ (value : a) -> p value)
-        (x : option a) -> elim (| (x : option a) -> holds_if_present p x) refl all x
+      | _ _ none       -> refl
+      | _ all (some y) -> all y
 
 let {pub} put_here :
   ∀ {key value : type 0} (decided : decides key) (entries : key -> value) (k : key)
@@ -71,15 +65,9 @@ let {pub} at_put_or_other :
       | {key value : type 0} (decided : decides key) (claim : value -> type 0)
         (entries : key -> value) (k : key) (new : value) (x : key)
         (if_new : x = k -> claim new)
-        (if_old : (x = k -> 1 ≤ 0) -> claim (entries x)) ->
-          elim (
-            | (d : decision (x = k)) ->
-              claim (
-                elim (| (d : decision (x = k)) -> value) (| (same : x = k) -> new) (
-                  | (other : x = k -> 1 ≤ 0) -> entries x
-                ) d
-              )
-          ) if_new if_old (decided x k)
+        (if_old : (x = k -> 1 ≤ 0) -> claim (entries x)) -> match decided x k with
+          | yes y -> if_new y
+          | no y  -> if_old y
 
 let {pub} at_put_of_kind :
   ∀ (claim : ∀ (k : namespace_kind) -> option (namespace k) -> type 0)
@@ -99,31 +87,20 @@ let {pub} at_put_by_identity :
       (x : namespace_id k) ->
     claim j n (some new) -> claim k x (tables k x) ->
     claim k x (put_of_kind tables j n new k x) := opaque
-      | claim tables j n new k x if_new if_old ->
-        elim (
-          | (d : decision (j = k)) ->
-            claim k x (
-              elim (
-                | (d : decision (j = k)) -> namespace_id k -> option (namespace k)
-              ) (
-                | (same : j = k) ->
-                  as_kind same (put (ns_decided j) (tables j) n (some new))
-              ) (| (other : j = k -> 1 ≤ 0) -> tables k) d x
-            )
-        ) (
-          | (same : j = k) ->
-            elim (
-              | (z : namespace_kind) (q : j = z) ->
-                ∀ (x : namespace_id z) ->
-                  claim z x (tables z x) ->
-                  claim z x (as_kind q (put (ns_decided j) (tables j) n (some new)) x)
-            ) (
-              | (x : namespace_id j) (old : claim j x (tables j x)) ->
-                at_put (ns_decided j) (claim j x) (tables j) n (some new) x (
-                  | (here : x = n) ->
-                    carry (
-                      | (x : namespace_id j) -> claim j x (some new)
-                    ) (symm here) if_new
-                ) old
-            ) same x if_old
-        ) (| (other : j = k -> 1 ≤ 0) -> if_old) (kind_decided j k)
+      | claim tables j n new k x if_new if_old -> match kind_decided j k with
+        | yes same ->
+          elim (
+            | (z : namespace_kind) (q : j = z) ->
+              ∀ (x : namespace_id z) ->
+                claim z x (tables z x) ->
+                claim z x (as_kind q (put (ns_decided j) (tables j) n (some new)) x)
+          ) (
+            | (x : namespace_id j) (old : claim j x (tables j x)) ->
+              at_put (ns_decided j) (claim j x) (tables j) n (some new) x (
+                | (here : x = n) ->
+                  carry (
+                    | (x : namespace_id j) -> claim j x (some new)
+                  ) (symm here) if_new
+              ) old
+          ) same x if_old
+        | no _     -> if_old

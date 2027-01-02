@@ -8,8 +8,8 @@ let env.core.(
 
 let env.std.(
   proof.numbers.(at_least, at_most),
-  proof.path.(cong, symm, trans),
-  proof.set.(decision, yes),
+  proof.path.(cong,    symm, trans),
+  proof.set.(decision, no,   yes),
   proof.truth.(carry, either, left, right),
 )
 
@@ -24,7 +24,7 @@ let env.package.(
     userns_decided,
   ),
   model.state.(linux_state),
-  model.table.(holds_if_present, impossible, option, some),
+  model.table.(holds_if_present, impossible, none, option, some),
   model.updates.(put_user_namespace),
   model.well_formed.(valid_user_namespace_depth, depth_is_parent_plus_one, well_formed),
   proofs.table.(put_here),
@@ -206,37 +206,21 @@ let made_is_found :
             why : either (higher = true) (p = who.user_namespace_id, creator = who.user)
           ) -> check_creator_or_fallback who creator higher d e = true
         ) (
-          | (known : higher = true) ->
-            elim (
-              | (d : decision (p = who.user_namespace_id)) ->
-                check_creator_or_fallback who creator higher d e = true
-            ) (
-              | (here : p = who.user_namespace_id) ->
-                elim (
-                  | (e : decision (creator = who.user)) ->
-                    check_creator_or_fallback who creator higher (yes here) e = true
-                ) (| (made : creator = who.user) -> refl) (
-                  | (other : creator = who.user -> 1 ≤ 0) -> known
-                ) e
-            ) (| (other : p = who.user_namespace_id -> 1 ≤ 0) -> known) d
+          | (known : higher = true) -> match d with
+            | yes _ -> (
+              match e with
+                | yes _ -> refl
+                | no _  -> known
+            )
+            | no _  -> known
         ) (
-          | (m : (p = who.user_namespace_id, creator = who.user)) ->
-            elim (
-              | (d : decision (p = who.user_namespace_id)) ->
-                check_creator_or_fallback who creator higher d e = true
-            ) (
-              | (here : p = who.user_namespace_id) ->
-                elim (
-                  | (e : decision (creator = who.user)) ->
-                    check_creator_or_fallback who creator higher (yes here) e = true
-                ) (| (made : creator = who.user) -> refl) (
-                  | (other : creator = who.user -> 1 ≤ 0) ->
-                    impossible (higher = true) (other m.1)
-                ) e
-            ) (
-              | (other : p = who.user_namespace_id -> 1 ≤ 0) ->
-                impossible (higher = true) (other m.0)
-            ) d
+          | (m : (p = who.user_namespace_id, creator = who.user)) -> match d with
+            | yes _    -> (
+              match e with
+                | yes _    -> refl
+                | no other -> impossible (higher = true) (other m.1)
+            )
+            | no other -> impossible (higher = true) (other m.0)
         ) why
 
 let here_away :
@@ -244,14 +228,8 @@ let here_away :
     (u = who.user_namespace_id -> 1 ≤ 0) -> otherwise = true ->
     ∀ (d : decision (u = who.user_namespace_id)) ->
     check_effective_or_fallback who c otherwise d = true := opaque
-      | who c u otherwise away known d ->
-        elim (
-          | (d : decision (u = who.user_namespace_id)) ->
-            check_effective_or_fallback who c otherwise d = true
-        ) (
-          | (same : u = who.user_namespace_id) ->
-            impossible (who.effective c = true) (away same)
-        ) (| (other : u = who.user_namespace_id -> 1 ≤ 0) -> known) d
+      | who c _ _ away _ (yes same) -> impossible (who.effective c = true) (away same)
+      | _ _ _ _ _ known (no _)      -> known
 
 let below_is_not_home :
   ∀ (now : linux_state) (who : credential) ->
@@ -304,18 +282,10 @@ let {pub} one_deeper :
 
 let below_by_one :
   ∀ (depth : nat) (space : option user_namespace) ->
-    depth_is_parent_plus_one depth space ->
-    depth = elim (
-      | (o : option user_namespace) -> nat
-    ) 0 (| (o : user_namespace) -> o.depth) space + 1 :=
-  opaque
-    | depth space ->
-      elim (
-        | (space : option user_namespace) ->
-          depth_is_parent_plus_one depth space ->
-            depth = elim (
-              | (o : option user_namespace) -> nat
-            ) 0 (| (o : user_namespace) -> o.depth) space + 1
-      ) (| (h : 1 ≤ 0) -> impossible (depth = 1) h) (
-        | (o : user_namespace) (h : depth = o.depth + 1) -> h
-      ) space
+    depth_is_parent_plus_one depth space -> depth = (depth_of space) + 1 := opaque
+      | depth none     -> (| (h : 1 ≤ 0) -> impossible (depth = 1) h)
+      | depth (some o) -> (| (h : depth = o.depth + 1) -> h)
+
+let depth_of : option user_namespace -> nat :=
+  | none     -> 0
+  | (some o) -> o.depth

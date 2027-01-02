@@ -1,16 +1,12 @@
 // Only the child runs the program of a container, and it does so inside. The proof is that of
 // container.lyr for a narrower place: nobody but the child is ever said to be inside.
-let env.core.(
-  num.(nat),
-  proof.(elim, refl),
-  universe.(type),
-)
+let env.core.(proof.(refl), universe.(type))
 
 let env.package.(
   model.syscalls.(syscall_outcome),
   model.table.(impossible),
   runtime.always.(about_to),
-  runtime.begins.(all_verified, can_become),
+  runtime.begins.(all_verified),
   runtime.call_by_call.(call_history, call_list, in_calls, planned_call),
   runtime.as_said.(always_as_said, is_itself),
   runtime.fit.(fit, fits),
@@ -19,7 +15,6 @@ let env.package.(
   runtime.program.(confined, program, then),
   runtime.programs.(instruction, run),
   runtime.proofs.calls_are_a_run.(calls_are_a_run, small),
-  runtime.together.(together),
 )
 
 let {pub} is_the_child_inside :=
@@ -77,17 +72,16 @@ let it_is_said :
   ∀ {s : type 0} (inside : process -> s -> type 0) (w : process) (now : s) ->
     role_inside (is_the_child_inside inside) (role_of w) now ->
     is_the_child_inside inside w now := opaque
-      | {s : type 0} (inside : process -> s -> type 0) (w : process) (now : s) ->
-        elim (
-          | (w : process) ->
-            role_inside (is_the_child_inside inside) (role_of w) now ->
-              is_the_child_inside inside w now
-        ) (
-          | (h : is_the_child_inside inside creator_process now) -> h
-        ) (| (h : is_the_child_inside inside child_process now) -> h) (
-          | (k : nat) (no : 1 ≤ 0) ->
-            impossible (is_the_child_inside inside (starter_process k) now) no
-        ) w
+      | inside creator_process now -> (
+        | (h : is_the_child_inside inside creator_process now) -> h
+      )
+      | inside child_process now   -> (
+        | (h : is_the_child_inside inside child_process now) -> h
+      )
+      | inside (starter_process k) now -> (
+        | (no : 1 ≤ 0) ->
+          impossible (is_the_child_inside inside (starter_process k) now) no
+      )
 
 let it_fits :
   ∀ {s : type 0} (waits : s -> s -> type 0)
@@ -98,42 +92,27 @@ let it_fits :
       | {s : type 0} (waits : s -> s -> type 0)
         (starts writes checks : process -> s -> s -> type 0)
         (inside vouched : process -> s -> type 0)
-        (f : fit waits starts writes checks inside vouched) ->
-          elim (
-            | (f : fit waits starts writes checks inside vouched) ->
-              fit waits starts writes checks (is_the_child_inside inside) vouched
-          ) (
-            | (
-              m : (
-                (∀ (w : process) (a b : s) -> waits a b -> inside  w a -> inside  w b),
-                (∀ (w : process) (a b : s) -> waits a b -> vouched w a -> vouched w b),
-                (∀ (w : process) (a b : s) -> starts w a b -> waits a b),
-                (∀ (w : process) (a b : s) -> writes w a b -> waits a b),
-                (∀ (w : process) (a b : s) -> checks w a b -> waits a b),
-                (∀ (w : process) (a b : s) -> starts w a b -> inside child_process b),
-                (∀ (w : process) (a b : s) -> checks w a b -> vouched w b),
-              )
-            ) ->
-              fits {s := s} {waits := waits} {starts := starts} {writes := writes} {
-                checks := checks
-              } {inside := is_the_child_inside inside} {vouched := vouched} (
-                (
-                  | (w : process) (a b : s) (d : waits a b)
-                    (h : is_the_child_inside inside w a) -> (
-                      it   := h.it,
-                      here := m.0 child_process a b d h.here,
-                    )
-                ),
-                m.1.0,
-                m.1.1.0,
-                m.1.1.1.0,
-                m.1.1.1.1.0,
-                (
-                  | (w : process) (a b : s) (d : starts w a b) -> (
-                    it   := refl,
-                    here := m.1.1.1.1.1.0 w a b d,
+        (f : fit waits starts writes checks inside vouched) -> match f with
+          | fits m ->
+            fits {s := s} {waits := waits} {starts := starts} {writes := writes} {
+              checks := checks
+            } {inside := is_the_child_inside inside} {vouched := vouched} (
+              (
+                | (w : process) (a b : s) (d : waits a b)
+                  (h : is_the_child_inside inside w a) -> (
+                    it   := h.it,
+                    here := m.0 child_process a b d h.here,
                   )
-                ),
-                m.1.1.1.1.1.1,
-              )
-          ) f
+              ),
+              m.1.0,
+              m.1.1.0,
+              m.1.1.1.0,
+              m.1.1.1.1.0,
+              (
+                | (w : process) (a b : s) (d : starts w a b) -> (
+                  it   := refl,
+                  here := m.1.1.1.1.1.0 w a b d,
+                )
+              ),
+              m.1.1.1.1.1.1,
+            )

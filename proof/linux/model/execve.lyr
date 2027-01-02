@@ -1,16 +1,16 @@
 // What execve makes of the privileges of a task. The names of the steps follow
 // cap_bprm_creds_from_file.
-let env.core.(bool.(bool, false, true), proof.(elim))
+let env.core.bool.(bool, false, true)
 
 let env.std.proof.truth.(and, inverse, or, when_true)
 
 let env.package.(
   model.access.(is_root_where_it_is, is_same_user, required_capabilities_covered),
   model.capable.(check_capability),
-  model.environment.(environment, executable, file_capabilities),
+  model.environment.(environment, executable),
   model.objects.(
-    capability, credential, descriptor_entry, file_descriptor, file_table, setuid,
-    task_id, task_object, user_id,
+    capability, credential, descriptor_entry, file_table, setuid, task_id, task_object,
+    user_id,
   ),
   model.state.(linux_state),
   model.table.(none, option, some),
@@ -26,12 +26,16 @@ let {pub} may_execve : task_object -> executable -> bool :=
           and (o.credential.permitted c) (o.credential.inheritable c)
       )
     ) (
-      elim (| (f : option file_capabilities) -> bool) true (
-        | (f : file_capabilities) ->
-          or (inverse f.effective) (
-            required_capabilities_covered f.permitted (from_the_file o.credential file)
-          )
-      ) file.capabilities
+      (
+        match file.capabilities with
+          | none   -> true
+          | some f ->
+            or (inverse f.effective) (
+              required_capabilities_covered f.permitted (
+                from_the_file o.credential file
+              )
+            )
+      )
     )
 
 let {pub} task_after_execve :
@@ -93,12 +97,13 @@ let user_after_execve :
 
 // bprm_fill_uid. Nobody becomes the owner of a file under no_new_privs.
 let owner_or_same : task_object -> executable -> user_id :=
-  | o file ->
-    when_true o.no_new_privs o.credential.user (
-      elim (
-        | (owner : option user_id) -> user_id
-      ) o.credential.user (| (owner : user_id) -> owner) file.owner_if_set_user_id
+  | o file -> when_true o.no_new_privs o.credential.user (
+    (
+      match file.owner_if_set_user_id with
+        | none       -> o.credential.user
+        | some owner -> owner
     )
+  )
 
 let {pub} changes_who_it_is : task_object -> executable -> bool :=
   | o file ->
@@ -139,9 +144,11 @@ let {pub} sets_effective :
   environment -> linux_state -> task_id -> task_object -> executable -> bool :=
   | world now t o file ->
     or (and (root_counts world now t o file) (acts_as_root now o file)) (
-      elim (| (f : option file_capabilities) -> bool) false (
-        | (f : file_capabilities) -> f.effective
-      ) file.capabilities
+      (
+        match file.capabilities with
+          | none   -> false
+          | some f -> f.effective
+      )
     )
 
 let root_counts :
@@ -162,24 +169,20 @@ let is_really_root : linux_state -> task_object -> bool :=
   | now o -> is_root_where_it_is now o.credential o.credential.real_user
 
 let {pub} has_capabilities : executable -> bool :=
-  | file ->
-    elim (
-      | (f : option file_capabilities) -> bool
-    ) false (| (f : file_capabilities) -> true) file.capabilities
+  | file -> match file.capabilities with
+    | none   -> false
+    | some _ -> true
 
 let {pub} from_the_file : credential -> executable -> capability -> bool :=
-  | who file c ->
-    elim (| (f : option file_capabilities) -> bool) false (
-      | (f : file_capabilities) ->
-        or (and (who.bounding c) (f.permitted c)) (
-          and (who.inheritable c) (f.inheritable c)
-        )
-    ) file.capabilities
+  | who file c -> match file.capabilities with
+    | none   -> false
+    | some f ->
+      or (and (who.bounding c) (f.permitted c)) (
+        and (who.inheritable c) (f.inheritable c)
+      )
 
 // do_close_on_exec.
 let {pub} without_close_on_exec : file_table -> file_table :=
-  | table d ->
-    elim (| (e : option descriptor_entry) -> option descriptor_entry) none (
-      | (e : descriptor_entry) ->
-        when_true {a := option descriptor_entry} e.close_on_exec none (some e)
-    ) (table d)
+  | table d -> match table d with
+    | none   -> none
+    | some e -> when_true {a := option descriptor_entry} e.close_on_exec none (some e)

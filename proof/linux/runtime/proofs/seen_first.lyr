@@ -10,14 +10,16 @@ let env.package.(
   runtime.begins.(at_first),
   runtime.call_by_call.(
     begins_to, call_history, call_list, call_step, in_calls, is_enough, no_call,
-    planned_call, then_call,
+    planned_call,
   ),
   runtime.permit.(child_process, process),
   runtime.program.(ends, program, then),
   runtime.programs.(run, instruction),
   runtime.proofs.at_its_calls.(always_at_its_calls, at_its_calls),
   runtime.proofs.comes_first.(comes_first),
-  runtime.proofs.turn_of.(every_step_is_a_turn, turn_of),
+  runtime.proofs.turn_of.(
+    every_step_is_a_turn, finished, gave_up, is_over, one_less, turn_of, untouched,
+  ),
   runtime.together.(together),
 )
 
@@ -238,154 +240,96 @@ let after_a_turn :
     not_yet before late gate (now.run.left child_process) (now.doing child_process) ->
     turn_of makes lists child_process now next ->
     not_yet_or_before before late gate right_now now next := opaque
-      | {s : type 0}
-        (makes : process -> planned_call -> syscall_outcome -> s -> s -> type 0)
-        (lists : process -> instruction -> call_list -> type 0) (before : instruction)
-        (late : instruction -> type 0) (gate : planned_call -> type 0)
-        (right_now : s -> type 0) (now next : in_calls s) (
-          opens :
-            ∀ (c : planned_call) (o : syscall_outcome) (a b : s) ->
-              gate c -> is_enough c o -> makes child_process c o a b ->
-              either (right_now a) (right_now b)
-        ) (
-          gated :
-            ∀ (i : instruction) (l : call_list) ->
-              lists child_process i l -> either (i = before -> 1 ≤ 0) (is_ahead gate l)
-        ) (
-          n : not_yet before late gate (
-            now.run.left child_process
-          ) (now.doing child_process)
-        ) (d : turn_of makes lists child_process now next) ->
-          elim (
-            | (d : turn_of makes lists child_process now next) ->
-              not_yet_or_before before late gate right_now now next
-          ) (
-            | (
-              h : (
-                left  : next.run.left child_process = now.run.left child_process,
-                doing : next.doing child_process = now.doing child_process,
-              )
-            ) ->
-              still_ahead before late gate right_now now next (
-                carry (
-                  not_yet before late gate (next.run.left child_process)
-                ) (symm h.doing) (
+  | _ _ before late gate right_now now next _ _ n (untouched h) -> still_ahead before late gate right_now now next (
+                  carry (
+                    not_yet before late gate (next.run.left child_process)
+                  ) (symm h.doing) (
+                    carry (
+                      | (p : program) ->
+                        not_yet before late gate p (now.doing child_process)
+                    ) (symm h.left) n
+                  )
+                )
+  | _ _ before late gate right_now now next opens _ n (one_less {c := c} {rest := rest} {o := o} h) -> by_case (
+                  carry (
+                    | (l : call_list) ->
+                      either (
+                        at_the_look before (now.run.left child_process) -> 1 ≤ 0
+                      ) (is_ahead gate l)
+                  ) h.due n.place
+                ) (
+                  | (no : at_the_look before (now.run.left child_process) -> 1 ≤ 0) ->
+                    still_ahead before late gate right_now now next (
+                      not_yet_still before late gate (now.run.left child_process) (
+                        next.run.left child_process
+                      ) rest (next.doing child_process) (symm h.left) (symm h.goes) (
+                        first := n.first,
+                        place := left {
+                          a := at_the_look before (now.run.left child_process) -> 1 ≤ 0
+                        } {b := is_ahead gate rest} no,
+                      )
+                    )
+                ) (
+                  | (some_ahead : either (gate c) (is_ahead gate rest)) ->
+                    by_case some_ahead (
+                      | (it : gate c) ->
+                        was_right before late gate right_now now next (
+                          opens c o now.run.linux next.run.linux it h.enough h.did
+                        )
+                    ) (
+                      | (later : is_ahead gate rest) ->
+                        still_ahead before late gate right_now now next (
+                          not_yet_still before late gate (now.run.left child_process) (
+                            next.run.left child_process
+                          ) rest (next.doing child_process) (symm h.left) (symm h.goes) (
+                            first := n.first,
+                            place := right {
+                              a := at_the_look before (
+                                now.run.left child_process
+                              ) -> 1 ≤ 0
+                            } {b := is_ahead gate rest} later,
+                          )
+                        )
+                    )
+                )
+  | _ lists before late gate right_now now next _ gated n (finished {m := m} h) -> still_ahead before late gate right_now now next (
                   carry (
                     | (p : program) ->
-                      not_yet before late gate p (now.doing child_process)
-                  ) (symm h.left) n
-                )
-              )
-          ) (
-            | {c : planned_call} {rest : call_list} {o : syscall_outcome} (
-              h : (
-                left   : next.run.left child_process = now.run.left child_process,
-                due    : now.doing child_process = then_call (c, rest),
-                enough : is_enough c o,
-                did    : makes child_process c o now.run.linux next.run.linux,
-                goes   : next.doing child_process = rest,
-              )
-            ) ->
-              by_case (
-                carry (
-                  | (l : call_list) ->
-                    either (
-                      at_the_look before (now.run.left child_process) -> 1 ≤ 0
-                    ) (is_ahead gate l)
-                ) h.due n.place
-              ) (
-                | (no : at_the_look before (now.run.left child_process) -> 1 ≤ 0) ->
-                  still_ahead before late gate right_now now next (
-                    not_yet_still before late gate (now.run.left child_process) (
-                      next.run.left child_process
-                    ) rest (next.doing child_process) (symm h.left) (symm h.goes) (
-                      first := n.first,
-                      place := left {
-                        a := at_the_look before (now.run.left child_process) -> 1 ≤ 0
-                      } {b := is_ahead gate rest} no,
-                    )
-                  )
-              ) (
-                | (some_ahead : either (gate c) (is_ahead gate rest)) ->
-                  by_case some_ahead (
-                    | (it : gate c) ->
-                      was_right before late gate right_now now next (
-                        opens c o now.run.linux next.run.linux it h.enough h.did
-                      )
-                  ) (
-                    | (later : is_ahead gate rest) ->
-                      still_ahead before late gate right_now now next (
-                        not_yet_still before late gate (now.run.left child_process) (
-                          next.run.left child_process
-                        ) rest (next.doing child_process) (symm h.left) (symm h.goes) (
-                          first := n.first,
-                          place := right {
-                            a := at_the_look before (
-                              now.run.left child_process
-                            ) -> 1 ≤ 0
-                          } {b := is_ahead gate rest} later,
+                      not_yet before late gate p (next.doing child_process)
+                  ) (symm h.left) (
+                    begun lists before late gate gated m.1.1 (next.doing child_process) (
+                      it_was_another before late gate m (
+                        carry (not_yet before late gate (then m)) h.all (
+                          carry (
+                            | (p : program) ->
+                              not_yet before late gate p (now.doing child_process)
+                          ) h.turn n
                         )
                       )
+                    ) h.begins
                   )
-              )
-          ) (
-            | {m : (instruction, instruction, program)} (
-              h : (
-                turn   : now.run.left child_process = then m,
-                all    : now.doing child_process = no_call,
-                left   : next.run.left child_process = m.1.1,
-                begins : begins_to lists child_process m.1.1 (next.doing child_process),
-              )
-            ) ->
-              still_ahead before late gate right_now now next (
-                carry (
-                  | (p : program) ->
-                    not_yet before late gate p (next.doing child_process)
-                ) (symm h.left) (
-                  begun lists before late gate gated m.1.1 (next.doing child_process) (
-                    it_was_another before late gate m (
-                      carry (not_yet before late gate (then m)) h.all (
-                        carry (
-                          | (p : program) ->
-                            not_yet before late gate p (now.doing child_process)
-                        ) h.turn n
-                      )
-                    )
-                  ) h.begins
                 )
-              )
-          ) (
-            | {m : (instruction, instruction, program)} (
-              h : (
-                turn   : now.run.left child_process = then m,
-                left   : next.run.left child_process = then (m.1.0, m.1.0, ends),
-                begins : lists child_process m.1.0 (next.doing child_process),
-              )
-            ) ->
-              still_ahead before late gate right_now now next (
-                carry (
-                  | (p : program) ->
-                    not_yet before late gate p (next.doing child_process)
-                ) (symm h.left) (
-                  begun lists before late gate gated (
-                    then (m.1.0, m.1.0, ends)
-                  ) (next.doing child_process) (
-                    now_  := (carry (comes_first before late) h.turn n.first).or_,
-                    or_   := (carry (comes_first before late) h.turn n.first).or_,
-                    after := right {a := m.1.0 = before} {
-                      b := comes_first before late ends
-                    } refl,
-                  ) h.begins
+  | _ lists before late gate right_now now next _ gated n (gave_up {m := m} h) -> still_ahead before late gate right_now now next (
+                  carry (
+                    | (p : program) ->
+                      not_yet before late gate p (next.doing child_process)
+                  ) (symm h.left) (
+                    begun lists before late gate gated (
+                      then (m.1.0, m.1.0, ends)
+                    ) (next.doing child_process) (
+                      now_  := (carry (comes_first before late) h.turn n.first).or_,
+                      or_   := (carry (comes_first before late) h.turn n.first).or_,
+                      after := right {a := m.1.0 = before} {
+                        b := comes_first before late ends
+                      } refl,
+                    ) h.begins
+                  )
                 )
-              )
-          ) (
-            | (h : (left : next.run.left child_process = ends, last : 0 = 0)) ->
-              still_ahead before late gate right_now now next (
-                nothing_ahead before late gate (
-                  next.run.left child_process
-                ) (next.doing child_process) h.left
-              )
-          ) d
+  | _ _ before late gate right_now now next _ _ _ (is_over h) -> still_ahead before late gate right_now now next (
+                  nothing_ahead before late gate (
+                    next.run.left child_process
+                  ) (next.doing child_process) h.left
+                )
 
 let it_stays_right :
   ∀ {s : type 0} (outside : (process -> program) -> s -> s -> type 0)

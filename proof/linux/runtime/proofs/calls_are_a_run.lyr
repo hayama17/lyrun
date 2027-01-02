@@ -1,6 +1,6 @@
 // A run call by call is a run of the instructions. So what is shown for every run of those
 // holds in the middle of an instruction too, and after one that broke off.
-let env.core.(proof.(elim, refl), universe.(type))
+let env.core.(proof.(elim), universe.(type))
 
 let env.std.proof.(path.(symm), truth.(by_case, carry))
 
@@ -9,16 +9,20 @@ let env.package.(
   runtime.acting.(does),
   runtime.begins.(at_first, can_become),
   runtime.call_by_call.(
-    begins_to, breaks_off, call_history, call_list, call_step, in_calls, is_enough,
-    no_call, others_do_the_same, planned_call, stands_still, then_call,
+    begins_to, breaks, breaks_off, call_history, call_list, call_step, completes,
+    in_calls, is_killed, one_call_more, planned_call, somebody_outside, stands_still,
+    then_call,
   ),
   runtime.no_step_yet.(no_step_yet),
   runtime.permit.(process),
   runtime.program.(ends, program, then),
-  runtime.programs.(instruction),
+  runtime.programs.(
+    check_name, claim_permit, find_child, give_up, hear_born, hear_mapped,
+    hear_published, hear_ready, hear_run, instruction, kill_child, lock_down, publish,
+    run, say_ready, send_permit, set_name, spawn, take_permit, write_maps,
+  ),
   runtime.together.(
-    acts, and_then, dies, drifts, fails, history, somebody_else, step, stops, succeeds,
-    together,
+    acts, and_then, dies, drifts, fails, somebody_else, step, stops, together,
   ),
 )
 
@@ -106,16 +110,8 @@ let one_step :
         (lists : process -> instruction -> call_list -> type 0)
         (h : small waits outside makes dying) (now next : in_calls s)
         (d : call_step outside makes dying starts writes checks lists now next) ->
-          elim (
-            | (d : call_step outside makes dying starts writes checks lists now next) ->
-              step waits (does waits starts writes checks) now.run next.run
-          ) (
-            | (
-              m : (
-                did  : drifts (outside now.run.left) now.run next.run,
-                same : ∀ (v : process) -> next.doing v = now.doing v,
-              )
-            ) ->
+          match d with
+            | somebody_outside m ->
               somebody_else {s := s} {waits := waits} {
                 does := does waits starts writes checks
               } {now := now.run} {next := next.run} (
@@ -123,35 +119,13 @@ let one_step :
                   h.outer now.run.left
                 ) now.run next.run m.did
               )
-          ) (
-            | {w : process} {m : (instruction, instruction, program)} {c : planned_call}
-              {rest : call_list} {o : syscall_outcome} (
-                k : (
-                  turn   : now.run.left w = then m,
-                  due    : now.doing w = then_call (c, rest),
-                  enough : is_enough c o,
-                  did    : drifts (makes w c o) now.run next.run,
-                  goes   : next.doing w = rest,
-                  others : others_do_the_same w now next,
-                )
-              ) ->
-                somebody_else {s := s} {waits := waits} {
-                  does := does waits starts writes checks
-                } {now := now.run} {next := next.run} (
-                  wider_drift (makes w c o) waits (h.inner w c o) now.run next.run k.did
-                )
-          ) (
-            | {w : process} {m : (instruction, instruction, program)} (
-              k : (
-                turn : now.run.left w = then m,
-                all  : now.doing w = no_call,
-                done : succeeds (
-                  does (stands_still {s := s}) starts writes checks
-                ) w now.run next.run m,
-                goes   : begins_to lists w m.1.1 (next.doing w),
-                others : others_do_the_same w now next,
+            | one_call_more {w := w} {c := c} {o := o} k ->
+              somebody_else {s := s} {waits := waits} {
+                does := does waits starts writes checks
+              } {now := now.run} {next := next.run} (
+                wider_drift (makes w c o) waits (h.inner w c o) now.run next.run k.did
               )
-            ) ->
+            | completes {w := w} {m := m} k ->
               acts {s := s} {waits := waits} {
                 does := does waits starts writes checks
               } {now := now.run} {next := next.run} {w := w} {m := m} (
@@ -169,17 +143,7 @@ let one_step :
                   ran    := k.done.ran,
                 ),
               )
-          ) (
-            | {w : process} {m : (instruction, instruction, program)} (
-              k : (
-                turn : now.run.left w = then m,
-                done : stops (
-                  breaks_off makes w (now.doing w)
-                ) w now.run next.run (then (m.1.0, m.1.0, ends)),
-                goes   : lists w m.1.0 (next.doing w),
-                others : others_do_the_same w now next,
-              )
-            ) ->
+            | breaks {w := w} {m := m} k    ->
               fails {s := s} {waits := waits} {
                 does := does waits starts writes checks
               } {now := now.run} {next := next.run} {w := w} {m := m} (
@@ -188,19 +152,12 @@ let one_step :
                   broken_off waits makes h.still h.inner w (now.doing w)
                 ) w now.run next.run (then (m.1.0, m.1.0, ends)) k.done,
               )
-          ) (
-            | {w : process} (
-              k : (
-                done   : stops (dying w) w now.run next.run ends,
-                others : others_do_the_same w now next,
-              )
-            ) ->
+            | is_killed {w := w} k ->
               dies {s := s} {waits := waits} {
                 does := does waits starts writes checks
               } {now := now.run} {next := next.run} {w := w} (
                 wider_stop (dying w) waits (h.last w) w now.run next.run ends k.done
               )
-          ) d
 
 let wider_drift :
   ∀ {s : type 0} (less more : s -> s -> type 0) ->
@@ -274,25 +231,22 @@ let wider_act :
     ∀ (w : process) (a b : s) (i : instruction) ->
     does (stands_still {s := s}) starts writes checks w i a b ->
     does waits starts writes checks w i a b := opaque
-      | {s : type 0} (waits : s -> s -> type 0)
-        (starts writes checks : process -> s -> s -> type 0)
-        (still : ∀ (a : s) -> waits a a) (w : process) (a b : s) (i : instruction) ->
-          elim (
-            | (i : instruction) ->
-              does (stands_still {s := s}) starts writes checks w i a b ->
-                does waits starts writes checks w i a b
-          ) (
-            | (d : starts w a b) -> d
-          ) (no_move waits still a b) (no_move waits still a b) (
-            no_move waits still a b
-          ) (no_move waits still a b) (no_move waits still a b) (
-            no_move waits still a b
-          ) (| (d : checks w a b) -> d) (
-            | (d : writes w a b) -> d
-          ) (no_move waits still a b) (no_move waits still a b) (
-            no_move waits still a b
-          ) (no_move waits still a b) (no_move waits still a b) (
-            no_move waits still a b
-          ) (no_move waits still a b) (no_move waits still a b) (
-            no_move waits still a b
-          ) (no_move waits still a b) i
+      | _ starts _ _ _ w a b spawn             -> (| (d : starts w a b) -> d)
+      | waits _ _ _ still _ a b write_maps     -> no_move waits still a b
+      | waits _ _ _ still _ a b hear_ready     -> no_move waits still a b
+      | waits _ _ _ still _ a b publish        -> no_move waits still a b
+      | waits _ _ _ still _ a b kill_child     -> no_move waits still a b
+      | waits _ _ _ still _ a b hear_born      -> no_move waits still a b
+      | waits _ _ _ still _ a b hear_mapped    -> no_move waits still a b
+      | _ _ _ checks _ w a b check_name        -> (| (d : checks w a b) -> d)
+      | _ _ writes _ _ w a b set_name          -> (| (d : writes w a b) -> d)
+      | waits _ _ _ still _ a b say_ready      -> no_move waits still a b
+      | waits _ _ _ still _ a b hear_published -> no_move waits still a b
+      | waits _ _ _ still _ a b take_permit    -> no_move waits still a b
+      | waits _ _ _ still _ a b lock_down      -> no_move waits still a b
+      | waits _ _ _ still _ a b run            -> no_move waits still a b
+      | waits _ _ _ still _ a b find_child     -> no_move waits still a b
+      | waits _ _ _ still _ a b claim_permit   -> no_move waits still a b
+      | waits _ _ _ still _ a b send_permit    -> no_move waits still a b
+      | waits _ _ _ still _ a b hear_run       -> no_move waits still a b
+      | waits _ _ _ still _ a b give_up        -> no_move waits still a b

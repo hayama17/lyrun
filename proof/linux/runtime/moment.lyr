@@ -1,6 +1,6 @@
 // A moment of a container with create, the child and one start, and how one of them goes on.
 let env.core.(
-  bool.(bool, false, true),
+  bool.(bool, true),
   num.(nat),
   proof.(elim, refl),
   universe.(type),
@@ -16,7 +16,7 @@ let env.package.(
   ),
   runtime.program.(adds, covers, ends, fact, facts, hears, move, program, tells, then),
   runtime.programs.(give_up, hear_run, instruction),
-  runtime.together.(acts, others_wait, step, together),
+  runtime.together.(acts,    step,     together),
 )
 
 let {pub} moment :=
@@ -30,12 +30,14 @@ let {pub} moment :=
     )
 
 let {pub} programs_of : program -> program -> (nat -> program) -> process -> program :=
-  | creates child starts w -> elim (| (w : process) -> program) creates child starts w
+  | creates _ _ creator_process    -> creates
+  | _ child _ child_process        -> child
+  | _ _ starts (starter_process x) -> starts x
 
 // The first start has p left, and the others what they had.
 let {pub} first_start : program -> (nat -> program) -> nat -> program :=
-  | p starts k ->
-    elim (| (k : nat) -> program) p (| (k : nat) (r : program) -> starts (k + 1)) k
+  | p _ 0            -> p
+  | _ starts (k + 1) -> starts (k + 1)
 
 // What the start has left when it has sent the permit.
 let {pub} wait_left : program := then (hear_run, give_up, ends)
@@ -171,31 +173,22 @@ let create_goes_on_alone :
       same   : programs_of q child starts v = programs_of p child starts v,
     ) :=
   opaque
-    | child starts p q v ->
-      elim (
-        | (v : process) ->
-          either (v = creator_process) (
-            differ : v = creator_process -> 1 ≤ 0,
-            same   : programs_of q child starts v = programs_of p child starts v,
-          )
-      ) (left refl) (
-        right (
-          differ := apart child_process creator_process (
-            | (h : kind child_process = kind creator_process) ->
-              carry zero (symm h) refl
-          ),
-          same := refl,
-        )
-      ) (
-        | (j : nat) ->
-          right (
-            differ := apart (starter_process j) creator_process (
-              | (h : kind (starter_process j) = kind creator_process) ->
-                carry zero (symm h) refl
-            ),
-            same := refl,
-          )
-      ) v
+    | _ _ _ _ creator_process -> left refl
+    | _ _ _ _ child_process   ->
+      right (
+        differ := apart child_process creator_process (
+          | (h : kind child_process = kind creator_process) -> carry zero (symm h) refl
+        ),
+        same := refl,
+      )
+    | _ _ _ _ (starter_process j) ->
+      right (
+        differ := apart (starter_process j) creator_process (
+          | (h : kind (starter_process j) = kind creator_process) ->
+            carry zero (symm h) refl
+        ),
+        same := refl,
+      )
 
 let child_goes_on_alone :
   ∀ (creates : program) (starts : nat -> program) (p q : program) (v : process) ->
@@ -204,30 +197,22 @@ let child_goes_on_alone :
       same   : programs_of creates q starts v = programs_of creates p starts v,
     ) :=
   opaque
-    | creates starts p q v ->
-      elim (
-        | (v : process) ->
-          either (v = child_process) (
-            differ : v = child_process -> 1 ≤ 0,
-            same   : programs_of creates q starts v = programs_of creates p starts v,
-          )
-      ) (
-        right (
-          differ := apart creator_process child_process (
-            | (h : kind creator_process = kind child_process) -> carry zero h refl
-          ),
-          same := refl,
-        )
-      ) (left refl) (
-        | (j : nat) ->
-          right (
-            differ := apart (starter_process j) child_process (
-              | (h : kind (starter_process j) = kind child_process) ->
-                carry one_at_most (symm h) refl
-            ),
-            same := refl,
-          )
-      ) v
+    | _ _ _ _ creator_process ->
+      right (
+        differ := apart creator_process child_process (
+          | (h : kind creator_process = kind child_process) -> carry zero h refl
+        ),
+        same := refl,
+      )
+    | _ _ _ _ child_process   -> left refl
+    | _ _ _ _ (starter_process j) ->
+      right (
+        differ := apart (starter_process j) child_process (
+          | (h : kind (starter_process j) = kind child_process) ->
+            carry one_at_most (symm h) refl
+        ),
+        same := refl,
+      )
 
 let start_goes_on_alone :
   ∀ (creates child : program) (starts : nat -> program) (q : program) (v : process) ->
@@ -238,60 +223,49 @@ let start_goes_on_alone :
       ) v = programs_of creates child starts v,
     ) :=
   opaque
-    | creates child starts q v ->
+    | _ _ _ _ creator_process ->
+      right (
+        differ := apart creator_process (starter_process 0) (
+          | (h : kind creator_process = kind (starter_process 0)) -> carry zero h refl
+        ),
+        same := refl,
+      )
+    | _ _ _ _ child_process   ->
+      right (
+        differ := apart child_process (starter_process 0) (
+          | (h : kind child_process = kind (starter_process 0)) ->
+            carry one_at_most h refl
+        ),
+        same := refl,
+      )
+    | creates child starts q (starter_process j) ->
       elim (
-        | (v : process) ->
-          either (v = (starter_process 0)) (
-            differ : v = (starter_process 0) -> 1 ≤ 0,
+        | (j : nat) ->
+          either ((starter_process j) = (starter_process 0)) (
+            differ : (starter_process j) = (starter_process 0) -> 1 ≤ 0,
             same   : programs_of creates child (
               first_start q starts
-            ) v = programs_of creates child starts v,
+            ) (
+              starter_process j
+            ) = programs_of creates child starts (starter_process j),
           )
-      ) (
-        right (
-          differ := apart creator_process (starter_process 0) (
-            | (h : kind creator_process = kind (starter_process 0)) -> carry zero h refl
-          ),
+      ) (left refl) (
+        | (j : nat) (
+          r : either ((starter_process j) = (starter_process 0)) (
+            differ : (starter_process j) = (starter_process 0) -> 1 ≤ 0,
+            same   : programs_of creates child (
+              first_start q starts
+            ) (
+              starter_process j
+            ) = programs_of creates child starts (starter_process j),
+          )
+        ) -> right (
+          differ :=
+            | (same : starter_process (j + 1) = starter_process 0) ->
+              carry zero (symm (cong kind_of_start same)) refl,
           same := refl,
         )
-      ) (
-        right (
-          differ := apart child_process (starter_process 0) (
-            | (h : kind child_process = kind (starter_process 0)) ->
-              carry one_at_most h refl
-          ),
-          same := refl,
-        )
-      ) (
-        | (j : nat) ->
-          elim (
-            | (j : nat) ->
-              either ((starter_process j) = (starter_process 0)) (
-                differ : (starter_process j) = (starter_process 0) -> 1 ≤ 0,
-                same   : programs_of creates child (
-                  first_start q starts
-                ) (
-                  starter_process j
-                ) = programs_of creates child starts (starter_process j),
-              )
-          ) (left refl) (
-            | (j : nat) (
-              r : either ((starter_process j) = (starter_process 0)) (
-                differ : (starter_process j) = (starter_process 0) -> 1 ≤ 0,
-                same   : programs_of creates child (
-                  first_start q starts
-                ) (
-                  starter_process j
-                ) = programs_of creates child starts (starter_process j),
-              )
-            ) -> right (
-              differ :=
-                | (same : starter_process (j + 1) = starter_process 0) ->
-                  carry zero (symm (cong kind_of_start same)) refl,
-              same := refl,
-            )
-          ) j
-      ) v
+      ) j
 
 let still_heard :
   ∀ (need sent : facts) ->
@@ -312,16 +286,21 @@ let only_told :
         )
 
 let kind : process -> nat :=
-  | w -> elim (| (w : process) -> nat) 0 1 (| (k : nat) -> 2) w
+  | creator_process     -> 0
+  | child_process       -> 1
+  | (starter_process _) -> 2
 
 let kind_of_start : process -> nat :=
-  | w -> elim (| (w : process) -> nat) 0 0 (| (k : nat) -> k) w
+  | (starter_process k) -> k
+  | _                   -> 0
 
 let apart : ∀ (v w : process) -> (kind v = kind w -> 1 ≤ 0) -> v = w -> 1 ≤ 0 := opaque
   | v w differ same -> differ (cong kind same)
 
 let zero : nat -> type 0 :=
-  | n -> elim (| (n : nat) -> type 0) (0 = 0) (| (k : nat) (r : type 0) -> 1 ≤ 0) n
+  | 0       -> 0 = 0
+  | (_ + 1) -> 1 ≤ 0
 
 let one_at_most : nat -> type 0 :=
-  | n -> elim (| (n : nat) -> type 0) (0 = 0) (| (k : nat) (r : type 0) -> zero k) n
+  | 0       -> 0 = 0
+  | (k + 1) -> zero k

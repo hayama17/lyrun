@@ -2,16 +2,16 @@
 let env.core.(
   bool.(false),
   num.(nat),
-  proof.(elim, refl),
+  proof.(refl),
 )
 
 let env.package.(
   examples.booted.(booted, first_namespaces, holding_table, one_descriptor),
   examples.booted_proof.(booted_is_well_formed, one_descriptor_within),
   model.objects.(
-    file_descriptor, descriptor_entry, fd, fd_decided, file, file_table, files,
-    namespace_file, namespace_id, ns, open_file, other_file, task, task_id, task_entry,
-    task_object, user_namespace, uts
+    active, descriptor_entry, fd, fd_decided, file, file_descriptor, file_table, files,
+    finished, namespace_file, namespace_id, ns, open_file, other_file, task, task_id,
+    user_namespace, uts,
   ),
   model.state.(linux_state, the_task),
   model.table.(none, option, put, some),
@@ -46,7 +46,7 @@ let {pub} copying_is_well_formed : well_formed copying := put_task_fits (
 ) (
   namespaces     := (booted_is_well_formed.references (the_task (task 0))).namespaces,
   user_namespace := refl,
-  file_table     := refl
+  file_table     := refl,
 )
 
 // Task 0 opens the file of its UTS namespace as descriptor 1.
@@ -65,21 +65,24 @@ let {pub} two_descriptors : file_table := put fd_decided one_descriptor (fd 1) (
 
 let {pub} second_entry : descriptor_entry := (
   file          := file 1,
-  close_on_exec := false
+  close_on_exec := false,
 )
 
 let {pub} entry_of :
   linux_state -> task_id -> file_descriptor -> option descriptor_entry :=
-  | now t d ->
-    elim (| (entry : option task_entry) -> option descriptor_entry) none (
-      | (life : task_entry) ->
-        elim (| (life : task_entry) -> option descriptor_entry) (
-          | (o : task_object) ->
-            elim (
-              | (f : option file_table) -> option descriptor_entry
-            ) none (| (f : file_table) -> f d) (now.file_tables o.file_table)
-        ) none life
-    ) (now.tasks t)
+  | now t d -> match now.tasks t with
+    | none -> none
+    | some life -> (
+      (
+        match life with
+          | active o -> (
+            match now.file_tables o.file_table with
+              | none   -> none
+              | some f -> f d
+          )
+          | finished -> none
+      )
+    )
 
 let {pub} new_descriptor_visible_in_shared_table :
   entry_of (first_opens sharing) (task 1) (fd 1) = some second_entry := refl
@@ -92,13 +95,13 @@ let {pub} first_reads : linux_state -> linux_state :=
   | now -> put_open_file now (file 0) (target := other_file, position := 5)
 
 let {pub} position_of : linux_state -> task_id -> file_descriptor -> option nat :=
-  | now t d ->
-    elim (| (e : option descriptor_entry) -> option nat) none (
-      | (e : descriptor_entry) ->
-        elim (
-          | (f : option open_file) -> option nat
-        ) none (| (f : open_file) -> some f.position) (now.open_files e.file)
-    ) (entry_of now t d)
+  | now t d -> match entry_of now t d with
+    | none   -> none
+    | some e -> (
+      match now.open_files e.file with
+        | none   -> none
+        | some f -> some f.position
+    )
 
 let {pub} copied_table_shares_position :
   position_of (first_reads copying) (task 1) (fd 0) = some 5 := refl

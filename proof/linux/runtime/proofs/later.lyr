@@ -30,5 +30,5 @@ let {pub} later :
           ok    := k.ok,
           have  := still means waits lasts k.known a b did k.have,
           mine  :=
-            | (h : k.has = true) -> still_its (k.mine h)
+            | (h : k.has = true) -> still_its (k.mine h),
         )

@@ -1,5 +1,5 @@
 // A claim about one call in every environment as one value, as in confinement/gather.lyr.
-let env.core.(proof.(elim), universe.(type))
+let env.core.universe.(type)
 
 let env.package.(
   model.environment.(environment),
@@ -33,11 +33,4 @@ let {pub} one_world :
       (call : syscall) ->
     in_each_world go claim now t call ->
     ∀ (world : environment) -> sealed claim (go world now t call) := opaque
-      | go claim now t call h ->
-        elim (
-          | (h : in_each_world go claim now t call) ->
-            ∀ (world : environment) -> sealed claim (go world now t call)
-        ) (
-          | (each : ∀ (world : environment) -> sealed claim (go world now t call)) ->
-            each
-        ) h
+      | _ _ _ _ _ (for_each_world each) -> each

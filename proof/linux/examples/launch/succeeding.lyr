@@ -1,6 +1,6 @@
 // From an outcome and a state to the relation of model/history.lyr. The evaluator is a
 // variable here: the real one is too large to be worked out for a whole state.
-let env.core.(proof.(elim, refl), universe.(type))
+let env.core.(proof.(refl), universe.(type))
 
 let env.package.(
   model.environment.(environment),
@@ -17,24 +17,16 @@ let {pub} it_answers :
       (now later : linux_state) (t : task_id) (call : syscall) (a : syscall_outcome) ->
     answers go world now t call a -> leaves go do world now t call later ->
     call_transition_from_evaluator go do t call a now later := opaque
-      | go do world now later t call a ok same ->
-        elim (
-          | (ok : answers go world now t call a) ->
-            call_transition_from_evaluator go do t call a now later
-        ) (
-          | (ok : (go world now t call).outcome = a) ->
-            elim (
-              | (same : leaves go do world now t call later) ->
-                call_transition_from_evaluator go do t call a now later
-            ) (
-              | (same : do now (go world now t call).operations = later) ->
-                by_call {go := go} {do := do} {t := t} {
-                  call := call
-                } {a := a} {now := now} {later := later} {world := world} {
-                  r := go world now t call
-                } (refl, ok, same)
-            ) same
-        ) ok
+      | go do world now later t call a ok same -> match ok with
+        | answered ok -> (
+          match same with
+            | left same ->
+              by_call {go := go} {do := do} {t := t} {
+                call := call
+              } {a := a} {now := now} {later := later} {world := world} {
+                r := go world now t call
+              } (refl, ok, same)
+        )
 
 // Each half is a type of its own, so that the two are never worked out together.
 let {pub} answers :=

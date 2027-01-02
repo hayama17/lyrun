@@ -1,7 +1,7 @@
 // execve is sound and obeys: the task gets a table with fewer descriptors, and stays where it
 // is, whatever its new privileges are.
 let env.core.(
-  bool.(bool, false, true),
+  bool.(false, true),
   proof.(elim, refl),
   universe.(type),
 )
@@ -12,13 +12,11 @@ let env.package.(
   model.environment.(environment, executable),
   model.execve.(may_execve, task_after_execve, without_close_on_exec),
   model.objects.(
-    active, descriptor_entry, file_descriptor, file_table, namespace_kind, task_id,
-    task_object, user_namespace_id,
+    active, descriptor_entry, file_table, namespace_kind, task_id, task_object,
+    user_namespace_id,
   ),
   model.operations.(finish_task, one),
-  model.state.(
-    linux_state, object_id, the_file_table, the_open_file, the_task, id_unused,
-  ),
+  model.state.(linux_state, object_id, the_file_table, the_open_file, the_task),
   model.syscalls.(
     all_candidate_ids_are_free, eacces, enomem, eperm, errno, esrch, evaluate_execve,
     execve_operations, execve_or_death, failed, reject_without_operations,
@@ -101,15 +99,9 @@ let either_way :
     claim (outcome := failed enomem, operations := one (finish_task t)) ->
     claim (succeed_with_operations (execve_operations world now t o file table)) ->
     claim (execve_or_death world now t o file table) := opaque
-      | claim world now t o file table died done ->
-        elim (
-          | (dies : bool) ->
-            claim (
-              elim (| (dies : bool) -> syscall_result) (
-                succeed_with_operations (execve_operations world now t o file table)
-              ) (outcome := failed enomem, operations := one (finish_task t)) dies
-            )
-        ) done died (world.dies_in_execve t)
+      | claim world now t o file table died done -> match world.dies_in_execve t with
+        | false -> done
+        | true  -> died
 
 let {pub} execve_is_sound :
   ∀ (set : object_id -> type 0) (world : environment) (now : linux_state) (t : task_id)
@@ -175,20 +167,14 @@ let fewer_within :
               ) (kept_entry e)
         ) (| (h : 0 = 0) -> h) (
           | (e : descriptor_entry) (h : set (the_open_file e.file)) ->
-            elim (
-              | (shuts : bool) ->
-                holds_if_present (
-                  | (e : descriptor_entry) -> set (the_open_file e.file)
-                ) (when_true {a := option descriptor_entry} shuts none (some e))
-            ) h refl e.close_on_exec
+            match e.close_on_exec with
+              | false -> h
+              | true  -> refl
         ) (table d) (fits d)
 
 let kept_entry : option descriptor_entry -> option descriptor_entry :=
-  | x ->
-    elim (| (e : option descriptor_entry) -> option descriptor_entry) none (
-      | (e : descriptor_entry) ->
-        when_true {a := option descriptor_entry} e.close_on_exec none (some e)
-    ) x
+  | none     -> none
+  | (some e) -> when_true {a := option descriptor_entry} e.close_on_exec none (some e)
 
 let {pub} execve_obeys :
   ∀ (root : user_namespace_id) (kinds : namespace_kind -> type 0) (world : environment)

@@ -1,10 +1,5 @@
 // A container from the first call of create, on any machine.
-let env.core.(
-  bool.(bool, false, true),
-  num.(nat),
-  proof.(elim),
-  universe.(type),
-)
+let env.core.(bool.(bool, false, true), universe.(type))
 
 let env.package.runtime.(
   acting.(does),
@@ -21,7 +16,8 @@ let {pub} all_verified : (process -> program) -> type 0 :=
 
 // The permit is made with the container, and create has it first.
 let {pub} has_it_first : process -> bool :=
-  | w -> elim (| (w : process) -> bool) true false (| (k : nat) -> false) w
+  | creator_process -> true
+  | _               -> false
 
 let {pub} at_first :=
   | {s : type 0} (ps : process -> program) (now : s) : together s -> (

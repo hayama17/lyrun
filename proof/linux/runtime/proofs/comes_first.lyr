@@ -10,8 +10,8 @@ let env.std.proof.truth.(absurd, either)
 
 let env.package.(
   runtime.program.(
-    adds, child, covers, ends, facts, gives, has_after, leaves_it, move, needs,
-    permit_move, program, then, verify,
+    adds, child, claims, covers, facts, gives, has_after, keeps, leaves_it, move, needs,
+    permit_move, program, sends, shelves, takes, then, uses, verify,
   ),
   runtime.programs.(instruction),
   runtime.proofs.parts.(parts),
@@ -78,11 +78,9 @@ let {pub} verified_comes_first :
 
 let only_if_covered :
   ∀ (c : bool) (m : permit_move) -> leaves_it c m = true -> c = true := opaque
-    | c m ->
-      elim (
-        | (m : permit_move) -> leaves_it c m = true -> c = true
-      ) (
-        | (h : c = true) -> h
-      ) (absurd (c = true)) (absurd (c = true)) (absurd (c = true)) (
-        absurd (c = true)
-      ) (absurd (c = true)) m
+    | c keeps   -> (| (h : c = true) -> h)
+    | c shelves -> absurd (c = true)
+    | c claims  -> absurd (c = true)
+    | c sends   -> absurd (c = true)
+    | c takes   -> absurd (c = true)
+    | c uses    -> absurd (c = true)

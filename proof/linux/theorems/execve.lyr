@@ -13,15 +13,15 @@ let env.std.(
 
 let env.package.(
   model.access.(required_capabilities_covered),
-  model.environment.(environment, executable, file_capabilities),
+  model.environment.(environment, executable),
   model.execve.(
     ambient_after_execve, changes_who_it_is, credentials_after_execve, from_the_file,
     granted, has_capabilities, is_downgraded, may_execve, permitted_after_execve,
     sets_effective, task_after_execve,
   ),
   model.objects.(
-    active, capability, file_table, setfcap, setpcap, setuid, sys_admin, sys_ptrace,
-    task_decided, task_entry, task_id, task_object, user_namespace_id,
+    active, capability, file_table, finished, setfcap, setpcap, setuid, sys_admin,
+    sys_ptrace, task_decided, task_entry, task_id, task_object, user_namespace_id,
   ),
   model.state.(linux_state),
   model.syscalls.(
@@ -125,13 +125,9 @@ let {pub} a_program_stays_in_the_limit :
         )
 
 let running : option task_entry -> option task_object :=
-  | e ->
-    elim (| (entry : option task_entry) -> option task_object) none (
-      | (life : task_entry) ->
-        elim (
-          | (life : task_entry) -> option task_object
-        ) (| (o : task_object) -> some o) none life
-    ) e
+  | none              -> none
+  | (some (active o)) -> some o
+  | (some finished)   -> none
 
 let ends_limited :
   (capability -> bool) -> user_namespace_id -> linux_state -> task_id ->
@@ -200,13 +196,12 @@ let {pub} no_new_capability :
         )
 
 let starts_without : task_object -> executable -> bool :=
-  | o file ->
-    elim (| (f : option file_capabilities) -> bool) true (
-      | (f : file_capabilities) ->
-        or (inverse f.effective) (
-          required_capabilities_covered f.permitted (from_the_file o.credential file)
-        )
-    ) file.capabilities
+  | o file -> match file.capabilities with
+    | none   -> true
+    | some f ->
+      or (inverse f.effective) (
+        required_capabilities_covered f.permitted (from_the_file o.credential file)
+      )
 
 let from_either :
   ∀ (down given held kept : bool) ->
@@ -249,24 +244,21 @@ let nothing_gained :
           | (bound : bool) ->
             and (or changes (inverse inside)) (or bound unsafe) = false -> inside = true
         ) bound true is_bound (
-          elim (
-            | (inside : bool) ->
-              and (or changes (inverse inside)) true = false -> inside = true
-          ) (
-            elim (
-              | (changes : bool) -> and (or changes true) true = false -> false = true
-            ) (| (h : true = false) -> symm h) (| (h : true = false) -> symm h) changes
-          ) (| (h : and (or changes false) true = false) -> refl) inside
+          (
+            match inside with
+              | false -> (
+                match changes with
+                  | false -> (| (h : true = false) -> symm h)
+                  | true  -> (| (h : true = false) -> symm h)
+              )
+              | true  -> (| (h : and (or changes false) true = false) -> refl)
+          )
         )
 
 let only_if_held :
   ∀ (drops held : bool) -> when_true drops false held = true -> held = true := opaque
-    | drops held ->
-      elim (
-        | (drops : bool) -> when_true drops false held = true -> held = true
-      ) (| (h : held = true) -> h) (
-        | (h : false = true) -> absurd (held = true) h
-      ) drops
+    | false held -> (| (h : held = true) -> h)
+    | true held  -> (| (h : false = true) -> absurd (held = true) h)
 
 let effective_is_permitted :
   ∀ (world : environment) (now : linux_state) (t : task_id) (o : task_object)
@@ -283,39 +275,37 @@ let effective_is_permitted :
 let part_of_either :
   ∀ (all given kept : bool) ->
     when_true all (or given kept) kept = true -> or given kept = true := opaque
-      | all given kept ->
-        elim (
-          | (all : bool) ->
-            when_true all (or given kept) kept = true -> or given kept = true
-        ) (
-          | (h : kept = true) ->
-            elim (| (given : bool) -> or given kept = true) h refl given
-        ) (| (h : or given kept = true) -> h) all
+      | false given kept -> (
+        | (h : kept = true) -> match given with
+          | false -> h
+          | true  -> refl
+      )
+      | true given kept  -> (| (h : or given kept = true) -> h)
 
 let {pub} covered :
   ∀ (needed held : capability -> bool) ->
     required_capabilities_covered needed held = true ->
     ∀ (c : capability) -> needed c = true -> held c = true := opaque
-      | needed held all ->
-        elim (| (c : capability) -> needed c = true -> held c = true) (
+      | needed held all -> (
+        | sys_admin  ->
           asked_and_held (needed sys_admin) (held sys_admin) (
             first (one_covered needed held sys_admin) (
               one_covered needed held sys_ptrace
             ) (first (two needed held) (three needed held) all)
           )
-        ) (
+        | sys_ptrace ->
           asked_and_held (needed sys_ptrace) (held sys_ptrace) (
             second (one_covered needed held sys_admin) (
               one_covered needed held sys_ptrace
             ) (first (two needed held) (three needed held) all)
           )
-        ) (
+        | setuid     ->
           asked_and_held (needed setuid) (held setuid) (
             first (one_covered needed held setuid) (last_two needed held) (
               second (two needed held) (three needed held) all
             )
           )
-        ) (
+        | setfcap    ->
           asked_and_held (needed setfcap) (held setfcap) (
             first (one_covered needed held setfcap) (one_covered needed held setpcap) (
               second (one_covered needed held setuid) (last_two needed held) (
@@ -323,7 +313,7 @@ let {pub} covered :
               )
             )
           )
-        ) (
+        | setpcap    ->
           asked_and_held (needed setpcap) (held setpcap) (
             second (one_covered needed held setfcap) (one_covered needed held setpcap) (
               second (one_covered needed held setuid) (last_two needed held) (
@@ -331,7 +321,7 @@ let {pub} covered :
               )
             )
           )
-        )
+      )
 
 let one_covered : (capability -> bool) -> (capability -> bool) -> capability -> bool :=
   | needed held c -> when_true (needed c) (held c) true
@@ -350,10 +340,7 @@ let three : (capability -> bool) -> (capability -> bool) -> bool :=
 let asked_and_held :
   ∀ (needed held : bool) ->
     when_true needed held true = true -> needed = true -> held = true := opaque
-      | needed held ->
-        elim (
-          | (needed : bool) ->
-            when_true needed held true = true -> needed = true -> held = true
-        ) (
-          | (h : true = true) (no : false = true) -> absurd (held = true) no
-        ) (| (h : held = true) (yes : true = true) -> h) needed
+      | false held -> (
+        | (h : true = true) (no : false = true) -> absurd (held = true) no
+      )
+      | true held  -> (| (h : held = true) (yes : true = true) -> h)

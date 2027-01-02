@@ -1,11 +1,11 @@
 // How to show a claim about every move.
-let env.core.(proof.(elim), universe.(type))
+let env.core.universe.(type)
 
 let env.std.proof.truth.(carry)
 
 let env.package.(
   model.environment.(environment),
-  model.history.(call_transition_from_evaluator, transition_from_evaluator),
+  model.history.(by_call, call_transition_from_evaluator, transition_from_evaluator),
   model.objects.(task_id),
   model.operations.(operation_sequence),
   model.state.(linux_state),
@@ -40,11 +40,5 @@ let {pub} by_this_call :
         r.outcome = a -> do now r.operations = later -> kept r -> claim
     ) ->
     call_transition_from_evaluator go do t call a now later -> claim := opaque
-      | go do claim kept now later t call a keeps h did ->
-        elim (
-          | (did : call_transition_from_evaluator go do t call a now later) -> claim
-        ) (
-          | {world : environment} {r : syscall_result}
-            (m : (go world now t call = r, r.outcome = a, do now r.operations = later)) ->
-              h r m.1.0 m.1.1 (carry kept m.0 (keeps world))
-        ) did
+      | _ _ _ kept _ _ _ _ _ keeps h (by_call {world := world} {r := r} m) ->
+        h r m.1.0 m.1.1 (carry kept m.0 (keeps world))

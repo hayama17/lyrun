@@ -1,17 +1,17 @@
 // Nobody but itself makes a task another user or moves it to another user namespace, and it
 // does so only by a few of its calls.
-let env.core.(proof.(elim, refl), universe.(type))
+let env.core.(proof.(refl), universe.(type))
 
-let env.std.proof.set.(decision)
+let env.std.proof.set.(no, yes)
 
 let env.package.(
   proofs.calls.own_call.(it_is_there, its_credentials, its_own_call),
   model.environment.(environment),
   model.history.(call_transition),
-  model.objects.(active, credential, task_decided, task_entry, task_id, task_object),
+  model.objects.(active, credential, task_decided, task_id, task_object),
   model.state.(linux_state),
   model.syscalls.(syscall, syscall_outcome),
-  model.table.(has_entry, none, option, some),
+  model.table.(some),
   proofs.calls.at_home.(keeps_the_person),
   proofs.calls.other_tasks.(another_call_keeps),
   proofs.calls.staying.(becomes_well, stays_put),
@@ -43,8 +43,9 @@ let {pub} a_call_keeps_it :
 let it_or_another :
   ∀ (x t : task_id) (claim : type 0) ->
     (x = t -> claim) -> ((x = t -> 1 ≤ 0) -> claim) -> claim := opaque
-      | x t claim mine others ->
-        elim (| (d : decision (x = t)) -> claim) mine others (task_decided x t)
+      | x t claim mine others -> match task_decided x t with
+        | yes y -> mine y
+        | no y  -> others y
 
 let somebody_elses :
   ∀ (x t : task_id) (claim : credential -> type 0) (call : syscall)

@@ -12,7 +12,7 @@ let env.package.(
   proofs.calls.bounds.(syscall_postconditions, seal, sealed),
   proofs.calls.rules.(syscall_proof_obligations),
   proofs.holding.(
-    closed_under_references, reference_closed_with_all_active_tasks, nothing_gets_out
+    closed_under_references, reference_closed_with_all_active_tasks, nothing_gets_out,
   ),
   proofs.operations.(creates_within, every, refers_only_to),
 )
@@ -29,7 +29,7 @@ let {pub} bounded_if_sound :
         seal (
           unused := rule.unused,
           spaces := rule.spaces,
-          stays  := stays_if_sound set now t seen r.operations runs sees rule.refers
+          stays  := stays_if_sound set now t seen r.operations runs sees rule.refers,
         )
 
 let stays_if_sound :

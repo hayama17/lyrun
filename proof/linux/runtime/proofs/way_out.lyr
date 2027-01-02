@@ -1,7 +1,7 @@
 // Part of the proof in always.lyr. Alone in its file because of the checker's budget.
 let env.core.(
   bool.(bool, false, true),
-  proof.(elim, refl),
+  proof.(refl),
   universe.(type),
 )
 
@@ -10,8 +10,8 @@ let env.std.proof.(path.(symm), truth.(absurd, and, carry))
 let env.package.(
   runtime.permit.(permit_place, process, role_of),
   runtime.program.(
-    claims, covers, ends, fact, if_then, leaves_it, move, needs, permit_move, program,
-    sends, shelves, takes, then, uses, uses_up,
+    claims, covers, ends, fact, if_then, keeps, leaves_it, move, needs, permit_move,
+    program, sends, shelves, takes, then, uses, uses_up,
   ),
   runtime.programs.(instruction),
   runtime.proofs.parts.(parts),
@@ -39,21 +39,15 @@ let {pub} out_is_fine :
   ∀ (c : bool) (m : permit_move) (has : bool) ->
     leaves_it c m = true ->
     and c (and (if_then (uses_up m) has) (and (leaves_it c m) true)) = true := opaque
-      | c m has ->
-        elim (
-          | (m : permit_move) ->
-            leaves_it c m = true ->
-              and c (and (if_then (uses_up m) has) (and (leaves_it c m) true)) = true
-        ) (
-          | (h : c = true) ->
-            carry (| (b : bool) -> and b (and true (and b true)) = true) (symm h) refl
-        ) (
-          no c (uses_up shelves) has
-        ) (
-          no c (uses_up claims) has
-        ) (no c (uses_up sends) has) (
-          no c (uses_up takes) has
-        ) (no c (uses_up uses) has) m
+      | c keeps _     -> (
+        | (h : c = true) ->
+          carry (| (b : bool) -> and b (and true (and b true)) = true) (symm h) refl
+      )
+      | c shelves has -> no c (uses_up shelves) has
+      | c claims  has -> no c (uses_up claims)  has
+      | c sends   has -> no c (uses_up sends)   has
+      | c takes   has -> no c (uses_up takes)   has
+      | c uses    has -> no c (uses_up uses)    has
 
 let {pub} no :
   ∀ (c u has : bool) ->

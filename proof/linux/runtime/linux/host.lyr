@@ -5,10 +5,10 @@ let env.core.(
   universe.(type),
 )
 
-let env.std.proof.(path.(symm), truth.(carry))
+let env.std.proof.(truth.(carry))
 
 let env.package.(
-  model.access.(has_sys_admin_on_owner, may_set_hostname),
+  model.access.(may_set_hostname),
   model.container.(belongs_under, confined, object_confined, under),
   model.environment.(environment),
   model.history.(call_transition, reachable),
@@ -23,7 +23,7 @@ let env.package.(
     reject_without_operations, require_condition_or_fail, sethostname,
     succeed_with_operations, success, syscall_result,
   ),
-  model.table.(impossible, option, some, there_and),
+  model.table.(impossible, none, option, some, there_and),
   model.well_formed.(well_formed),
   proofs.calls.bounds.(seal, sealed, unseal),
   proofs.calls.each_call.(by_running),
@@ -193,17 +193,8 @@ let in_and_out :
       | (o : namespace k) -> under now root o.owner_user_namespace_id -> 1 ≤ 0
     ) e ->
     1 ≤ 0 := opaque
-      | now root k e ->
-        elim (
-          | (e : option (namespace k)) ->
-            there_and (
-              | (o : namespace k) -> under now root o.owner_user_namespace_id
-            ) e ->
-              there_and (
-                | (o : namespace k) -> under now root o.owner_user_namespace_id -> 1 ≤ 0
-              ) e ->
-              1 ≤ 0
-        ) (| (a b : 1 ≤ 0) -> a) (
-          | (o : namespace k) (a : under now root o.owner_user_namespace_id)
-            (b : under now root o.owner_user_namespace_id -> 1 ≤ 0) -> b a
-        ) e
+      | _ _ _ none -> (| (a b : 1 ≤ 0) -> a)
+      | now root _ (some o) -> (
+        | (a : under now root o.owner_user_namespace_id)
+          (b : under now root o.owner_user_namespace_id -> 1 ≤ 0) -> b a
+      )

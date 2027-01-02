@@ -6,17 +6,17 @@ let env.package.(
   model.environment.(environment),
   model.objects.(
     credential, file_table, namespace_kind, namespace, namespace_id, network,
-    ns_decided, task_object, user_namespace, user_namespace_id, userns_decided, uts
+    ns_decided, task_object, user_namespace, user_namespace_id, userns_decided, uts,
   ),
   model.operations.(
     apply_operation, create_file_table, create_namespace, create_user_namespace,
-    operation
+    operation,
   ),
   model.state.(linux_state),
   model.syscalls.(
     clone_unshare_flags, credentials_after_clone_or_unshare,
     namespace_creation_operations, user_namespace_creation_operations,
-    task_after_clone_or_unshare, clone_unshare_operations
+    task_after_clone_or_unshare, clone_unshare_operations,
   ),
   model.table.(some),
   proofs.confinement.five_stages.(after_first, after_second, after_third),
@@ -61,8 +61,8 @@ let {pub} space_is_there :
             owner_user_namespace_id := (
               credentials_after_clone_or_unshare world o f
             ).user_namespace_id,
-            content := a.content
-          )
+            content := a.content,
+          ),
         )
       ) (
         create_namespace (
@@ -72,8 +72,8 @@ let {pub} space_is_there :
             owner_user_namespace_id := (
               credentials_after_clone_or_unshare world o f
             ).user_namespace_id,
-            content := b.content
-          )
+            content := b.content,
+          ),
         )
       ) (
         create_file_table (f := world.candidates.file_table, o := table)
@@ -83,7 +83,7 @@ let {pub} space_is_there :
             u := world.candidates.user_namespace,
             o := user_namespace_for_creator o.credential (
               user_namespace_depth_or_zero now.user_namespaces o.credential.user_namespace_id + 1
-            )
+            ),
           )
         ) (
           | (s : linux_state) ->
@@ -154,7 +154,7 @@ let {pub} uts_is_there :
       owner_user_namespace_id := (
         credentials_after_clone_or_unshare world o f
       ).user_namespace_id,
-      content := a.content
+      content := a.content,
     ) :=
   opaque
     | world now later o f give a b table names same asked ->
@@ -166,7 +166,7 @@ let {pub} uts_is_there :
             owner_user_namespace_id := (
               credentials_after_clone_or_unshare world o f
             ).user_namespace_id,
-            content := a.content
+            content := a.content,
           )
       ) now later (
         user_namespace_creation_operations world now o f
@@ -178,8 +178,8 @@ let {pub} uts_is_there :
             owner_user_namespace_id := (
               credentials_after_clone_or_unshare world o f
             ).user_namespace_id,
-            content := a.content
-          )
+            content := a.content,
+          ),
         )
       ) (
         create_namespace (
@@ -189,8 +189,8 @@ let {pub} uts_is_there :
             owner_user_namespace_id := (
               credentials_after_clone_or_unshare world o f
             ).user_namespace_id,
-            content := b.content
-          )
+            content := b.content,
+          ),
         )
       ) (
         create_file_table (f := world.candidates.file_table, o := table)
@@ -204,8 +204,8 @@ let {pub} uts_is_there :
                 owner_user_namespace_id := (
                   credentials_after_clone_or_unshare world o f
                 ).user_namespace_id,
-                content := a.content
-              )
+                content := a.content,
+              ),
             )
           ) (
             | (s : linux_state) ->
@@ -215,7 +215,7 @@ let {pub} uts_is_there :
                 owner_user_namespace_id := (
                   credentials_after_clone_or_unshare world o f
                 ).user_namespace_id,
-                content := a.content
+                content := a.content,
               )
           ) (
             put_here (ns_decided uts) (s.namespaces uts) (
@@ -225,7 +225,7 @@ let {pub} uts_is_there :
                 owner_user_namespace_id := (
                   credentials_after_clone_or_unshare world o f
                 ).user_namespace_id,
-                content := a.content
+                content := a.content,
               )
             )
           ) asked
@@ -237,7 +237,7 @@ let {pub} uts_is_there :
             owner_user_namespace_id := (
               credentials_after_clone_or_unshare world o f
             ).user_namespace_id,
-            content := a.content
+            content := a.content,
           )
         ) -> h
       ) (
@@ -248,7 +248,7 @@ let {pub} uts_is_there :
             owner_user_namespace_id := (
               credentials_after_clone_or_unshare world o f
             ).user_namespace_id,
-            content := a.content
+            content := a.content,
           )
         ) -> h
       ) (
@@ -259,7 +259,7 @@ let {pub} uts_is_there :
             owner_user_namespace_id := (
               credentials_after_clone_or_unshare world o f
             ).user_namespace_id,
-            content := a.content
+            content := a.content,
           )
       ) same
 
@@ -281,7 +281,7 @@ let {pub} network_is_there :
       owner_user_namespace_id := (
         credentials_after_clone_or_unshare world o f
       ).user_namespace_id,
-      content := b.content
+      content := b.content,
     ) :=
   opaque
     | world now later o f give a b table names same asked ->
@@ -293,7 +293,7 @@ let {pub} network_is_there :
             owner_user_namespace_id := (
               credentials_after_clone_or_unshare world o f
             ).user_namespace_id,
-            content := b.content
+            content := b.content,
           )
       ) now later (
         user_namespace_creation_operations world now o f
@@ -307,8 +307,8 @@ let {pub} network_is_there :
             owner_user_namespace_id := (
               credentials_after_clone_or_unshare world o f
             ).user_namespace_id,
-            content := b.content
-          )
+            content := b.content,
+          ),
         )
       ) (
         create_file_table (f := world.candidates.file_table, o := table)
@@ -322,8 +322,8 @@ let {pub} network_is_there :
                 owner_user_namespace_id := (
                   credentials_after_clone_or_unshare world o f
                 ).user_namespace_id,
-                content := b.content
-              )
+                content := b.content,
+              ),
             )
           ) (
             | (s : linux_state) ->
@@ -333,7 +333,7 @@ let {pub} network_is_there :
                 owner_user_namespace_id := (
                   credentials_after_clone_or_unshare world o f
                 ).user_namespace_id,
-                content := b.content
+                content := b.content,
               )
           ) (
             put_here (ns_decided network) (s.namespaces network) (
@@ -343,7 +343,7 @@ let {pub} network_is_there :
                 owner_user_namespace_id := (
                   credentials_after_clone_or_unshare world o f
                 ).user_namespace_id,
-                content := b.content
+                content := b.content,
               )
             )
           ) asked
@@ -355,7 +355,7 @@ let {pub} network_is_there :
             owner_user_namespace_id := (
               credentials_after_clone_or_unshare world o f
             ).user_namespace_id,
-            content := b.content
+            content := b.content,
           )
         ) -> h
       ) (
@@ -366,6 +366,6 @@ let {pub} network_is_there :
             owner_user_namespace_id := (
               credentials_after_clone_or_unshare world o f
             ).user_namespace_id,
-            content := b.content
+            content := b.content,
           )
       ) same

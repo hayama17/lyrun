@@ -1,5 +1,5 @@
 // What changing the user does to the capabilities.
-let env.core.(bool.(bool, false, true), proof.(elim, refl))
+let env.core.(bool.(bool, false, true), proof.(refl))
 
 let env.std.proof.truth.(absurd, inverse, onto, or, when_true)
 
@@ -29,12 +29,8 @@ let {pub} nothing_is_gained :
 
 let only_if_held :
   ∀ (stays held : bool) -> when_true stays held false = true -> held = true := opaque
-    | stays held ->
-      elim (
-        | (stays : bool) -> when_true stays held false = true -> held = true
-      ) (
-        | (h : false = true) -> absurd (held = true) h
-      ) (| (h : held = true) -> h) stays
+    | false held -> (| (h : false = true) -> absurd (held = true) h)
+    | true held  -> (| (h : held = true) -> h)
 
 // The user namespace decides who is root, and a task without the flags loses all.
 let {pub} leaving_root_drops_everything :
@@ -106,12 +102,11 @@ let {pub} leaving_root_drops_everything :
                   is_root_where_it_is now who who.user
                 ) x (who.permitted c) (who.effective c) = false
             ) (is_root_where_it_is now who new) false becomes (
-              elim (
-                | (acted : bool) ->
-                  effective_after_setresuid false false true acted false (
-                    who.permitted c
-                  ) (who.effective c) = false
-              ) refl refl (is_root_where_it_is now who who.user)
+              (
+                match is_root_where_it_is now who who.user with
+                  | false -> refl
+                  | true  -> refl
+              )
             )
           )
         )

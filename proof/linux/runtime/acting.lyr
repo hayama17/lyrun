@@ -1,20 +1,18 @@
 // The facts and the instructions on any machine that has a way to start a child, to look at
 // its namespaces and to write a host name, and a sense of being inside and being vouched for. Linux is one, see linux/on_linux.lyr.
 let env.core.(
-  bool.(bool, false, true),
-  num.(nat),
+  bool.(false, true),
   proof.(elim, refl),
   universe.(type),
 )
 
-let env.std.proof.(truth.(absurd, either, left, right))
+let env.std.proof.(truth.(absurd, carry, onto, either, left, right))
 
 let env.package.runtime.(
-  knowing.(holds),
   permit.(child_process, creator_process, process, role_of, starter_process),
   program.(
     checked, child, child_is_checked, confined, creator, fact, gives, hears, locked,
-    mapped, needs, nothing, published, ready, found, role, same_role, starter, tells,
+    mapped, nothing, published, ready, found, role, same_role, starter, tells,
   ),
   programs.(
     instruction, spawn, write_maps, hear_ready, publish, kill_child, hear_born,
@@ -28,19 +26,18 @@ let env.package.runtime.(
 // the instruction that gives them was done.
 let {pub} means :=
   | {s : type 0} (inside vouched : process -> s -> type 0) (f : fact) (now : s)
-    : type 0 ->
-      elim (| (f : fact) -> type 0) (
-        | (r : role) -> role_inside inside r now
-      ) (| (r : role) -> 0 = 0) (
-        | (r : role) -> role_inside vouched r now
-      ) (0 = 0) (0 = 0) (0 = 0) (0 = 0) f
+    : type 0 -> match f with
+      | confined r -> role_inside inside  r now
+      | checked r  -> role_inside vouched r now
+      | _          -> 0 = 0
 
 // start is no part of the container, and nobody ever says that it is confined.
 let {pub} role_inside :=
   | {s : type 0} (inside : process -> s -> type 0) (r : role) (now : s) : type 0 ->
-    elim (| (r : role) -> type 0) (
-      inside creator_process now
-    ) (inside child_process now) (1 ≤ 0) r
+    match r with
+      | creator -> inside creator_process now
+      | child   -> inside child_process   now
+      | starter -> 1 ≤ 0
 
 // The two calls of Linux that matter and the look before the second one. Each other
 // instruction may do here whatever the rest of the machine may do meanwhile. That it does no
@@ -48,18 +45,11 @@ let {pub} role_inside :=
 let {pub} does :=
   | {s : type 0} (waits : s -> s -> type 0)
     (starts writes checks : process -> s -> s -> type 0) (w : process) (i : instruction)
-    (a b : s) : type 0 ->
-      elim (
-        | (i : instruction) -> type 0
-      ) (
-        starts w a b
-      ) (waits a b) (waits a b) (waits a b) (waits a b) (waits a b) (waits a b) (
-        checks w a b
-      ) (
-        writes w a b
-      ) (waits a b) (waits a b) (waits a b) (waits a b) (waits a b) (waits a b) (
-        waits a b
-      ) (waits a b) (waits a b) (waits a b) i
+    (a b : s) : type 0 -> match i with
+      | spawn      -> starts w a b
+      | check_name -> checks w a b
+      | set_name   -> writes w a b
+      | _          -> waits a b
 
 let {pub} machine_rules :
   ∀ {s : type 0} (waits : s -> s -> type 0)
@@ -73,80 +63,53 @@ let {pub} machine_rules :
     (∀ (w : process) (a b : s) -> starts w a b -> inside child_process b) ->
     (∀ (w : process) (a b : s) -> checks w a b -> vouched w b) ->
     rules waits (does waits starts writes checks) (means inside vouched) := opaque
-      | {s : type 0} (waits : s -> s -> type 0)
-        (starts writes checks : process -> s -> s -> type 0)
-        (inside vouched : process -> s -> type 0)
-        (stays : ∀ (w : process) (a b : s) -> waits a b -> inside w a -> inside w b) (
-          holds_on :
-            ∀ (w : process) (a b : s) -> waits a b -> vouched w a -> vouched w b
-        ) (start_waits : ∀ (w : process) (a b : s) -> starts w a b -> waits a b)
-        (write_waits : ∀ (w : process) (a b : s) -> writes w a b -> waits a b)
-        (look_waits : ∀ (w : process) (a b : s) -> checks w a b -> waits a b)
-        (born : ∀ (w : process) (a b : s) -> starts w a b -> inside child_process b)
-        (seen : ∀ (w : process) (a b : s) -> checks w a b -> vouched w b) -> (
+      | waits starts writes checks inside vouched stays holds_on start_waits write_waits
+        look_waits born seen -> (
           lasts :=
-            | (f : fact) (a b : s) (d : waits a b) ->
-              elim (
-                | (f : fact) -> means inside vouched f a -> means inside vouched f b
-              ) (
-                | (r : role) ->
-                  elim (
-                    | (r : role) -> role_inside inside r a -> role_inside inside r b
-                  ) (
-                    stays creator_process a b d
-                  ) (stays child_process a b d) (| (h : 1 ≤ 0) -> h) r
-              ) (| (r : role) (h : 0 = 0) -> h) (
-                | (r : role) ->
-                  elim (
-                    | (r : role) -> role_inside vouched r a -> role_inside vouched r b
-                  ) (
-                    holds_on creator_process a b d
-                  ) (holds_on child_process a b d) (| (h : 1 ≤ 0) -> h) r
-              ) (| (h : 0 = 0) -> h) (| (h : 0 = 0) -> h) (| (h : 0 = 0) -> h) (
-                | (h : 0 = 0) -> h
-              ) f,
+            | f a b d h -> match f with
+              | confined r -> role_stays inside  a b (| w -> stays    w a b d) r h
+              | checked r  -> role_stays vouched a b (| w -> holds_on w a b d) r h
+              | locked _   -> h
+              | mapped     -> h
+              | ready      -> h
+              | published  -> h
+              | found      -> h,
           a_wait :=
-            | (w : process) (i : instruction) (a b : s) ->
-              elim (
-                | (i : instruction) ->
-                  does waits starts writes checks w i a b -> waits a b
-              ) (start_waits w a b) (| (h : waits a b) -> h) (| (h : waits a b) -> h) (
-                | (h : waits a b) -> h
-              ) (| (h : waits a b) -> h) (| (h : waits a b) -> h) (
-                | (h : waits a b) -> h
-              ) (look_waits w a b) (write_waits w a b) (| (h : waits a b) -> h) (
-                | (h : waits a b) -> h
-              ) (| (h : waits a b) -> h) (| (h : waits a b) -> h) (
-                | (h : waits a b) -> h
-              ) (| (h : waits a b) -> h) (| (h : waits a b) -> h) (
-                | (h : waits a b) -> h
-              ) (| (h : waits a b) -> h) (| (h : waits a b) -> h) i,
+            | w i a b d -> match i with
+              | spawn          -> start_waits w a b d
+              | write_maps     -> d
+              | hear_ready     -> d
+              | publish        -> d
+              | kill_child     -> d
+              | hear_born      -> d
+              | hear_mapped    -> d
+              | check_name     -> look_waits w a b d
+              | set_name       -> write_waits w a b d
+              | say_ready      -> d
+              | hear_published -> d
+              | take_permit    -> d
+              | lock_down      -> d
+              | run            -> d
+              | find_child     -> d
+              | claim_permit   -> d
+              | send_permit    -> d
+              | hear_run       -> d
+              | give_up        -> d,
           makes :=
-            | (w : process) (i : instruction) (a b : s)
-              (d : does waits starts writes checks w i a b)
-              (have : holds (means inside vouched) (needs (role_of w) i) a)
-              (f : fact) ->
-                elim (
-                  | (f : fact) ->
-                    gives (role_of w) i f = true ->
-                      either (hears (role_of w) i f = true) (means inside vouched f b)
-                ) (
-                  | (r : role) ->
-                    makes_confined waits starts writes checks inside w a b (
-                      born w a b
-                    ) r i d
-                ) (
-                  | (r : role) (g : gives (role_of w) i (locked r) = true) -> right refl
-                ) (
-                  | (r : role) ->
-                    makes_checked waits starts writes checks vouched w a b (
-                      seen w a b
-                    ) r i d
-                ) (
-                  | (g : gives (role_of w) i mapped = true) -> right refl
-                ) (| (g : gives (role_of w) i ready = true) -> right refl) (
-                  | (g : gives (role_of w) i published = true) -> right refl
-                ) (| (g : gives (role_of w) i found = true) -> right refl) f,
+            | w i a b d have f g -> match f with
+              | confined r ->
+                makes_confined waits starts writes checks inside w a b (
+                  born w a b
+                ) r i d g
+              | checked r  ->
+                makes_checked waits starts writes checks vouched w a b (
+                  seen w a b
+                ) r i d g
+              | locked _   -> right refl
+              | mapped     -> right refl
+              | ready     -> right refl
+              | published -> right refl
+              | found     -> right refl,
           honest := told_is_given,
         )
 
@@ -159,140 +122,55 @@ let makes_confined :
     does waits starts writes checks w i a b ->
     gives (role_of w) i (confined r) = true ->
     either (hears (role_of w) i (confined r) = true) (role_inside inside r b) := opaque
-      | {s : type 0} (waits : s -> s -> type 0)
-        (starts writes checks : process -> s -> s -> type 0)
-        (inside : process -> s -> type 0) (w : process) (a b : s)
-        (born : starts w a b -> inside child_process b) (r : role) (i : instruction) ->
-          elim (
-            | (i : instruction) ->
-              does waits starts writes checks w i a b ->
-                gives (role_of w) i (confined r) = true ->
-                either (
-                  hears (role_of w) i (confined r) = true
-                ) (role_inside inside r b)
-          ) (
-            | (d : starts w a b) (g : same_role child r = true) ->
-              right (only_child (| (r : role) -> role_inside inside r b) (born d) r g)
-          ) (
-            | (d : waits a b) ->
-              absurd (
-                either (
-                  hears (role_of w) write_maps (confined r) = true
-                ) (role_inside inside r b)
-              )
-          ) (
-            | (d : waits a b) ->
-              absurd (
-                either (
-                  hears (role_of w) hear_ready (confined r) = true
-                ) (role_inside inside r b)
-              )
-          ) (
-            | (d : waits a b) ->
-              absurd (
-                either (
-                  hears (role_of w) publish (confined r) = true
-                ) (role_inside inside r b)
-              )
-          ) (
-            | (d : waits a b) ->
-              absurd (
-                either (
-                  hears (role_of w) kill_child (confined r) = true
-                ) (role_inside inside r b)
-              )
-          ) (| (d : waits a b) (g : same_role child r = true) -> left g) (
-            | (d : waits a b) ->
-              absurd (
-                either (
-                  hears (role_of w) hear_mapped (confined r) = true
-                ) (role_inside inside r b)
-              )
-          ) (
-            | (d : checks w a b) ->
-              no_look_confines (role_of w) r (
-                either (
-                  hears (role_of w) check_name (confined r) = true
-                ) (role_inside inside r b)
-              )
-          ) (
-            | (d : writes w a b) ->
-              absurd (
-                either (
-                  hears (role_of w) set_name (confined r) = true
-                ) (role_inside inside r b)
-              )
-          ) (
-            | (d : waits a b) ->
-              absurd (
-                either (
-                  hears (role_of w) say_ready (confined r) = true
-                ) (role_inside inside r b)
-              )
-          ) (
-            | (d : waits a b) ->
-              absurd (
-                either (
-                  hears (role_of w) hear_published (confined r) = true
-                ) (role_inside inside r b)
-              )
-          ) (
-            | (d : waits a b) ->
-              absurd (
-                either (
-                  hears (role_of w) take_permit (confined r) = true
-                ) (role_inside inside r b)
-              )
-          ) (
-            | (d : waits a b) ->
-              absurd (
-                either (
-                  hears (role_of w) lock_down (confined r) = true
-                ) (role_inside inside r b)
-              )
-          ) (
-            | (d : waits a b) ->
-              absurd (
-                either (
-                  hears (role_of w) run (confined r) = true
-                ) (role_inside inside r b)
-              )
-          ) (
-            | (d : waits a b) ->
-              absurd (
-                either (
-                  hears (role_of w) find_child (confined r) = true
-                ) (role_inside inside r b)
-              )
-          ) (
-            | (d : waits a b) ->
-              absurd (
-                either (
-                  hears (role_of w) claim_permit (confined r) = true
-                ) (role_inside inside r b)
-              )
-          ) (
-            | (d : waits a b) ->
-              absurd (
-                either (
-                  hears (role_of w) send_permit (confined r) = true
-                ) (role_inside inside r b)
-              )
-          ) (
-            | (d : waits a b) ->
-              absurd (
-                either (
-                  hears (role_of w) hear_run (confined r) = true
-                ) (role_inside inside r b)
-              )
-          ) (
-            | (d : waits a b) ->
-              absurd (
-                either (
-                  hears (role_of w) give_up (confined r) = true
-                ) (role_inside inside r b)
-              )
-          ) i
+      | waits starts writes checks inside w a b born r i d g ->
+        who_confines (
+          either (hears (role_of w) i (confined r) = true) (role_inside inside r b)
+        ) (role_of w) r i g (
+          | (same : i = spawn) (child_is_r : same_role child r = true) ->
+            right (
+              only_child (| (r : role) -> role_inside inside r b) (
+                born (
+                  carry (
+                    | (i : instruction) -> does waits starts writes checks w i a b
+                  ) same d
+                )
+              ) r child_is_r
+            )
+        ) (
+          | (same : i = hear_born) (child_is_r : same_role child r = true) ->
+            left (
+              onto (
+                | (i : instruction) -> hears (role_of w) i (confined r) = true
+              ) i hear_born same child_is_r
+            )
+        )
+
+// The claim is a variable here, or each instruction would write it again.
+let who_confines :
+  ∀ (claim : type 0) (me r : role) (i : instruction) ->
+    gives me i (confined r) = true ->
+    (i = spawn -> same_role child r = true -> claim) ->
+    (i = hear_born -> same_role child r = true -> claim) -> claim := opaque
+      | claim me r spawn       g starts hears_it    -> starts refl g
+      | claim me r write_maps  g starts hears_it    -> absurd claim g
+      | claim me r hear_ready  g starts hears_it    -> absurd claim g
+      | claim me r publish     g starts hears_it    -> absurd claim g
+      | claim me r kill_child  g starts hears_it    -> absurd claim g
+      | claim me r hear_born   g starts hears_it    -> hears_it refl g
+      | claim me r hear_mapped g starts hears_it    -> absurd claim g
+      | claim me r check_name  g starts hears_it    ->
+        absurd claim (no_look_confines me r g)
+      | claim me r set_name       g starts hears_it -> absurd claim g
+      | claim me r say_ready      g starts hears_it -> absurd claim g
+      | claim me r hear_published g starts hears_it -> absurd claim g
+      | claim me r take_permit    g starts hears_it -> absurd claim g
+      | claim me r lock_down      g starts hears_it -> absurd claim g
+      | claim me r run g starts hears_it          -> absurd claim g
+      | claim me r find_child g starts hears_it   -> absurd claim g
+      | claim me r claim_permit g starts hears_it -> absurd claim g
+      | claim me r send_permit  g starts hears_it -> absurd claim g
+      | claim me r hear_run     g starts hears_it -> absurd claim g
+      | claim me r give_up      g starts hears_it -> absurd claim g
 
 let makes_checked :
   ∀ {s : type 0} (waits : s -> s -> type 0)
@@ -302,238 +180,107 @@ let makes_checked :
     ∀ (r : role) (i : instruction) ->
     does waits starts writes checks w i a b -> gives (role_of w) i (checked r) = true ->
     either (hears (role_of w) i (checked r) = true) (role_inside vouched r b) := opaque
-      | {s : type 0} (waits : s -> s -> type 0)
-        (starts writes checks : process -> s -> s -> type 0)
-        (vouched : process -> s -> type 0) (w : process) (a b : s)
-        (seen : checks w a b -> vouched w b) (r : role) (i : instruction) ->
-          elim (
-            | (i : instruction) ->
-              does waits starts writes checks w i a b ->
-                gives (role_of w) i (checked r) = true ->
-                either (
-                  hears (role_of w) i (checked r) = true
-                ) (role_inside vouched r b)
-          ) (
-            | (d : starts w a b) ->
-              absurd (
-                either (
-                  hears (role_of w) spawn (checked r) = true
-                ) (role_inside vouched r b)
+      | waits starts writes checks vouched w a b seen r i d g ->
+        who_checks (
+          either (hears (role_of w) i (checked r) = true) (role_inside vouched r b)
+        ) (role_of w) r i g (
+          | (same : i = check_name)
+            (it_is : child_is_checked (role_of w) (checked r) = true) ->
+              right (
+                look_vouches vouched w b (
+                  seen (
+                    carry (
+                      | (i : instruction) -> does waits starts writes checks w i a b
+                    ) same d
+                  )
+                ) r it_is
               )
-          ) (
-            | (d : waits a b) ->
-              absurd (
-                either (
-                  hears (role_of w) write_maps (checked r) = true
-                ) (role_inside vouched r b)
-              )
-          ) (
-            | (d : waits a b) ->
-              absurd (
-                either (
-                  hears (role_of w) hear_ready (checked r) = true
-                ) (role_inside vouched r b)
-              )
-          ) (
-            | (d : waits a b) ->
-              absurd (
-                either (
-                  hears (role_of w) publish (checked r) = true
-                ) (role_inside vouched r b)
-              )
-          ) (
-            | (d : waits a b) ->
-              absurd (
-                either (
-                  hears (role_of w) kill_child (checked r) = true
-                ) (role_inside vouched r b)
-              )
-          ) (
-            | (d : waits a b) ->
-              absurd (
-                either (
-                  hears (role_of w) hear_born (checked r) = true
-                ) (role_inside vouched r b)
-              )
-          ) (
-            | (d : waits a b) ->
-              absurd (
-                either (
-                  hears (role_of w) hear_mapped (checked r) = true
-                ) (role_inside vouched r b)
-              )
-          ) (| (d : checks w a b) -> look_vouches vouched w b (seen d) r) (
-            | (d : writes w a b) ->
-              absurd (
-                either (
-                  hears (role_of w) set_name (checked r) = true
-                ) (role_inside vouched r b)
-              )
-          ) (
-            | (d : waits a b) ->
-              absurd (
-                either (
-                  hears (role_of w) say_ready (checked r) = true
-                ) (role_inside vouched r b)
-              )
-          ) (
-            | (d : waits a b) ->
-              absurd (
-                either (
-                  hears (role_of w) hear_published (checked r) = true
-                ) (role_inside vouched r b)
-              )
-          ) (
-            | (d : waits a b) ->
-              absurd (
-                either (
-                  hears (role_of w) take_permit (checked r) = true
-                ) (role_inside vouched r b)
-              )
-          ) (
-            | (d : waits a b) ->
-              absurd (
-                either (
-                  hears (role_of w) lock_down (checked r) = true
-                ) (role_inside vouched r b)
-              )
-          ) (
-            | (d : waits a b) ->
-              absurd (
-                either (
-                  hears (role_of w) run (checked r) = true
-                ) (role_inside vouched r b)
-              )
-          ) (
-            | (d : waits a b) ->
-              absurd (
-                either (
-                  hears (role_of w) find_child (checked r) = true
-                ) (role_inside vouched r b)
-              )
-          ) (
-            | (d : waits a b) ->
-              absurd (
-                either (
-                  hears (role_of w) claim_permit (checked r) = true
-                ) (role_inside vouched r b)
-              )
-          ) (
-            | (d : waits a b) ->
-              absurd (
-                either (
-                  hears (role_of w) send_permit (checked r) = true
-                ) (role_inside vouched r b)
-              )
-          ) (
-            | (d : waits a b) ->
-              absurd (
-                either (
-                  hears (role_of w) hear_run (checked r) = true
-                ) (role_inside vouched r b)
-              )
-          ) (
-            | (d : waits a b) ->
-              absurd (
-                either (
-                  hears (role_of w) give_up (checked r) = true
-                ) (role_inside vouched r b)
-              )
-          ) i
+        )
+
+let who_checks :
+  ∀ (claim : type 0) (me r : role) (i : instruction) ->
+    gives me i (checked r) = true ->
+    (i = check_name -> child_is_checked me (checked r) = true -> claim) -> claim :=
+  opaque
+    | claim me r spawn       g looks    -> absurd claim g
+    | claim me r write_maps  g looks    -> absurd claim g
+    | claim me r hear_ready  g looks    -> absurd claim g
+    | claim me r publish     g looks    -> absurd claim g
+    | claim me r kill_child  g looks    -> absurd claim g
+    | claim me r hear_born   g looks    -> absurd claim g
+    | claim me r hear_mapped g looks    -> absurd claim g
+    | claim me r check_name  g looks    -> looks refl g
+    | claim me r set_name    g looks    -> absurd claim g
+    | claim me r say_ready   g looks    -> absurd claim g
+    | claim me r hear_published g looks -> absurd claim g
+    | claim me r take_permit    g looks -> absurd claim g
+    | claim me r lock_down      g looks -> absurd claim g
+    | claim me r run g looks            -> absurd claim g
+    | claim me r find_child g looks     -> absurd claim g
+    | claim me r claim_permit g looks   -> absurd claim g
+    | claim me r send_permit  g looks   -> absurd claim g
+    | claim me r hear_run     g looks   -> absurd claim g
+    | claim me r give_up      g looks   -> absurd claim g
 
 let look_vouches :
   ∀ {s : type 0} (vouched : process -> s -> type 0) (w : process) (b : s) ->
     vouched w b ->
     ∀ (r : role) ->
-    child_is_checked (role_of w) (checked r) = true ->
-    either (
-      hears (role_of w) check_name (checked r) = true
-    ) (role_inside vouched r b) :=
-  opaque
-    | {s : type 0} (vouched : process -> s -> type 0) (w : process) (b : s) ->
-      elim (
-        | (w : process) ->
-          vouched w b ->
-            ∀ (r : role) ->
-            child_is_checked (role_of w) (checked r) = true ->
-            either (
-              hears (role_of w) check_name (checked r) = true
-            ) (role_inside vouched r b)
-      ) (
-        | (h : vouched creator_process b) (r : role) ->
-          absurd (
-            either (
-              hears creator check_name (checked r) = true
-            ) (role_inside vouched r b)
-          )
-      ) (
-        | (h : vouched child_process b) (r : role) (g : same_role child r = true) ->
-          right (only_child (| (r : role) -> role_inside vouched r b) h r g)
-      ) (
-        | (k : nat) (h : vouched (starter_process k) b) (r : role) ->
-          absurd (
-            either (
-              hears starter check_name (checked r) = true
-            ) (role_inside vouched r b)
-          )
-      ) w
+    child_is_checked (role_of w) (checked r) = true -> role_inside vouched r b := opaque
+      | vouched child_process b h r g   ->
+        only_child (| (r : role) -> role_inside vouched r b) h r g
+      | vouched creator_process b _ r g -> absurd (role_inside vouched r b) g
+      | vouched (starter_process _) b _ r g -> absurd (role_inside vouched r b) g
 
 let no_look_confines :
-  ∀ (me r : role) (claim : type 0) ->
-    child_is_checked me (confined r) = true -> claim := opaque
-      | me r claim ->
-        elim (
-          | (me : role) -> child_is_checked me (confined r) = true -> claim
-        ) (absurd claim) (absurd claim) (absurd claim) me
+  ∀ (me r : role) -> child_is_checked me (confined r) = true -> false = true := opaque
+    | creator _ g -> g
+    | child _ g   -> g
+    | starter _ g -> g
 
 let only_child :
   ∀ (claim : role -> type 0) ->
     claim child -> ∀ (r : role) -> same_role child r = true -> claim r := opaque
-      | claim h r ->
-        elim (
-          | (r : role) -> same_role child r = true -> claim r
-        ) (absurd (claim creator)) (
-          | (same : true = true) -> h
-        ) (absurd (claim starter)) r
+      | _ h child _        -> h
+      | claim _ creator no -> absurd (claim creator) no
+      | claim _ starter no -> absurd (claim starter) no
 
 let told_is_given :
   ∀ (me : role) (i : instruction) (f : fact) ->
     tells me i f = true -> gives me i f = true := opaque
-      | me i f ->
-        elim (
-          | (i : instruction) -> tells me i f = true -> gives me i f = true
-        ) (| (h : tells me spawn f = true) -> h) (
-          | (h : tells me write_maps f = true) -> h
-        ) (
-          nothing_told f (gives me hear_ready f = true)
-        ) (| (h : tells me publish f = true) -> h) (
-          nothing_told f (gives me kill_child f = true)
-        ) (nothing_told f (gives me hear_born f = true)) (
-          nothing_told f (gives me hear_mapped f = true)
-        ) (
-          nothing_told f (gives me check_name f = true)
-        ) (
-          nothing_told f (gives me set_name f = true)
-        ) (| (h : tells me say_ready f = true) -> h) (
-          nothing_told f (gives me hear_published f = true)
-        ) (
-          nothing_told f (gives me take_permit f = true)
-        ) (
-          nothing_told f (gives me lock_down f = true)
-        ) (nothing_told f (gives me run f = true)) (
-          nothing_told f (gives me find_child f = true)
-        ) (
-          nothing_told f (gives me claim_permit f = true)
-        ) (
-          nothing_told f (gives me send_permit f = true)
-        ) (
-          nothing_told f (gives me hear_run f = true)
-        ) (nothing_told f (gives me give_up f = true)) i
+      | _ spawn f h           -> h
+      | _ write_maps f h      -> h
+      | me hear_ready f h     -> nothing_told (gives me hear_ready f = true) f h
+      | _ publish f h         -> h
+      | me kill_child  f h    -> nothing_told (gives me kill_child  f = true) f h
+      | me hear_born   f h    -> nothing_told (gives me hear_born   f = true) f h
+      | me hear_mapped f h    -> nothing_told (gives me hear_mapped f = true) f h
+      | me check_name  f h    -> nothing_told (gives me check_name  f = true) f h
+      | me set_name    f h    -> nothing_told (gives me set_name    f = true) f h
+      | _ say_ready f h       -> h
+      | me hear_published f h -> nothing_told (gives me hear_published f = true) f h
+      | me take_permit    f h -> nothing_told (gives me take_permit    f = true) f h
+      | me lock_down      f h -> nothing_told (gives me lock_down      f = true) f h
+      | me run f h            -> nothing_told (gives me run f = true) f h
+      | me find_child f h     -> nothing_told (gives me find_child f = true) f h
+      | me claim_permit f h   -> nothing_told (gives me claim_permit f = true) f h
+      | me send_permit  f h   -> nothing_told (gives me send_permit  f = true) f h
+      | me hear_run     f h   -> nothing_told (gives me hear_run     f = true) f h
+      | me give_up      f h   -> nothing_told (gives me give_up      f = true) f h
 
-let nothing_told : ∀ (f : fact) (claim : type 0) -> nothing f = true -> claim := opaque
-  | f claim ->
-    elim (
-      | (f : fact) -> nothing f = true -> claim
-    ) (| (r : role) -> absurd claim) (| (r : role) -> absurd claim) (
-      | (r : role) -> absurd claim
-    ) (absurd claim) (absurd claim) (absurd claim) (absurd claim) f
+let nothing_told : ∀ (claim : type 0) (f : fact) -> nothing f = true -> claim := opaque
+  | claim (confined _) no -> absurd claim no
+  | claim (locked   _) no -> absurd claim no
+  | claim (checked  _) no -> absurd claim no
+  | claim mapped    no    -> absurd claim no
+  | claim ready     no    -> absurd claim no
+  | claim published no    -> absurd claim no
+  | claim found     no    -> absurd claim no
+
+let role_stays :
+  ∀ {s : type 0} (inside : process -> s -> type 0) (a b : s) ->
+    (∀ (w : process) -> inside w a -> inside w b) ->
+    ∀ (r : role) -> role_inside inside r a -> role_inside inside r b := opaque
+      | _ _ _ stays creator h -> stays creator_process h
+      | _ _ _ stays child h   -> stays child_process   h
+      | _ _ _ _ starter h     -> h

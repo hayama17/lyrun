@@ -11,7 +11,7 @@ let env.package.(
   model.history.(at_start, call_transition, syscall_transition, reachable),
   model.objects.(name, task, task_id),
   model.runtime.(
-    alone, call, child, ends, goes_on, launch, program, runs, runs_by, separate, stop
+    alone, call, child, ends, goes_on, launch, program, runs, runs_by, separate, stop,
   ),
   model.state.(linux_state),
   model.syscalls.(clone, sethostname, success, syscall, unshare),

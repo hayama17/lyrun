@@ -1,7 +1,7 @@
 // Programs that are checked one by one stay correct together, whatever the order.
 let env.core.(
-  bool.(bool, false, true),
-  proof.(elim, refl),
+  bool.(true),
+  proof.(elim),
   universe.(type),
 )
 

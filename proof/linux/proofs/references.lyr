@@ -11,10 +11,10 @@ let env.package.(
     user_namespace_id,
   ),
   model.state.(
-    alive, task_entry_is_active, linux_state, object_id, id_used, directly_references,
+    alive, directly_references, id_used, linux_state, object_id, task_entry_is_active,
     the_file_table, the_namespace, the_open_file, the_task, the_user_namespace,
   ),
-  model.table.(holds_if_present, has_entry, option, some),
+  model.table.(has_entry, holds_if_present, none, option, some),
   model.well_formed.(
     file_table_within, life_within, namespace_within, open_file_within,
     references_stay_in, target_within, user_namespace_within, well_formed,
@@ -29,8 +29,11 @@ let {pub} by_object :
     (∀ (f : file_table_id) -> claim (the_file_table f)) ->
     (∀ (f : open_file_id) -> claim (the_open_file f)) -> ∀ (o : object_id) -> claim o :=
   opaque
-    | claim tasks namespaces users tables files o ->
-      elim (| (o : object_id) -> claim o) tasks namespaces users tables files o
+    | _ tasks _ _ _ _ (the_task x)           -> tasks x
+    | _ _ namespaces _ _ _ (the_namespace x) -> namespaces x
+    | _ _ _ users _ _ (the_user_namespace x) -> users x
+    | _ _ _ _ tables _ (the_file_table x)    -> tables x
+    | _ _ _ _ _ files (the_open_file x)      -> files x
 
 // directly_references and references_stay_in agree: a set that holds what a refers to
 // holds each b.
@@ -121,12 +124,8 @@ let {pub} alive_implies_id_used :
 let in_use :
   ∀ (entry : option task_entry) -> task_entry_is_active entry -> has_entry entry :=
   opaque
-    | entry ->
-      elim (
-        | (entry : option task_entry) -> task_entry_is_active entry -> has_entry entry
-      ) (| (h : 1 ≤ 0) -> h) (
-        | (life : task_entry) (runs : task_entry_is_active (some life)) -> refl
-      ) entry
+    | none        -> (| (h : 1 ≤ 0) -> h)
+    | (some life) -> (| (runs : task_entry_is_active (some life)) -> refl)
 
 // An identity that is not in use refers to nothing.
 let {pub} nothing_leads_nowhere :
@@ -151,10 +150,5 @@ let {pub} nothing_leads_nowhere :
 let if_used :
   ∀ {a : type 0} (claim : a -> type 0) (x : option a) ->
     (has_entry x -> holds_if_present claim x) -> holds_if_present claim x := opaque
-      | {a : type 0} (claim : a -> type 0) (x : option a) ->
-        elim (
-          | (x : option a) ->
-            (has_entry x -> holds_if_present claim x) -> holds_if_present claim x
-        ) (| (h : 1 ≤ 0 -> 0 = 0) -> refl) (
-          | (v : a) (h : 0 = 0 -> claim v) -> h refl
-        ) x
+      | _ none         -> (| (h : 1 ≤ 0 -> 0 = 0) -> refl)
+      | claim (some v) -> (| (h : 0 = 0 -> claim v) -> h refl)

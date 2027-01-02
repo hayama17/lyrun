@@ -28,6 +28,6 @@ let {pub} transition_preserves_well_formed :
                 one_tree_after now later r.operations same (
                   keeps_the_tree (id_used later) now r kept h
                 ) h
-              ).at_most_one_initial_namespace
+              ).at_most_one_initial_namespace,
             )
         ) move

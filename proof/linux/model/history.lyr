@@ -16,15 +16,11 @@ let {pub} reachable : linux_state -> linux_state -> type 0 :=
 let {pub} reflexive_transitive_closure :=
   | (link : linux_state -> linux_state -> type 0) (start : linux_state)
     : (linux_state -> type 0) -> (
-      | at_start {
-        now : linux_state
-      } (start = now) : reflexive_transitive_closure link start now
-      | then     {
-        now later : linux_state
-      } (
-        reflexive_transitive_closure link start now,
-        link now later
-      ) : reflexive_transitive_closure link start later
+      | at_start {now : linux_state} (start = now) :
+        reflexive_transitive_closure link start now
+      | then {now later : linux_state}
+        (reflexive_transitive_closure link start now, link now later) :
+        reflexive_transitive_closure link start later
     )
 
 // Some task makes some call, and that leads from now to later.
@@ -37,7 +33,7 @@ let {pub} transition_from_evaluator :
     type 0 :=
   | go do now later -> (
     t   : task_id,
-    did : task_transition_from_evaluator go do t now later
+    did : task_transition_from_evaluator go do t now later,
   )
 
 // The task makes some call, and that leads from now to later.
@@ -51,7 +47,7 @@ let {pub} task_transition_from_evaluator :
   | go do t now later -> (
     call    : syscall,
     outcome : syscall_outcome,
-    did     : call_transition_from_evaluator go do t call outcome now later
+    did     : call_transition_from_evaluator go do t call outcome now later,
   )
 
 // The task makes this call in some environment, gets this answer, and that leads from now

@@ -1,9 +1,9 @@
 // An identity that is in use stays in use.
-let env.core.(proof.(elim, refl), universe.(type))
+let env.core.(proof.(refl), universe.(type))
 
 let env.std.(
   proof.path.(symm),
-  proof.set.(decision, of_decision),
+  proof.set.(decision, no, of_decision, yes),
   proof.truth.(carry),
 )
 
@@ -14,7 +14,11 @@ let env.package.(
     open_file_id, task_decided, task_id, task_entry, task_object, user_namespace,
     user_namespace_id, userns_decided,
   ),
-  model.operations.(apply_operation, apply_operations, operation, operation_sequence),
+  model.operations.(
+    apply_operation, apply_operations, change_task, create_file_table, create_namespace,
+    create_open_file, create_user_namespace, finish_task, operation, operation_sequence,
+    start_task, write_file_table, write_namespace, write_uid_map,
+  ),
   model.state.(
     linux_state, object_id, id_used, the_file_table, the_namespace, the_open_file,
     the_task, the_user_namespace,
@@ -249,27 +253,16 @@ let one_creates_in_more :
   ∀ (set more : object_id -> type 0) ->
     (∀ (o : object_id) -> set o -> more o) ->
     ∀ (op : operation) -> creates_within set op -> creates_within more op := opaque
-      | set more wider op ->
-        elim (
-          | (op : operation) -> creates_within set op -> creates_within more op
-        ) (
-          | (m : (t : task_id, o : task_object)) -> wider (the_task m.t)
-        ) (
-          | (m : (t : task_id, o : task_object)) (h : 0 = 0) -> h
-        ) (| (t : task_id) (h : 0 = 0) -> h) (
-          | (m : (k : namespace_kind, n : namespace_id k, o : namespace k)) ->
-            wider (the_namespace (k := m.k, n := m.n))
-        ) (
-          | (m : (k : namespace_kind, n : namespace_id k, o : namespace k))
-            (h : 0 = 0) -> h
-        ) (
-          | (m : (u : user_namespace_id, o : user_namespace)) ->
-            wider (the_user_namespace m.u)
-        ) (
-          | (m : (f : file_table_id, o : file_table)) -> wider (the_file_table m.f)
-        ) (| (m : (f : file_table_id, o : file_table)) (h : 0 = 0) -> h) (
-          | (m : (f : open_file_id, o : open_file)) -> wider (the_open_file m.f)
-        ) (| (m : (u : user_namespace_id, map : uid_map)) (h : 0 = 0) -> h) op
+      | _ _ wider (start_task m)       -> wider (the_task m.t)
+      | _ _ _ (change_task _)          -> (| (h : 0 = 0) -> h)
+      | _ _ _ (finish_task _)          -> (| (h : 0 = 0) -> h)
+      | _ _ wider (create_namespace m) -> wider (the_namespace (k := m.k, n := m.n))
+      | _ _ _ (write_namespace _)      -> (| (h : 0 = 0) -> h)
+      | _ _ wider (create_user_namespace m) -> wider (the_user_namespace m.u)
+      | _ _ wider (create_file_table m)     -> wider (the_file_table     m.f)
+      | _ _ _ (write_file_table _)          -> (| (h : 0 = 0) -> h)
+      | _ _ wider (create_open_file m)      -> wider (the_open_file m.f)
+      | _ _ _ (write_uid_map _)             -> (| (h : 0 = 0) -> h)
 
 let one_created_is_there :
   ∀ (op : operation) (now : linux_state) ->
@@ -308,28 +301,15 @@ let here_of_kind :
   ∀ (tables : ∀ (k : namespace_kind) -> namespace_id k -> option (namespace k))
       (k : namespace_kind) (n : namespace_id k) (new : namespace k) ->
     has_entry (put_of_kind tables k n new k n) := opaque
-      | tables k n new ->
-        elim (
-          | (d : decision (k = k)) ->
-            has_entry (
-              elim (
-                | (d : decision (k = k)) -> namespace_id k -> option (namespace k)
-              ) (
-                | (same : k = k) ->
-                  as_kind same (put (ns_decided k) (tables k) n (some new))
-              ) (| (other : k = k -> 1 ≤ 0) -> tables k) d n
-            )
-        ) (
-          | (same : k = k) ->
-            carry (
-              | (q : k = k) ->
-                has_entry (as_kind q (put (ns_decided k) (tables k) n (some new)) n)
-            ) (
-              of_decision kind_decided k k refl same
-            ) (here (ns_decided k) (tables k) n new)
-        ) (
-          | (other : k = k -> 1 ≤ 0) -> impossible (has_entry (tables k n)) (other refl)
-        ) (kind_decided k k)
+      | tables k n new -> match kind_decided k k with
+        | yes same ->
+          carry (
+            | (q : k = k) ->
+              has_entry (as_kind q (put (ns_decided k) (tables k) n (some new)) n)
+          ) (
+            of_decision kind_decided k k refl same
+          ) (here (ns_decided k) (tables k) n new)
+        | no other -> impossible (has_entry (tables k n)) (other refl)
 
 let {pub} with_life : linux_state -> task_id -> task_entry -> linux_state :=
   | now t life -> (

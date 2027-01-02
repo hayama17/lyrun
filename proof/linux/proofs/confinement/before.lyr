@@ -7,7 +7,7 @@ let env.package.(
   model.container.(at_root, one_below, under),
   model.objects.(namespace_kind, namespace, user_namespace, user_namespace_id),
   model.state.(linux_state, the_user_namespace, id_used),
-  model.table.(holds_if_present, has_entry, option, some, there_and, impossible),
+  model.table.(has_entry, holds_if_present, impossible, none, option, some, there_and),
   model.well_formed.(well_formed),
   proofs.confinement.later.(kept, owned_by),
   proofs.table.(there_and_more),
@@ -30,52 +30,33 @@ let {pub} outside_if_kept :
       | (o : namespace k) -> under later root o.owner_user_namespace_id -> 1 ≤ 0
     ) y :=
   opaque
-    | start later root k h same x y ->
-      elim (
-        | (x : option (namespace k)) ->
-          holds_if_present (
-            | (o : namespace k) ->
-              id_used start (the_user_namespace o.owner_user_namespace_id)
-          ) x ->
-            (∀ (u : user_namespace_id) -> owned_by k u x -> owned_by k u y) ->
-            there_and (
-              | (o : namespace k) -> under start root o.owner_user_namespace_id -> 1 ≤ 0
-            ) x ->
+    | _ later root k _ _ none y -> (
+      | (there : 0 = 0) (keep : ∀ (u : user_namespace_id) -> 1 ≤ 0 -> owned_by k u y)
+        (out : 1 ≤ 0) ->
+          impossible (
             there_and (
               | (o : namespace k) -> under later root o.owner_user_namespace_id -> 1 ≤ 0
             ) y
-      ) (
-        | (there : 0 = 0) (keep : ∀ (u : user_namespace_id) -> 1 ≤ 0 -> owned_by k u y)
-          (out : 1 ≤ 0) ->
-            impossible (
-              there_and (
-                | (o : namespace k) ->
-                  under later root o.owner_user_namespace_id -> 1 ≤ 0
-              ) y
-            ) out
-      ) (
-        | (o : namespace k)
-          (there : has_entry (start.user_namespaces o.owner_user_namespace_id)) (
-            keep :
-              ∀ (u : user_namespace_id) ->
-                o.owner_user_namespace_id = u -> owned_by k u y
-          ) (out : under start root o.owner_user_namespace_id -> 1 ≤ 0) ->
-            there_and_more (
-              | (p : namespace k) ->
-                p.owner_user_namespace_id = o.owner_user_namespace_id
-            ) (
-              | (p : namespace k) -> under later root p.owner_user_namespace_id -> 1 ≤ 0
-            ) (
-              | (p : namespace k)
-                (q : p.owner_user_namespace_id = o.owner_user_namespace_id)
-                (below : under later root p.owner_user_namespace_id) ->
-                  out (
-                    under_before start later root h same o.owner_user_namespace_id (
-                      carry (under later root) q below
-                    ) there
-                  )
-            ) y (keep o.owner_user_namespace_id refl)
-      ) x
+          ) out
+    )
+    | start later root k h same (some o) y -> (
+      | (there : has_entry (start.user_namespaces o.owner_user_namespace_id)) (
+        keep :
+          ∀ (u : user_namespace_id) -> o.owner_user_namespace_id = u -> owned_by k u y
+      ) (out : under start root o.owner_user_namespace_id -> 1 ≤ 0) ->
+        there_and_more (
+          | (p : namespace k) -> p.owner_user_namespace_id = o.owner_user_namespace_id
+        ) (| (p : namespace k) -> under later root p.owner_user_namespace_id -> 1 ≤ 0) (
+          | (p : namespace k)
+            (q : p.owner_user_namespace_id = o.owner_user_namespace_id)
+            (below : under later root p.owner_user_namespace_id) ->
+              out (
+                under_before start later root h same o.owner_user_namespace_id (
+                  carry (under later root) q below
+                ) there
+              )
+        ) y (keep o.owner_user_namespace_id refl)
+    )
 
 // Nothing new goes between two user namespaces that are there.
 let {pub} under_before :

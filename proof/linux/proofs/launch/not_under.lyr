@@ -6,10 +6,10 @@ let env.std.(proof.path.(symm), proof.truth.(carry))
 let env.package.(
   model.container.(under),
   model.objects.(
-    namespace_kind, namespace, namespace_id, user_namespace, user_namespace_id
+    namespace_kind, namespace, namespace_id, user_namespace, user_namespace_id,
   ),
   model.state.(linux_state, id_used, the_namespace, the_user_namespace, id_unused),
-  model.table.(holds_if_present, has_entry, option, some, there_and),
+  model.table.(has_entry, holds_if_present, none, option, some, there_and),
   model.well_formed.(well_formed),
   proofs.confinement.history.(parent_is_there),
   proofs.confinement.outside.(outside),
@@ -41,23 +41,13 @@ let if_owner_is_there :
       | (o : namespace k) -> under now root o.owner_user_namespace_id -> 1 ≤ 0
     ) e :=
   opaque
-    | now h root new k e ->
-      elim (
-        | (e : option (namespace k)) ->
-          has_entry e ->
-            holds_if_present (
-              | (o : namespace k) ->
-                id_used now (the_user_namespace o.owner_user_namespace_id)
-            ) e ->
-            there_and (
-              | (o : namespace k) -> under now root o.owner_user_namespace_id -> 1 ≤ 0
-            ) e
-      ) (| (none : 1 ≤ 0) (q : 0 = 0) -> none) (
-        | (o : namespace k) (yes : 0 = 0)
-          (owner : has_entry (now.user_namespaces o.owner_user_namespace_id))
-          (below : under now root o.owner_user_namespace_id) ->
-            new (root_is_there now root h o.owner_user_namespace_id below owner)
-      ) e
+    | _ _ _ _ _ none -> (| (none : 1 ≤ 0) (q : 0 = 0) -> none)
+    | now h root new _ (some o) -> (
+      | (yes : 0 = 0)
+        (owner : has_entry (now.user_namespaces o.owner_user_namespace_id))
+        (below : under now root o.owner_user_namespace_id) ->
+          new (root_is_there now root h o.owner_user_namespace_id below owner)
+    )
 
 let root_is_there :
   ∀ (now : linux_state) (root : user_namespace_id) ->

@@ -1,6 +1,6 @@
 // What a system call does, as a list of operations. The state afterwards is what they make
 // of the state before.
-let env.core.(proof.(elim), universe.(type))
+let env.core.universe.(type)
 
 let env.package.(
   model.objects.(
@@ -38,34 +38,18 @@ let {pub} operation_sequence : type 0 := (
 )
 
 let {pub} apply_operation : linux_state -> operation -> linux_state :=
-  | now op ->
-    elim (| (op : operation) -> linux_state) (
-      | (m : (t : task_id, o : task_object)) -> put_task now m.t m.o
-    ) (
-      | (m : (t : task_id, o : task_object)) -> put_task now m.t m.o
-    ) (| (t : task_id) -> mark_task_finished now t) (
-      | (m : (k : namespace_kind, n : namespace_id k, o : namespace k)) ->
-        put_namespace now m.k m.n m.o
-    ) (
-      | (m : (k : namespace_kind, n : namespace_id k, o : namespace k)) ->
-        put_namespace now m.k m.n m.o
-    ) (
-      | (m : (u : user_namespace_id, o : user_namespace)) ->
-        put_user_namespace now m.u m.o
-    ) (| (m : (f : file_table_id, o : file_table)) -> put_file_table now m.f m.o) (
-      | (m : (f : file_table_id, o : file_table)) -> put_file_table now m.f m.o
-    ) (| (m : (f : open_file_id, o : open_file)) -> put_open_file now m.f m.o) (
-      | (m : (u : user_namespace_id, map : uid_map)) -> put_uid_map now m.u m.map
-    ) op
+  | now (start_task       m)      -> put_task now m.t m.o
+  | now (change_task      m)      -> put_task now m.t m.o
+  | now (finish_task      t)      -> mark_task_finished now t
+  | now (create_namespace m)      -> put_namespace now m.k m.n m.o
+  | now (write_namespace  m)      -> put_namespace now m.k m.n m.o
+  | now (create_user_namespace m) -> put_user_namespace now m.u m.o
+  | now (create_file_table     m) -> put_file_table     now m.f m.o
+  | now (write_file_table      m) -> put_file_table     now m.f m.o
+  | now (create_open_file      m) -> put_open_file      now m.f m.o
+  | now (write_uid_map         m) -> put_uid_map        now m.u m.map
 
 let {pub} apply_operations : linux_state -> operation_sequence -> linux_state :=
-  | now ops ->
-    elim (
-      | (ops : operation_sequence) -> linux_state -> linux_state
-    ) (| (now : linux_state) -> now) (
-      | (op : operation) (now : linux_state) -> apply_operation now op
-    ) (
-      | (m : (operation_sequence, operation_sequence))
-        (before after : linux_state -> linux_state) (now : linux_state) ->
-          after (before now)
-    ) ops now
+  | now nothing  -> now
+  | now (one op) -> apply_operation now op
+  | now (sequence (first, then)) -> apply_operations (apply_operations now first) then

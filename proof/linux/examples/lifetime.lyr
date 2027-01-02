@@ -12,29 +12,29 @@ let env.package.(
   examples.booted_proof.(booted_is_well_formed, one_descriptor_within),
   examples.sharing.(leading_to, second_entry, two_descriptors),
   model.objects.(
-    active, file_descriptor, descriptor_entry, fd, fd_decided, file, file_decided,
-    file_table, file_table_id, files, finished, namespace_kind, name, namespace,
-    namespace_id, ns, open_file_id, other_file, task, task_decided, task_id,
-    user_namespace, user_namespace_id, userns, uts
+    active, descriptor_entry, fd, fd_decided, file, file_decided, file_descriptor,
+    file_table, file_table_id, files, finished, name, namespace, namespace_id,
+    namespace_kind, network, ns, open_file_id, other_file, task, task_decided, task_id,
+    user_namespace, user_namespace_id, userns, uts,
   ),
   model.state.(
-    alive, descriptor_names_file, file_opens_namespace, held, task_entry_is_active,
-    linux_state, object_id, id_used, running, task_has_file_table, task_in_namespace,
-    the_namespace, the_open_file, the_task
+    alive, descriptor_names_file, file_opens_namespace, held, id_used, linux_state,
+    object_id, running, task_entry_is_active, task_has_file_table, task_in_namespace,
+    the_namespace, the_open_file, the_task,
   ),
-  model.table.(holds_if_present, impossible, has_entry, none, some),
+  model.table.(holds_if_present, impossible, none, some),
   model.updates.(
-    mark_task_finished, put_file_table, put_namespace, put_open_file, put_task
+    mark_task_finished, put_file_table, put_namespace, put_open_file, put_task,
   ),
   model.well_formed.(
     file_table_within, life_within, namespace_within, open_file_within,
-    references_stay_in, user_namespace_within, well_formed
+    references_stay_in, user_namespace_within, well_formed,
   ),
   proofs.references.(by_object, living_are_in),
   proofs.table.(at_put, at_put_or_other, whatever_is_there),
   proofs.updates.(
     end_task_fits, put_file_table_fits, put_namespace_fits, put_open_file_fits,
-    put_task_fits
+    put_task_fits,
   ),
 )
 
@@ -45,12 +45,13 @@ let {pub} state_with_second_uts_task : linux_state := put_task with_second_uts (
 
 let with_second_uts : linux_state := put_namespace booted uts (ns 1) (
   owner_user_namespace_id := userns 0,
-  content                 := name 1
+  content                 := name 1,
 )
 
-let second_namespaces : ∀ (k : namespace_kind) -> namespace_id k := elim (
-  | (k : namespace_kind) -> namespace_id k
-) (ns 1) (ns 0)
+let second_namespaces : ∀ (k : namespace_kind) -> namespace_id k := (
+  | uts     -> ns 1
+  | network -> ns 0
+)
 
 let {pub} state_after_second_task_exit : linux_state :=
   mark_task_finished state_with_second_uts_task (task 1)
@@ -59,15 +60,15 @@ let {pub} contained_is_well_formed : well_formed state_with_second_uts_task :=
   put_task_fits with_second_uts (task 1) (holding_table (files 0) second_namespaces) (
     put_namespace_fits booted uts (ns 1) (
       owner_user_namespace_id := userns 0,
-      content                 := name 1
+      content                 := name 1,
     ) booted_is_well_formed refl
   ) (
-    namespaces := elim (
-      | (k : namespace_kind) ->
-        has_entry (with_second_uts.namespaces k (second_namespaces k))
-    ) refl refl,
+    namespaces := (
+      | uts     -> refl
+      | network -> refl
+    ),
     user_namespace := refl,
-    file_table     := refl
+    file_table     := refl,
   )
 
 let {pub} ended_is_well_formed : well_formed state_after_second_task_exit :=
@@ -77,11 +78,11 @@ let {pub} ended_is_well_formed : well_formed state_after_second_task_exit :=
 let {pub} ended_is_not_unused :
   (
     used   : state_after_second_task_exit.tasks (task 1) = some finished,
-    unused : state_after_second_task_exit.tasks (task 2) = none
+    unused : state_after_second_task_exit.tasks (task 2) = none,
   ) :=
   (
     used   := refl,
-    unused := refl
+    unused := refl,
   )
 
 let second_uts : object_id := the_namespace (k := uts, n := ns 1)
@@ -91,7 +92,7 @@ let {pub} namespace_lives_with_its_task : alive state_with_second_uts_task secon
     running_task state_with_second_uts_task (task 1) refl,
     task_in_namespace {now := state_with_second_uts_task} {t := task 1} {
       o := holding_table (files 0) second_namespaces
-    } {k := uts} refl
+    } {k := uts} refl,
   )
 
 let running_task :
@@ -110,12 +111,8 @@ let {pub} namespace_ends_with_its_task :
 
 // Everything but the namespaces with a number above 0.
 let survivors : object_id -> type 0 :=
-  | o ->
-    elim (| (o : object_id) -> type 0) (| (t : task_id) -> 0 = 0) (
-      | (m : (k : namespace_kind, n : namespace_id k)) -> is_first m.k m.n
-    ) (
-      | (u : user_namespace_id) -> 0 = 0
-    ) (| (f : file_table_id) -> 0 = 0) (| (f : open_file_id) -> 0 = 0) o
+  | (the_namespace m) -> is_first m.k m.n
+  | _                 -> 0 = 0
 
 let is_first : ∀ (k : namespace_kind) -> namespace_id k -> type 0 :=
   | k ->
@@ -201,7 +198,7 @@ let first_task_survives :
           namespaces :=
             | (k : namespace_kind) -> refl,
           user_namespace := refl,
-          file_table     := refl
+          file_table     := refl,
         )
       ) refl
 
@@ -219,12 +216,12 @@ let {pub} descriptor_keeps_namespace :
   (
     first  : alive state_with_second_uts_task     second_uts,
     second : alive state_with_open_uts_descriptor second_uts,
-    last   : alive state_after_exit_with_uts_descriptor second_uts
+    last   : alive state_after_exit_with_uts_descriptor second_uts,
   ) :=
   (
     first  := namespace_lives_with_its_task,
     second := held_by_descriptor state_with_open_uts_descriptor refl refl refl,
-    last   := held_by_descriptor state_after_exit_with_uts_descriptor refl refl refl
+    last   := held_by_descriptor state_after_exit_with_uts_descriptor refl refl refl,
   )
 
 let held_by_descriptor :
@@ -239,15 +236,15 @@ let held_by_descriptor :
               running_task now (task 0) (carry task_entry_is_active (symm runs) refl),
               task_has_file_table {now := now} {t := task 0} {
                 o := holding_table (files 0) first_namespaces
-              } runs
+              } runs,
             ),
             descriptor_names_file {now := now} {f := files 0} {
               o := two_descriptors
-            } {d := fd 1} {e := second_entry} (table, refl)
+            } {d := fd 1} {e := second_entry} (table, refl),
           ),
           file_opens_namespace {now := now} {f := file 1} {o := leading_to (ns 1)} {
             m := (k := uts, n := ns 1)
-          } (opens, refl)
+          } (opens, refl),
         )
 
 // The same updates in another order, which Linux does not allow: the namespace is opened
@@ -262,12 +259,12 @@ let {pub} raw_updates_can_revive_namespace :
   (
     dead  : alive state_after_second_task_exit second_uts -> 1 ≤ 0,
     again : alive revived second_uts,
-    same  : revived = state_after_exit_with_uts_descriptor
+    same  : revived = state_after_exit_with_uts_descriptor,
   ) :=
   (
     dead  := namespace_ends_with_its_task,
     again := held_by_descriptor revived refl refl refl,
-    same  := refl
+    same  := refl,
   )
 
 let {pub} ended_but_open_is_well_formed :

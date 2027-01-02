@@ -3,7 +3,7 @@
 let env.core.(
   bool.(bool, true),
   num.(nat),
-  proof.(elim, refl),
+  proof.(refl),
   universe.(type),
 )
 
@@ -15,7 +15,7 @@ let env.package.(
   model.objects.(user_id, user_namespace_id),
   model.state.(linux_state),
   model.syscalls.(uid_map_in_the_kernel),
-  model.table.(has_entry, none, option),
+  model.table.(has_entry,    none,     option,  some),
   model.uid_maps.(last_line, uid_line, uid_map, user_of_number),
   proofs.confinement.history.(history_keeps),
   runtime.decisions.users.(is_the_line),
@@ -129,10 +129,8 @@ let {pub} meant_by :
   | now u line n -> looked_up (uid_map_in_the_kernel now u (last_line line)) n
 
 let {pub} looked_up : option uid_map -> nat -> option user_id :=
-  | known n ->
-    elim (
-      | (known : option uid_map) -> option user_id
-    ) none (| (map : uid_map) -> user_of_number map n) known
+  | none _       -> none
+  | (some map) n -> user_of_number map n
 
 // Whatever anybody calls after the look.
 let {pub} a_yes_lasts :

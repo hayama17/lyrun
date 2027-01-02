@@ -1,10 +1,6 @@
 // A task changes its own object alone. Whatever the others call, it is as it was, or it has
 // ended.
-let env.core.(
-  bool.(bool),
-  proof.(elim, refl),
-  universe.(type),
-)
+let env.core.(proof.(refl), universe.(type))
 
 let env.std.proof.(path.(symm, trans), truth.(by_case, carry, either, left, right))
 
@@ -12,16 +8,15 @@ let env.package.(
   model.container.(every_kind),
   model.environment.(environment),
   model.history.(reflexive_transitive_closure, task_transition),
-  model.objects.(
-    active, file_table, file_table_id, finished, namespace, namespace_id,
-    namespace_kind, open_file, open_file_id, task_entry, task_id, task_object,
-    user_namespace, user_namespace_id, userns,
+  model.objects.(active, finished, task_entry, task_id, task_object, userns),
+  model.operations.(
+    apply_operations, change_task, create_file_table, create_namespace,
+    create_open_file, create_user_namespace, finish_task, operation, start_task,
+    write_file_table, write_namespace, write_uid_map,
   ),
-  model.operations.(apply_operations, operation, operation_sequence),
   model.state.(linux_state),
   model.syscalls.(evaluate_syscall, syscall_result),
   model.table.(has_entry, impossible, option, some),
-  model.uid_maps.(uid_map),
   proofs.calls.bounds.(sealed, unseal),
   proofs.confinement.every_call.(a_call_is_lawful),
   proofs.confinement.lawful.(changes_only, is_lawful),
@@ -102,25 +97,19 @@ let not_by_others :
   ∀ (x t : task_id) (claim : option task_entry -> type 0) ->
     (x = t -> 1 ≤ 0) ->
     ∀ (op : operation) -> changes_only t op -> changes_well x claim op := opaque
-      | x t claim other op ->
-        elim (
-          | (op : operation) -> changes_only t op -> changes_well x claim op
-        ) (| (m : (t : task_id, o : task_object)) (h : 0 = 0) -> h) (
-          | (m : (t : task_id, o : task_object)) (its : m.t = t) (same : x = m.t) ->
-            impossible (claim (some (active m.o))) (other (trans same its))
-        ) (| (y : task_id) (h : 0 = 0) -> h) (
-          | (m : (k : namespace_kind, n : namespace_id k, o : namespace k))
-            (h : 0 = 0) -> h
-        ) (
-          | (m : (k : namespace_kind, n : namespace_id k, o : namespace k))
-            (h : 0 = 0) -> h
-        ) (
-          | (m : (u : user_namespace_id, o : user_namespace)) (h : 0 = 0) -> h
-        ) (| (m : (f : file_table_id, o : file_table)) (h : 0 = 0) -> h) (
-          | (m : (f : file_table_id, o : file_table)) (h : 0 = 0) -> h
-        ) (| (m : (f : open_file_id, o : open_file)) (h : 0 = 0) -> h) (
-          | (m : (u : user_namespace_id, map : uid_map)) (h : 0 = 0) -> h
-        ) op
+      | _ _ _ _ (start_task _) -> (| (h : 0 = 0) -> h)
+      | x t claim other (change_task m) -> (
+        | (its : m.t = t) (same : x = m.t) ->
+          impossible (claim (some (active m.o))) (other (trans same its))
+      )
+      | _ _ _ _ (finish_task _)           -> (| (h : 0 = 0) -> h)
+      | _ _ _ _ (create_namespace _)      -> (| (h : 0 = 0) -> h)
+      | _ _ _ _ (write_namespace _)       -> (| (h : 0 = 0) -> h)
+      | _ _ _ _ (create_user_namespace _) -> (| (h : 0 = 0) -> h)
+      | _ _ _ _ (create_file_table _)     -> (| (h : 0 = 0) -> h)
+      | _ _ _ _ (write_file_table _)      -> (| (h : 0 = 0) -> h)
+      | _ _ _ _ (create_open_file _)      -> (| (h : 0 = 0) -> h)
+      | _ _ _ _ (write_uid_map _)         -> (| (h : 0 = 0) -> h)
 
 let is_there :
   ∀ (o : task_object) (e : option task_entry) -> as_it_was o e -> has_entry e := opaque

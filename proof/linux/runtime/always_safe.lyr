@@ -1,5 +1,5 @@
 // The programs are safe on every kernel that follows the three laws in tasks.lyr.
-let env.core.(proof.(elim), universe.(type))
+let env.core.universe.(type)
 
 let env.package.(
   model.objects.(task_id),
@@ -7,8 +7,8 @@ let env.package.(
   runtime.permit.(process),
   runtime.present.(there_is),
   runtime.tasks.(
-    checks_name, confining, goes_on, inside, is_safe, looking, machine, ordinary, safe,
-    sparing, starts_child, writes_name,
+    are_sparing, checks_name, confining, goes_on, inside, is_safe, looking, machine,
+    ordinary, safe, sparing, starts_child, writes_name,
   ),
   runtime.kernel_as_machine.(a_kernel_fits),
 )
@@ -77,20 +77,4 @@ let open_sparing :
         reached start a -> rooted a t -> checked a t -> named t a b -> spares a b
     ) :=
   opaque
-    | {s : type 0} (reached : s -> s -> type 0) (named : task_id -> s -> s -> type 0)
-      (rooted checked : s -> task_id -> type 0) (spares : s -> s -> type 0) (start : s)
-      (h : sparing reached named rooted checked spares start) ->
-        elim (
-          | (h : sparing reached named rooted checked spares start) -> (
-            ∀ (t : task_id) (a b : s) ->
-              reached start a -> rooted a t -> checked a t -> named t a b -> spares a b
-          )
-        ) (
-          | (
-            m : (
-              ∀ (t : task_id) (a b : s) ->
-                reached start a -> rooted a t -> checked a t -> named t a b ->
-                spares a b
-            )
-          ) -> m
-        ) h
+    | _ _ _ _ _ _ (are_sparing m) -> m

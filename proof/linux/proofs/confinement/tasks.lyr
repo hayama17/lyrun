@@ -3,18 +3,22 @@ let env.core.(proof.(elim, refl), universe.(type))
 
 let env.std.(
   proof.path.(symm, trans),
-  proof.set.(decision),
+  proof.set.(no,    yes),
   proof.truth.(carry),
 )
 
 let env.package.(
   model.container.(confined, object_confined),
   model.objects.(
-    active, file_table, file_table_id, finished, namespace_kind, namespace,
-    namespace_id, open_file, open_file_id, task_decided, task_id, task_entry,
+    active, file_table, file_table_id, finished, namespace, namespace_id,
+    namespace_kind, open_file, open_file_id, task_decided, task_entry, task_id,
     task_object, user_namespace, user_namespace_id,
   ),
-  model.operations.(apply_operation, apply_operations, operation, operation_sequence),
+  model.operations.(
+    apply_operation, apply_operations, change_task, create_file_table, create_namespace,
+    create_open_file, create_user_namespace, finish_task, operation, operation_sequence,
+    start_task, write_file_table, write_namespace, write_uid_map,
+  ),
   model.state.(linux_state, id_unused, the_task),
   model.syscalls.(syscall_result),
   model.table.(impossible, has_entry, option, some, there_and),
@@ -50,31 +54,29 @@ let {pub} stays_confined :
   opaque
     | now later root kinds t r h same x mine ->
       task_after later root kinds x now r.operations same (
-        elim (
-          | (d : decision (x = t)) -> every (gives_to later root kinds x) r.operations
-        ) (
-          | (caller : x = t) ->
-            every_implies (
-              gives_confined later root kinds
-            ) (gives_to later root kinds x) (
-              gives_to_any later root kinds x
-            ) r.operations (
-              (unseal (is_lawful now root kinds t) r h later same).gives (
-                state_is_kept now later root kinds t r h same
-              ) (carry (confined now root kinds) caller mine)
-            )
-        ) (
-          | (other : x = t -> 1 ≤ 0) ->
-            every_both (
-              creates_within (id_unused now)
-            ) (changes_only t) (gives_to later root kinds x) (
-              untouched now later root kinds t x (
-                confined_is_there now root kinds x mine
-              ) other
-            ) r.operations (
-              unseal (is_lawful now root kinds t) r h later same
-            ).fresh (unseal (is_lawful now root kinds t) r h later same).itself
-        ) (task_decided x t)
+        (
+          match task_decided x t with
+            | yes caller ->
+              every_implies (
+                gives_confined later root kinds
+              ) (gives_to later root kinds x) (
+                gives_to_any later root kinds x
+              ) r.operations (
+                (unseal (is_lawful now root kinds t) r h later same).gives (
+                  state_is_kept now later root kinds t r h same
+                ) (carry (confined now root kinds) caller mine)
+              )
+            | no other   ->
+              every_both (
+                creates_within (id_unused now)
+              ) (changes_only t) (gives_to later root kinds x) (
+                untouched now later root kinds t x (
+                  confined_is_there now root kinds x mine
+                ) other
+              ) r.operations (
+                unseal (is_lawful now root kinds t) r h later same
+              ).fresh (unseal (is_lawful now root kinds t) r h later same).itself
+        )
       ) (
         | (there : has_entry (now.tasks x)) ->
           there_and_more (
@@ -83,10 +85,9 @@ let {pub} stays_confined :
                 | (life : task_entry) -> type 0
               ) (object_confined now root kinds) (0 = 0) life
           ) (
-            | (life : task_entry) ->
-              elim (| (life : task_entry) -> type 0) (
-                object_confined later root kinds
-              ) (0 = 0) life
+            | (life : task_entry) -> match life with
+              | active y -> object_confined later root kinds y
+              | finished -> 0 = 0
           ) (
             life_later now later root kinds (
               state_is_kept now later root kinds t r h same
@@ -254,52 +255,29 @@ let one_task_through :
 let gives_to :
   linux_state -> user_namespace_id -> (namespace_kind -> type 0) -> task_id ->
     operation -> type 0 :=
-  | later root kinds x op ->
-    elim (| (op : operation) -> type 0) (
-      | (m : (t : task_id, o : task_object)) ->
-        m.t = x -> object_confined later root kinds m.o
-    ) (
-      | (m : (t : task_id, o : task_object)) ->
-        m.t = x -> object_confined later root kinds m.o
-    ) (| (t : task_id) -> 0 = 0) (
-      | (m : (k : namespace_kind, n : namespace_id k, o : namespace k)) -> 0 = 0
-    ) (
-      | (m : (k : namespace_kind, n : namespace_id k, o : namespace k)) -> 0 = 0
-    ) (
-      | (m : (u : user_namespace_id, o : user_namespace)) -> 0 = 0
-    ) (| (m : (f : file_table_id, o : file_table)) -> 0 = 0) (
-      | (m : (f : file_table_id, o : file_table)) -> 0 = 0
-    ) (| (m : (f : open_file_id, o : open_file)) -> 0 = 0) (
-      | (m : (u : user_namespace_id, map : uid_map)) -> 0 = 0
-    ) op
+  | later root kinds x (start_task m) -> m.t = x -> object_confined later root kinds m.o
+  | later root kinds x (change_task m) ->
+    m.t = x -> object_confined later root kinds m.o
+  | _ _ _ _ _ -> 0 = 0
 
 let gives_to_any :
   ∀ (later : linux_state) (root : user_namespace_id) (kinds : namespace_kind -> type 0)
       (x : task_id) (op : operation) ->
     gives_confined later root kinds op -> gives_to later root kinds x op := opaque
-      | later root kinds x op ->
-        elim (
-          | (op : operation) ->
-            gives_confined later root kinds op -> gives_to later root kinds x op
-        ) (
-          | (m : (t : task_id, o : task_object))
-            (h : object_confined later root kinds m.o) -> (| (same : m.t = x) -> h)
-        ) (
-          | (m : (t : task_id, o : task_object))
-            (h : object_confined later root kinds m.o) -> (| (same : m.t = x) -> h)
-        ) (| (t : task_id) (h : 0 = 0) -> h) (
-          | (m : (k : namespace_kind, n : namespace_id k, o : namespace k))
-            (h : 0 = 0) -> h
-        ) (
-          | (m : (k : namespace_kind, n : namespace_id k, o : namespace k))
-            (h : 0 = 0) -> h
-        ) (
-          | (m : (u : user_namespace_id, o : user_namespace)) (h : 0 = 0) -> h
-        ) (| (m : (f : file_table_id, o : file_table)) (h : 0 = 0) -> h) (
-          | (m : (f : file_table_id, o : file_table)) (h : 0 = 0) -> h
-        ) (| (m : (f : open_file_id, o : open_file)) (h : 0 = 0) -> h) (
-          | (m : (u : user_namespace_id, map : uid_map)) (h : 0 = 0) -> h
-        ) op
+      | later root kinds x (start_task m)  -> (
+        | (h : object_confined later root kinds m.o) -> (| (same : m.t = x) -> h)
+      )
+      | later root kinds x (change_task m) -> (
+        | (h : object_confined later root kinds m.o) -> (| (same : m.t = x) -> h)
+      )
+      | _ _ _ _ (finish_task _)           -> (| (h : 0 = 0) -> h)
+      | _ _ _ _ (create_namespace _)      -> (| (h : 0 = 0) -> h)
+      | _ _ _ _ (write_namespace _)       -> (| (h : 0 = 0) -> h)
+      | _ _ _ _ (create_user_namespace _) -> (| (h : 0 = 0) -> h)
+      | _ _ _ _ (create_file_table _)     -> (| (h : 0 = 0) -> h)
+      | _ _ _ _ (write_file_table _)      -> (| (h : 0 = 0) -> h)
+      | _ _ _ _ (create_open_file _)      -> (| (h : 0 = 0) -> h)
+      | _ _ _ _ (write_uid_map _)         -> (| (h : 0 = 0) -> h)
 
 // Nobody but x itself changes x, and a new task has another identity.
 let untouched :
@@ -309,48 +287,38 @@ let untouched :
     ∀ (op : operation) ->
     creates_within (id_unused now) op -> changes_only t op ->
     gives_to later root kinds x op := opaque
-      | now later root kinds t x there other op ->
-        elim (
-          | (op : operation) ->
-            creates_within (id_unused now) op -> changes_only t op ->
-              gives_to later root kinds x op
-        ) (
-          | (m : (t : task_id, o : task_object))
-            (a : has_entry (now.tasks m.t) -> 1 ≤ 0) (b : 0 = 0) -> (
-              | (same : m.t = x) ->
-                impossible (object_confined later root kinds m.o) (
-                  a (
-                    carry (| (y : task_id) -> has_entry (now.tasks y)) (symm same) there
-                  )
-                )
+      | now later root kinds t x there _ (start_task m) -> (
+        | (a : has_entry (now.tasks m.t) -> 1 ≤ 0) (b : 0 = 0) -> (
+          | (same : m.t = x) ->
+            impossible (object_confined later root kinds m.o) (
+              a (carry (| (y : task_id) -> has_entry (now.tasks y)) (symm same) there)
             )
-        ) (
-          | (m : (t : task_id, o : task_object)) (a : 0 = 0) (b : m.t = t) -> (
-            | (same : m.t = x) ->
-              impossible (
-                object_confined later root kinds m.o
-              ) (other (trans (symm same) b))
-          )
-        ) (| (t : task_id) (a : 0 = 0) (b : 0 = 0) -> refl) (
-          | (m : (k : namespace_kind, n : namespace_id k, o : namespace k))
-            (a : has_entry (now.namespaces m.k m.n) -> 1 ≤ 0) (b : 0 = 0) -> refl
-        ) (
-          | (m : (k : namespace_kind, n : namespace_id k, o : namespace k)) (a : 0 = 0)
-            (b : 0 = 0) -> refl
-        ) (
-          | (m : (u : user_namespace_id, o : user_namespace))
-            (a : has_entry (now.user_namespaces m.u) -> 1 ≤ 0) (b : 0 = 0) -> refl
-        ) (
-          | (m : (f : file_table_id, o : file_table))
-            (a : has_entry (now.file_tables m.f) -> 1 ≤ 0) (b : 0 = 0) -> refl
-        ) (
-          | (m : (f : file_table_id, o : file_table)) (a : 0 = 0) (b : 0 = 0) -> refl
-        ) (
-          | (m : (f : open_file_id, o : open_file))
-            (a : has_entry (now.open_files m.f) -> 1 ≤ 0) (b : 0 = 0) -> refl
-        ) (
-          | (m : (u : user_namespace_id, map : uid_map)) (a : 0 = 0) (b : 0 = 0) -> refl
-        ) op
+        )
+      )
+      | _ later root kinds t x _ other (change_task m)  -> (
+        | (a : 0 = 0) (b : m.t = t) -> (
+          | (same : m.t = x) ->
+            impossible (
+              object_confined later root kinds m.o
+            ) (other (trans (symm same) b))
+        )
+      )
+      | _ _ _ _ _ _ _ _ (finish_task _) -> (| (a : 0 = 0) (b : 0 = 0) -> refl)
+      | now _ _ _ _ _ _ _ (create_namespace m) -> (
+        | (a : has_entry (now.namespaces m.k m.n) -> 1 ≤ 0) (b : 0 = 0) -> refl
+      )
+      | _ _ _ _ _ _ _ _ (write_namespace _)    -> (| (a : 0 = 0) (b : 0 = 0) -> refl)
+      | now _ _ _ _ _ _ _ (create_user_namespace m) -> (
+        | (a : has_entry (now.user_namespaces m.u) -> 1 ≤ 0) (b : 0 = 0) -> refl
+      )
+      | now _ _ _ _ _ _ _ (create_file_table m)     -> (
+        | (a : has_entry (now.file_tables m.f) -> 1 ≤ 0) (b : 0 = 0) -> refl
+      )
+      | _ _ _ _ _ _ _ _ (write_file_table _)   -> (| (a : 0 = 0) (b : 0 = 0) -> refl)
+      | now _ _ _ _ _ _ _ (create_open_file m) -> (
+        | (a : has_entry (now.open_files m.f) -> 1 ≤ 0) (b : 0 = 0) -> refl
+      )
+      | _ _ _ _ _ _ _ _ (write_uid_map _) -> (| (a : 0 = 0) (b : 0 = 0) -> refl)
 
 let life_later :
   ∀ (now later : linux_state) (root : user_namespace_id)
@@ -358,20 +326,16 @@ let life_later :
     kept now later ->
     ∀ (life : task_entry) ->
     life_fits now root kinds life -> life_fits later root kinds life := opaque
-      | now later root kinds same life ->
-        elim (
-          | (life : task_entry) ->
-            life_fits now root kinds life -> life_fits later root kinds life
-        ) (
-          | (o : task_object) -> confined_later now later root kinds o same
-        ) (| (h : 0 = 0) -> h) life
+      | now later root kinds same (active o) ->
+        confined_later now later root kinds o same
+      | _ _ _ _ _ finished -> (| (h : 0 = 0) -> h)
 
 // The part of confined about one life.
 let life_fits :
   linux_state -> user_namespace_id -> (namespace_kind -> type 0) -> task_entry ->
     type 0 :=
-  | now root kinds life ->
-    elim (| (life : task_entry) -> type 0) (object_confined now root kinds) (0 = 0) life
+  | now root kinds (active x) -> object_confined now root kinds x
+  | _ _ _ finished            -> 0 = 0
 
 let confined_is_there :
   ∀ (now : linux_state) (root : user_namespace_id) (kinds : namespace_kind -> type 0)

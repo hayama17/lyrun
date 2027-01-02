@@ -4,7 +4,8 @@ let env.core.(bool.(false, true), proof.(refl))
 let env.package.(
   examples.access_state.(holding, nobody_special, open_world, populated),
   model.access.(
-    may_inspect_task, may_open_task_namespace, may_set_hostname, may_write_hostname_file
+    may_inspect_task, may_open_task_namespace, may_set_hostname,
+    may_write_hostname_file,
   ),
   model.objects.(task, user),
 )
@@ -13,11 +14,11 @@ let env.package.(
 let {pub} root_needs_no_capability_for_the_file :
   (
     call : may_set_hostname populated (holding (nobody_special (user 0))) = false,
-    file : may_write_hostname_file open_world (task 2) (nobody_special (user 0)) = true
+    file : may_write_hostname_file open_world (task 2) (nobody_special (user 0)) = true,
   ) :=
   (
     call := refl,
-    file := refl
+    file := refl,
   )
 
 // Giving up capabilities closes /proc/PID/ns of more powerful tasks of the same user, but
@@ -28,12 +29,12 @@ let {pub} only_equals_are_open :
     equal  : may_open_task_namespace open_world populated (task 2) (task 3) = true,
     user_7 : may_open_task_namespace open_world populated (task 1) (task 2) = false,
     down   : may_open_task_namespace open_world populated (task 0) (task 1) = true,
-    itself : may_inspect_task populated (task 1) (task 1) = true
+    itself : may_inspect_task populated (task 1) (task 1) = true,
   ) :=
   (
     first  := refl,
     equal  := refl,
     user_7 := refl,
     down   := refl,
-    itself := refl
+    itself := refl,
   )

@@ -3,24 +3,28 @@
 let env.core.(
   bool.(bool, false, true),
   num.(nat),
-  proof.(elim),
   universe.(type),
 )
 
-let env.std.(proof.set.(decision, nat_decided), proof.truth.(and, or, when_true))
+let env.std.(
+  proof.set.(decision, nat_decided, no, yes),
+  proof.truth.(and, or, when_true),
+)
 
 let env.package.(
   model.capable.(user_namespace_depth_or_zero, check_capability),
   model.environment.(environment),
   model.objects.(
-    capability, credential, namespace_kind, namespace, namespace_id, sys_admin,
-    sys_ptrace, task_decided, task_id, task_entry, task_object, user, user_decided,
-    user_id, user_namespace_id, userns_decided, uts, setfcap, setuid, user_namespace,
-    setpcap,
+    active, capability, credential, finished, namespace_id, namespace_kind, setfcap,
+    setpcap, setuid, sys_admin, sys_ptrace, task_decided, task_entry, task_id,
+    task_object, user, user_decided, user_id, user_namespace, user_namespace_id,
+    userns_decided, uts,
   ),
   model.state.(linux_state),
-  model.table.(option, none),
-  model.uid_maps.(every_line, no_more_than, uid_line, uid_map, user_of_number),
+  model.table.(none, option, some),
+  model.uid_maps.(
+    every_line, last_line, no_more_than, uid_line, uid_map, user_of_number,
+  ),
 )
 
 // clone and unshare. The owner is where the task will be, so a task that makes a user
@@ -105,11 +109,9 @@ let {pub} may_inspect_as_peer : credential -> credential -> bool :=
 
 let {pub} has_sys_admin_on_owner :
   linux_state -> credential -> ∀ (k : namespace_kind) -> namespace_id k -> bool :=
-  | now who k n ->
-    elim (| (o : option (namespace k)) -> bool) false (
-      | (o : namespace k) ->
-        check_capability now who sys_admin o.owner_user_namespace_id
-    ) (now.namespaces k n)
+  | now who k n -> match now.namespaces k n with
+    | none   -> false
+    | some o -> check_capability now who sys_admin o.owner_user_namespace_id
 
 // The user 0 of the first user namespace, whatever namespace the task is in.
 let {pub} is_initial_user_root : user_id -> bool :=
@@ -160,55 +162,46 @@ let {pub} may_take_user : linux_state -> credential -> user_id -> bool :=
 
 // The user 0 as the user namespace of the task counts. Without a number 0 it is nobody.
 let {pub} is_root_where_it_is : linux_state -> credential -> user_id -> bool :=
-  | now who u ->
-    elim (| (root : option user_id) -> bool) false (is_same_user u) (
-      user_with_number now who.user_namespace_id 0
-    )
+  | now who u -> match user_with_number now who.user_namespace_id 0 with
+    | none      -> false
+    | some root -> is_same_user u root
 
 let {pub} user_with_number :
   linux_state -> user_namespace_id -> nat -> option user_id :=
-  | now u n ->
-    elim (
-      | (known : option uid_map) -> option user_id
-    ) none (| (map : uid_map) -> user_of_number map n) (now.uid_maps u)
+  | now u n -> match now.uid_maps u with
+    | none     -> none
+    | some map -> user_of_number map n
 
 let is_not_root : uid_line -> bool :=
-  | line ->
-    elim (| (n : nat) -> bool) false (| (n : nat) (rest : bool) -> true) line.outside
+  | line -> match line.outside with
+    | 0       -> false
+    | (n + 1) -> true
 
 let is_only_user : user_id -> option uid_map -> uid_map -> bool :=
-  | who parent lines ->
-    elim (| (lines : uid_map) -> bool) (
-      | (line : uid_line) ->
-        and (decision_to_bool (nat_decided line.count 1)) (
-          elim (| (known : option uid_map) -> bool) false (
-            | (map : uid_map) ->
-              elim (
-                | (known : option user_id) -> bool
-              ) false (is_same_user who) (user_of_number map line.outside)
-          ) parent
-        )
-    ) (| (m : (line : uid_line, more : uid_map)) (rest : bool) -> false) lines
+  | who (some map) (last_line line) ->
+    and (decision_to_bool (nat_decided line.count 1)) (
+      match user_of_number map line.outside with
+        | none         -> false
+        | some outside -> is_same_user who outside
+    )
+  | _ _ _ -> false
 
 let {pub} with_parent :
   ∀ {a : type 0} ->
     linux_state -> user_namespace_id -> a ->
     (user_namespace -> user_namespace_id -> a) -> a :=
-  | {a : type 0} (now : linux_state) (u : user_namespace_id) (otherwise : a)
-    (go : user_namespace -> user_namespace_id -> a) ->
-      elim (| (e : option user_namespace) -> a) otherwise (
-        | (space : user_namespace) ->
-          elim (| (p : option user_namespace_id) -> a) otherwise (go space) space.parent
-      ) (now.user_namespaces u)
+  | now u otherwise go -> match now.user_namespaces u with
+    | none -> otherwise
+    | some space -> (
+      match space.parent with
+        | none        -> otherwise
+        | some parent -> go space parent
+    )
 
 let check_active_task_credentials : option task_entry -> (credential -> bool) -> bool :=
-  | entry check ->
-    elim (| (entry : option task_entry) -> bool) false (
-      | (life : task_entry) ->
-        elim (| (life : task_entry) -> bool) (
-          | (o : task_object) -> check o.credential
-        ) false life
-    ) entry
+  | none _ -> false
+  | (some (active o)) check -> check o.credential
+  | (some finished) _       -> false
 
 let {pub} required_capabilities_covered :
   (capability -> bool) -> (capability -> bool) -> bool :=
@@ -238,7 +231,5 @@ let {pub} different_user_namespace : user_namespace_id -> user_namespace_id -> b
   | a b -> when_true (same_user_namespace a b) false true
 
 let {pub} decision_to_bool : ∀ {a : type 0} -> decision a -> bool :=
-  | {a : type 0} (d : decision a) ->
-    elim (| (d : decision a) -> bool) (| (h : a) -> true) (
-      | (h : a -> 1 ≤ 0) -> false
-    ) d
+  | (yes _) -> true
+  | (no _)  -> false

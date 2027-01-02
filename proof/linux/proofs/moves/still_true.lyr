@@ -1,6 +1,6 @@
 // What holds of a task holds after some operations if they create no task of that name and
 // every change of it keeps the claim.
-let env.core.(proof.(elim, refl), universe.(type))
+let env.core.(proof.(elim), universe.(type))
 
 let env.std.proof.truth.(carry)
 
@@ -10,7 +10,9 @@ let env.package.(
     namespace_kind, open_file, open_file_id, task_decided, task_entry, task_id,
     task_object, user_namespace, user_namespace_id,
   ),
-  model.operations.(apply_operation, apply_operations, operation, operation_sequence),
+  model.operations.(
+    apply_operation, apply_operations, change_task, operation, operation_sequence,
+  ),
   model.state.(id_unused, linux_state),
   model.table.(has_entry, impossible, option, some),
   model.uid_maps.(uid_map),
@@ -20,22 +22,8 @@ let env.package.(
 
 let {pub} changes_well :
   task_id -> (option task_entry -> type 0) -> operation -> type 0 :=
-  | x claim op ->
-    elim (| (op : operation) -> type 0) (
-      | (m : (t : task_id, o : task_object)) -> 0 = 0
-    ) (
-      | (m : (t : task_id, o : task_object)) -> x = m.t -> claim (some (active m.o))
-    ) (| (t : task_id) -> 0 = 0) (
-      | (m : (k : namespace_kind, n : namespace_id k, o : namespace k)) -> 0 = 0
-    ) (
-      | (m : (k : namespace_kind, n : namespace_id k, o : namespace k)) -> 0 = 0
-    ) (
-      | (m : (u : user_namespace_id, o : user_namespace)) -> 0 = 0
-    ) (| (m : (f : file_table_id, o : file_table)) -> 0 = 0) (
-      | (m : (f : file_table_id, o : file_table)) -> 0 = 0
-    ) (| (m : (f : open_file_id, o : open_file)) -> 0 = 0) (
-      | (m : (u : user_namespace_id, map : uid_map)) -> 0 = 0
-    ) op
+  | x claim (change_task m) -> x = m.t -> claim (some (active m.o))
+  | _ _ _ -> 0 = 0
 
 let {pub} still_true :
   ∀ (now : linux_state) (x : task_id) (claim : option task_entry -> type 0) ->

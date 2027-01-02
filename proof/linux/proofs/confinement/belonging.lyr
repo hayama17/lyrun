@@ -2,7 +2,7 @@
 let env.core.(
   bool.(bool, false, true),
   num.(nat),
-  proof.(elim, refl),
+  proof.(refl),
   universe.(type),
 )
 
@@ -13,7 +13,7 @@ let env.package.(
   model.container.(belongs_under, object_confined, one_below, under),
   model.environment.(environment),
   model.objects.(
-    namespace_content, credential, namespace_kind, namespace, namespace_id, network,
+    credential, namespace, namespace_content, namespace_id, namespace_kind, network,
     task_object, user_namespace, user_namespace_id, uts,
   ),
   model.privileges.(credentials_in_user_namespace),
@@ -116,42 +116,39 @@ let {pub} settled :
     object_confined later root kinds (task_after_clone_or_unshare world o f) := opaque
       | root kinds world now later o f a b same held names net here -> (
         user       := here,
-        namespaces := elim (
-          | (k : namespace_kind) ->
-            kinds k ->
-              belongs_under later root k (
-                (task_after_clone_or_unshare world o f).namespaces k
+        namespaces := (
+          | uts     -> (
+            | (asked : kinds uts) ->
+              chosen later root uts (f.new_namespace uts) (
+                world.candidates.namespaces uts
+              ) (o.namespaces uts) (
+                owner_user_namespace_id := (
+                  credentials_after_clone_or_unshare world o f
+                ).user_namespace_id,
+                content := a,
+              ) names here (
+                | (no : f.new_namespace uts = false) ->
+                  belongs_later now later root same uts (o.namespaces uts) (
+                    held uts asked no
+                  )
               )
-        ) (
-          | (asked : kinds uts) ->
-            chosen later root uts (f.new_namespace uts) (
-              world.candidates.namespaces uts
-            ) (o.namespaces uts) (
-              owner_user_namespace_id := (
-                credentials_after_clone_or_unshare world o f
-              ).user_namespace_id,
-              content := a,
-            ) names here (
-              | (no : f.new_namespace uts = false) ->
-                belongs_later now later root same uts (o.namespaces uts) (
-                  held uts asked no
-                )
-            )
-        ) (
-          | (asked : kinds network) ->
-            chosen later root network (f.new_namespace network) (
-              world.candidates.namespaces network
-            ) (o.namespaces network) (
-              owner_user_namespace_id := (
-                credentials_after_clone_or_unshare world o f
-              ).user_namespace_id,
-              content := b,
-            ) net here (
-              | (no : f.new_namespace network = false) ->
-                belongs_later now later root same network (o.namespaces network) (
-                  held network asked no
-                )
-            )
+          )
+          | network -> (
+            | (asked : kinds network) ->
+              chosen later root network (f.new_namespace network) (
+                world.candidates.namespaces network
+              ) (o.namespaces network) (
+                owner_user_namespace_id := (
+                  credentials_after_clone_or_unshare world o f
+                ).user_namespace_id,
+                content := b,
+              ) net here (
+                | (no : f.new_namespace network = false) ->
+                  belongs_later now later root same network (o.namespaces network) (
+                    held network asked no
+                  )
+              )
+          )
         ),
       )
 
@@ -163,16 +160,8 @@ let home :
       when_true asked (credentials_in_user_namespace who new) who
     ).user_namespace_id :=
   opaque
-    | later root asked who new made old ->
-      elim (
-        | (asked : bool) ->
-          (asked = true -> under later root new) ->
-            under later root (
-              when_true asked (credentials_in_user_namespace who new) who
-            ).user_namespace_id
-      ) (| (made : false = true -> under later root new) -> old) (
-        | (made : true = true -> under later root new) -> made refl
-      ) asked made
+    | _ _ false _ _ _ old -> old
+    | _ _ true _ _ made _ -> made refl
 
 let chosen :
   ∀ (later : linux_state) (root : user_namespace_id) (k : namespace_kind) (asked : bool)
@@ -181,21 +170,8 @@ let chosen :
     under later root x.owner_user_namespace_id ->
     (asked = false -> belongs_under later root k old) ->
     belongs_under later root k (when_true asked new old) := opaque
-      | later root k asked new old x made here kept ->
-        elim (
-          | (asked : bool) ->
-            (asked = true -> later.namespaces k new = some x) ->
-              (asked = false -> belongs_under later root k old) ->
-              belongs_under later root k (when_true asked new old)
-        ) (
-          | (made : false = true -> later.namespaces k new = some x)
-            (kept : false = false -> belongs_under later root k old) -> kept refl
-        ) (
-          | (made : true = true -> later.namespaces k new = some x)
-            (kept : true = false -> belongs_under later root k old) ->
-              carry (
-                there_and (
-                  | (o : namespace k) -> under later root o.owner_user_namespace_id
-                )
-              ) (symm (made refl)) here
-        ) asked made kept
+      | _ _ _ false _ _ _ _ _ kept -> kept refl
+      | later root k true _ _ _ made here _ ->
+        carry (
+          there_and (| (o : namespace k) -> under later root o.owner_user_namespace_id)
+        ) (symm (made refl)) here

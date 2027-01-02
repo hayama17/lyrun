@@ -95,13 +95,12 @@ let is_in_the_parent : uid_map -> uid_line -> bool :=
   | parent line -> is_found (range_outside parent line.outside line.count)
 
 let is_found : option nat -> bool :=
-  | x -> elim (| (x : option nat) -> bool) false (| (k : nat) -> true) x
+  | none     -> false
+  | (some _) -> true
 
 let kept_line : uid_line -> option nat -> option uid_line :=
-  | line x ->
-    elim (| (x : option nat) -> option uid_line) none (
-      | (k : nat) -> some (inside := line.inside, outside := k, count := line.count)
-    ) x
+  | _ none        -> none
+  | line (some k) -> some (inside := line.inside, outside := k, count := line.count)
 
 let last_is_known :
   ∀ (line : uid_line) (x : option nat) ->
@@ -111,24 +110,13 @@ let last_is_known :
       ) (kept_line line x)
     ) ->
     is_found x = true := opaque
-      | line x ->
-        elim (
-          | (x : option nat) ->
-            has_entry (
-              elim (| (x : option uid_line) -> option uid_map) none (
-                | (known : uid_line) -> some (last_line known)
-              ) (kept_line line x)
-            ) ->
-              is_found x = true
-        ) (
-          | (h : 1 ≤ 0) -> impossible (is_found none = true) h
-        ) (| (k : nat) (h : 0 = 0) -> refl) x
+      | _ none     -> (| (h : 1 ≤ 0) -> impossible (is_found none = true) h)
+      | _ (some _) -> (| (h : 0 = 0) -> refl)
 
 let with_more : option uid_map -> uid_line -> option uid_map :=
-  | more known ->
-    elim (| (x : option uid_map) -> option uid_map) none (
-      | (rest : uid_map) -> some (line_then (line := known, more := rest))
-    ) more
+  | more known -> match more with
+    | none      -> none
+    | some rest -> some (line_then (line := known, more := rest))
 
 let first_is_known :
   ∀ (line : uid_line) (rest : bool) (more : option uid_map) ->
@@ -140,34 +128,26 @@ let first_is_known :
       ) none (with_more more) (kept_line line x)
     ) ->
     and (is_found x) rest = true := opaque
-      | line rest more known x ->
-        elim (
-          | (x : option nat) ->
-            has_entry (
-              elim (
-                | (x : option uid_line) -> option uid_map
-              ) none (with_more more) (kept_line line x)
-            ) ->
-              and (is_found x) rest = true
-        ) (| (h : 1 ≤ 0) -> impossible (and (is_found none) rest = true) h) (
-          | (k : nat) (
-            h : has_entry (
-              with_more more (inside := line.inside, outside := k, count := line.count)
-            )
-          ) ->
-            known (
-              more_is_there (
-                inside  := line.inside,
-                outside := k,
-                count   := line.count,
-              ) more h
-            )
-        ) x
+      | _ rest _ _ none -> (
+        | (h : 1 ≤ 0) -> impossible (and (is_found none) rest = true) h
+      )
+      | line _ more known (some k) -> (
+        | (
+          h : has_entry (
+            with_more more (inside := line.inside, outside := k, count := line.count)
+          )
+        ) ->
+          known (
+            more_is_there (
+              inside  := line.inside,
+              outside := k,
+              count   := line.count,
+            ) more h
+          )
+      )
 
 let more_is_there :
   ∀ (line : uid_line) (more : option uid_map) ->
     has_entry (with_more more line) -> has_entry more := opaque
-      | line more ->
-        elim (
-          | (more : option uid_map) -> has_entry (with_more more line) -> has_entry more
-        ) (| (h : 1 ≤ 0) -> h) (| (m : uid_map) (h : 0 = 0) -> refl) more
+      | _ none     -> (| (h : 1 ≤ 0) -> h)
+      | _ (some _) -> (| (h : 0 = 0) -> refl)

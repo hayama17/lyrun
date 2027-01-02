@@ -1,5 +1,5 @@
 // After a call that succeeds, the next state is reached.
-let env.core.(bool.(false, true), proof.(elim, refl))
+let env.core.(bool.(false, true), proof.(refl))
 
 let env.std.proof.truth.(absurd, carry)
 
@@ -12,7 +12,7 @@ let env.package.(
   model.operations.(apply_operations, operation_sequence),
   model.state.(linux_state),
   model.syscalls.(
-    failed, errno, evaluate_syscall, success, syscall, syscall_outcome, syscall_result,
+    evaluate_syscall, failed, success, syscall, syscall_outcome, syscall_result,
   ),
   proofs.histories.(and_a_call),
   runtime.linux.world_of_calls.(went_well),
@@ -53,9 +53,5 @@ let as_answered :
 
 let it_is_success : ∀ (o : syscall_outcome) -> went_well o = true -> o = success :=
   opaque
-    | o ->
-      elim (
-        | (o : syscall_outcome) -> went_well o = true -> o = success
-      ) (| (ok : true = true) -> refl) (
-        | (why : errno) (no : false = true) -> absurd (failed why = success) no
-      ) o
+    | success      -> (| (ok : true = true) -> refl)
+    | (failed why) -> (| (no : false = true) -> absurd (failed why = success) no)

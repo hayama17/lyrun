@@ -8,7 +8,7 @@ let env.core.(
   universe.(type),
 )
 
-let env.std.(proof.set.(decides, decision, nat_decided, no, yes), proof.truth.(carry))
+let env.std.(proof.set.(decision, decides, nat_decided, no, yes), proof.truth.(carry))
 
 let env.package.model.table.(by_number, option)
 
@@ -97,7 +97,8 @@ let {pub} namespace : namespace_kind -> type 0 :=
 
 // What is inside a network namespace is not modelled yet.
 let {pub} namespace_content : namespace_kind -> type 0 :=
-  | k -> elim (| (k : namespace_kind) -> type 0) hostname unmodeled_network_content k
+  | uts     -> hostname
+  | network -> unmodeled_network_content
 
 // Only whether two names are the same matters, so a number stands for the text.
 let {pub} hostname : type 0 := (
@@ -133,6 +134,7 @@ let {pub} file_target : type 0 := (
   | other_file
 )
 
+// Every table asks these, so they stay in the form that the checker computes with least.
 let {pub} task_decided : decides task_id := elim (
   | (x : task_id) -> ∀ (y : task_id) -> decision (x = y)
 ) (
@@ -145,7 +147,8 @@ let {pub} task_decided : decides task_id := elim (
     )
 )
 
-let task_number : task_id -> nat := elim (| (x : task_id) -> nat) (| (n : nat) -> n)
+let task_number : task_id -> nat :=
+  | (task n) -> n
 
 let {pub} userns_decided : decides user_namespace_id := elim (
   | (x : user_namespace_id) -> ∀ (y : user_namespace_id) -> decision (x = y)
@@ -159,9 +162,8 @@ let {pub} userns_decided : decides user_namespace_id := elim (
     )
 )
 
-let userns_number : user_namespace_id -> nat := elim (
-  | (x : user_namespace_id) -> nat
-) (| (n : nat) -> n)
+let userns_number : user_namespace_id -> nat :=
+  | (userns n) -> n
 
 let {pub} user_decided : decides user_id := elim (
   | (x : user_id) -> ∀ (y : user_id) -> decision (x = y)
@@ -175,7 +177,8 @@ let {pub} user_decided : decides user_id := elim (
     )
 )
 
-let user_number : user_id -> nat := elim (| (x : user_id) -> nat) (| (n : nat) -> n)
+let user_number : user_id -> nat :=
+  | (user n) -> n
 
 let {pub} files_decided : decides file_table_id := elim (
   | (x : file_table_id) -> ∀ (y : file_table_id) -> decision (x = y)
@@ -189,9 +192,8 @@ let {pub} files_decided : decides file_table_id := elim (
     )
 )
 
-let files_number : file_table_id -> nat := elim (
-  | (x : file_table_id) -> nat
-) (| (n : nat) -> n)
+let files_number : file_table_id -> nat :=
+  | (files n) -> n
 
 let {pub} file_decided : decides open_file_id := elim (
   | (x : open_file_id) -> ∀ (y : open_file_id) -> decision (x = y)
@@ -205,9 +207,8 @@ let {pub} file_decided : decides open_file_id := elim (
     )
 )
 
-let file_number : open_file_id -> nat := elim (
-  | (x : open_file_id) -> nat
-) (| (n : nat) -> n)
+let file_number : open_file_id -> nat :=
+  | (file n) -> n
 
 let {pub} fd_decided : decides file_descriptor := elim (
   | (x : file_descriptor) -> ∀ (y : file_descriptor) -> decision (x = y)
@@ -221,9 +222,8 @@ let {pub} fd_decided : decides file_descriptor := elim (
     )
 )
 
-let fd_number : file_descriptor -> nat := elim (
-  | (x : file_descriptor) -> nat
-) (| (n : nat) -> n)
+let fd_number : file_descriptor -> nat :=
+  | (fd n) -> n
 
 let {pub} ns_decided : ∀ (k : namespace_kind) -> decides (namespace_id k) :=
   | k ->
@@ -241,24 +241,25 @@ let numbered : ∀ (k : namespace_kind) -> nat -> namespace_id k :=
   | k n -> ns n
 
 let ns_number : ∀ (k : namespace_kind) -> namespace_id k -> nat :=
-  | k -> elim (| (x : namespace_id k) -> nat) (| (n : nat) -> n)
+  | _ (ns n) -> n
 
-let {pub} kind_decided : decides namespace_kind := elim (
-  | (j : namespace_kind) -> ∀ (k : namespace_kind) -> decision (j = k)
-) (
-  elim (| (k : namespace_kind) -> decision (uts = k)) (yes refl) (
-    no (| (e : uts = network) -> carry is_uts e refl)
+let {pub} kind_decided : decides namespace_kind := (
+  | uts     -> (
+    | uts     -> yes refl
+    | network -> no (| (e : uts = network) -> carry is_uts e refl)
   )
-) (
-  elim (| (k : namespace_kind) -> decision (network = k)) (
-    no (| (e : network = uts) -> carry is_network e refl)
-  ) (yes refl)
+  | network -> (
+    | uts     -> no (| (e : network = uts) -> carry is_network e refl)
+    | network -> yes refl
+  )
 )
 
-let is_uts : namespace_kind -> type 0 := elim (
-  | (k : namespace_kind) -> type 0
-) (0 = 0) (1 ≤ 0)
+let is_uts : namespace_kind -> type 0 := (
+  | uts     -> 0 = 0
+  | network -> 1 ≤ 0
+)
 
-let is_network : namespace_kind -> type 0 := elim (
-  | (k : namespace_kind) -> type 0
-) (1 ≤ 0) (0 = 0)
+let is_network : namespace_kind -> type 0 := (
+  | uts     -> 1 ≤ 0
+  | network -> 0 = 0
+)

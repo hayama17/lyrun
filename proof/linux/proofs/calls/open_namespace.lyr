@@ -2,7 +2,7 @@
 // call gives the caller something that it had no way to before.
 let env.core.(
   bool.(bool, false, true),
-  proof.(elim, refl),
+  proof.(refl),
   universe.(type),
 )
 
@@ -19,10 +19,10 @@ let env.package.(
     task_entry_is_active, linux_state, object_id, the_open_file, the_task, id_unused,
   ),
   model.syscalls.(
-    require_condition_or_fail, succeed_with_operations, eacces, ebadf, emfile, enoent,
-    enomem, require_entry_or_fail, slot_is_empty, evaluate_open,
-    evaluate_open_namespace, selected_namespace_target, all_candidate_ids_are_free,
-    open_operations, lookup_active_task, namespace_selector,
+    all_candidate_ids_are_free, eacces, ebadf, emfile, enoent, enomem, evaluate_open,
+    evaluate_open_namespace, lookup_active_task, namespace_selector, of_kind, of_user,
+    open_operations, require_condition_or_fail, selected_namespace_target,
+    slot_is_empty, succeed_with_operations,
   ),
   model.table.(holds_if_present, some),
   model.well_formed.(target_within, task_within, well_formed),
@@ -189,8 +189,5 @@ let opening_is_sound :
 let named_is_in :
   ∀ (set : object_id -> type 0) (o : task_object) (which : namespace_selector) ->
     task_within set o -> target_within set (selected_namespace_target o which) := opaque
-      | set o which fits ->
-        elim (
-          | (which : namespace_selector) ->
-            target_within set (selected_namespace_target o which)
-        ) (fits.namespaces) fits.user_namespace which
+      | _ _ (of_kind x) fits -> fits.namespaces x
+      | _ _ of_user fits     -> fits.user_namespace

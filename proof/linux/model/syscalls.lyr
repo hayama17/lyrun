@@ -1,13 +1,13 @@
 // The system calls. Each one is a function from the environment and the state to an answer
 // and the operations it has done, also when it fails.
 let env.core.(
+  proof.(elim),
   bool.(bool, false, true),
   num.(nat),
-  proof.(elim),
   universe.(type),
 )
 
-let env.std.(proof.set.(decision), proof.truth.(and, or, when_true))
+let env.std.(proof.set.(no, yes), proof.truth.(and, or, when_true))
 
 let env.package.(
   model.access.(
@@ -20,10 +20,10 @@ let env.package.(
   model.environment.(environment, executable),
   model.execve.(may_execve, task_after_execve, without_close_on_exec),
   model.objects.(
-    credential, file_descriptor, descriptor_entry, fd_decided, file_table, file_target,
-    hostname, namespace_kind, kind_decided, namespace, namespace_file, namespace_id,
-    network, open_file, other_file, task_id, task_entry, task_object,
-    user_namespace_file, user_namespace_id, uts, user_namespace, user_id,
+    active, credential, descriptor_entry, fd_decided, file_descriptor, file_table,
+    file_target, finished, hostname, kind_decided, namespace, namespace_file,
+    namespace_id, namespace_kind, network, open_file, other_file, task_id, task_object,
+    user_id, user_namespace, user_namespace_file, user_namespace_id, uts,
   ),
   model.operations.(
     apply_operations, sequence, change_task, create_file_table, create_namespace,
@@ -123,43 +123,33 @@ let {pub} with_active_caller :
 
 let {pub} dispatch_syscall :
   environment -> linux_state -> task_id -> task_object -> syscall -> syscall_result :=
-  | world now t o call ->
-    elim (| (call : syscall) -> syscall_result) (
-      | (f : clone_unshare_flags) ->
-        evaluate_clone_or_unshare world now t o f (
-          | (new : task_object) -> start_task (t := world.candidates.task, o := new)
-        )
-    ) (
-      | (f : clone_unshare_flags) ->
-        evaluate_clone_or_unshare world now t o f (
-          | (new : task_object) -> change_task (t := t, o := new)
-        )
-    ) (| (d : file_descriptor) -> evaluate_setns world now t o d) (
-      | (new : hostname) ->
-        evaluate_hostname_write now o new eperm (may_set_hostname now o)
-    ) (
-      | (new : hostname) ->
-        evaluate_hostname_write now o new eacces (
-          may_write_hostname_file world t o.credential
-        )
-    ) (
-      | (m : (target : task_id, lines : uid_map)) ->
-        evaluate_uid_map_write world now t o m.target m.lines
-    ) (
-      | (m : (target : task_id, which : namespace_selector)) ->
-        evaluate_open_namespace world now t o m.target m.which
-    ) (
-      | (close_on_exec : bool) ->
-        evaluate_open world now o (world.can_open_other t) other_file close_on_exec
-    ) (| (d : file_descriptor) -> evaluate_close now o d) (
-      | (sets : capability_sets) -> evaluate_capset now t o sets
-    ) (
-      | (change : privilege_change) -> evaluate_prctl world now t o change
-    ) (
-      | (number : nat) -> evaluate_setresuid world now t o number
-    ) (evaluate_execve world now t o) (
-      succeed_with_operations (one (finish_task t))
-    ) call
+  | world now t o (clone f)     ->
+    evaluate_clone_or_unshare world now t o f (
+      | (new : task_object) -> start_task (t := world.candidates.task, o := new)
+    )
+  | world now t o (unshare f)   ->
+    evaluate_clone_or_unshare world now t o f (
+      | (new : task_object) -> change_task (t := t, o := new)
+    )
+  | world now t o (setns d)     -> evaluate_setns world now t o d
+  | _ now _ o (sethostname new) ->
+    evaluate_hostname_write now o new eperm (may_set_hostname now o)
+  | world now t o (write_hostname_file new) ->
+    evaluate_hostname_write now o new eacces (
+      may_write_hostname_file world t o.credential
+    )
+  | world now t o (write_uid_map_file m)    ->
+    evaluate_uid_map_write world now t o m.target m.lines
+  | world now t o (open_namespace m) ->
+    evaluate_open_namespace world now t o m.target m.which
+  | world now t o (open_other close_on_exec) ->
+    evaluate_open world now o (world.can_open_other t) other_file close_on_exec
+  | _ now _ o (close d)              -> evaluate_close now o d
+  | _ now t o (capset sets)          -> evaluate_capset now t o sets
+  | world now t o (prctl     change) -> evaluate_prctl     world now t o change
+  | world now t o (setresuid number) -> evaluate_setresuid world now t o number
+  | world now t o execve             -> evaluate_execve world now t o
+  | _ _ t _ exit -> succeed_with_operations (one (finish_task t))
 
 // clone and unshare make the same things. They differ in who gets them.
 let {pub} evaluate_clone_or_unshare :
@@ -298,47 +288,44 @@ let {pub} evaluate_setns :
 let {pub} evaluate_setns_target :
   environment -> linux_state -> task_id -> task_object -> file_target ->
     syscall_result :=
-  | world now t o target ->
-    elim (| (target : file_target) -> syscall_result) (
-      | (m : (k : namespace_kind, n : namespace_id k)) ->
-        require_condition_or_fail (may_enter_namespace now o.credential m.k m.n) eperm (
-          succeed_with_operations (
-            one (
-              change_task (
-                t := t,
-                o := (
-                  credential   := o.credential,
-                  namespaces   := replace_namespace_membership o.namespaces m.k m.n,
-                  file_table   := o.file_table,
-                  no_new_privs := o.no_new_privs,
-                ),
-              )
+  | _ now t o (namespace_file m) ->
+    require_condition_or_fail (may_enter_namespace now o.credential m.k m.n) eperm (
+      succeed_with_operations (
+        one (
+          change_task (
+            t := t,
+            o := (
+              credential   := o.credential,
+              namespaces   := replace_namespace_membership o.namespaces m.k m.n,
+              file_table   := o.file_table,
+              no_new_privs := o.no_new_privs,
+            ),
+          )
+        )
+      )
+    )
+  | world now t o (user_namespace_file u) ->
+    require_condition_or_fail (
+      and (
+        different_user_namespace u o.credential.user_namespace_id
+      ) (world.single_thread_and_private_fs t)
+    ) einval (
+      require_condition_or_fail (
+        may_enter_user_namespace world now t o.credential u
+      ) eperm (
+        succeed_with_operations (
+          one (
+            change_task (
+              t := t,
+              o := replace_task_credentials o (
+                credentials_in_user_namespace o.credential u
+              ),
             )
           )
         )
-    ) (
-      | (u : user_namespace_id) ->
-        require_condition_or_fail (
-          and (
-            different_user_namespace u o.credential.user_namespace_id
-          ) (world.single_thread_and_private_fs t)
-        ) einval (
-          require_condition_or_fail (
-            may_enter_user_namespace world now t o.credential u
-          ) eperm (
-            succeed_with_operations (
-              one (
-                change_task (
-                  t := t,
-                  o := replace_task_credentials o (
-                    credentials_in_user_namespace o.credential u
-                  ),
-                )
-              )
-            )
-          )
-        )
-    ) (reject_without_operations einval) target
+      )
+    )
+  | _ _ _ _ other_file -> reject_without_operations einval
 
 let {pub} replace_task_credentials : task_object -> credential -> task_object :=
   | o who -> (
@@ -352,11 +339,9 @@ let {pub} replace_namespace_membership :
   (∀ (k : namespace_kind) -> namespace_id k) ->
     ∀ (j : namespace_kind) ->
     namespace_id j -> ∀ (k : namespace_kind) -> namespace_id k :=
-  | all j n k ->
-    elim (| (d : decision (j = k)) -> namespace_id k) (
-      | (same : j = k) ->
-        elim (| (z : namespace_kind) (q : j = z) -> namespace_id z) n same
-    ) (| (other : j = k -> 1 ≤ 0) -> all k) (kind_decided j k)
+  | all j n k -> match kind_decided j k with
+    | yes same -> elim (| (z : namespace_kind) (q : j = z) -> namespace_id z) n same
+    | no _     -> all k
 
 // The old name is not read: the same name again is a write like any other.
 let {pub} evaluate_hostname_write :
@@ -411,13 +396,11 @@ let {pub} write_uid_map_of :
 
 let {pub} uid_map_in_the_kernel :
   linux_state -> user_namespace_id -> uid_map -> option uid_map :=
-  | now u lines ->
-    with_parent {a := option uid_map} now u none (
-      | (space : user_namespace) (p : user_namespace_id) ->
-        elim (| (known : option uid_map) -> option uid_map) none (
-          | (parent : uid_map) -> in_the_kernel parent lines
-        ) (now.uid_maps p)
-    )
+  | now u lines -> with_parent {a := option uid_map} now u none (
+    | (space : user_namespace) (p : user_namespace_id) -> match now.uid_maps p with
+      | none        -> none
+      | some parent -> in_the_kernel parent lines
+  )
 
 let {pub} evaluate_open_namespace :
   environment -> linux_state -> task_id -> task_object -> task_id ->
@@ -472,10 +455,8 @@ let {pub} open_operations :
 
 let {pub} selected_namespace_target :
   task_object -> namespace_selector -> file_target :=
-  | o which ->
-    elim (| (which : namespace_selector) -> file_target) (
-      | (k : namespace_kind) -> namespace_file (k := k, n := o.namespaces k)
-    ) (user_namespace_file o.credential.user_namespace_id) which
+  | o (of_kind k) -> namespace_file (k := k, n := o.namespaces k)
+  | o of_user     -> user_namespace_file o.credential.user_namespace_id
 
 let {pub} evaluate_close :
   linux_state -> task_object -> file_descriptor -> syscall_result :=
@@ -583,13 +564,10 @@ let {pub} execve_operations :
     )
 
 let {pub} lookup_active_task : linux_state -> task_id -> option task_object :=
-  | now t ->
-    elim (| (entry : option task_entry) -> option task_object) none (
-      | (life : task_entry) ->
-        elim (
-          | (life : task_entry) -> option task_object
-        ) (| (o : task_object) -> some o) none life
-    ) (now.tasks t)
+  | now t -> match now.tasks t with
+    | none            -> none
+    | some (active o) -> some o
+    | some finished   -> none
 
 let {pub} all_candidate_ids_are_free : environment -> linux_state -> bool :=
   | world now ->
@@ -608,13 +586,13 @@ let {pub} all_candidate_ids_are_free : environment -> linux_state -> bool :=
     )
 
 let {pub} slot_is_empty : ∀ {a : type 0} -> option a -> bool :=
-  | {a : type 0} (x : option a) ->
-    elim (| (x : option a) -> bool) true (| (value : a) -> false) x
+  | none     -> true
+  | (some _) -> false
 
 let {pub} require_entry_or_fail :
   ∀ {a : type 0} -> option a -> errno -> (a -> syscall_result) -> syscall_result :=
-  | {a : type 0} (x : option a) (why : errno) (go : a -> syscall_result) ->
-    elim (| (x : option a) -> syscall_result) (reject_without_operations why) go x
+  | none why _    -> reject_without_operations why
+  | (some x) _ go -> go x
 
 let {pub} require_condition_or_fail :
   bool -> errno -> syscall_result -> syscall_result :=

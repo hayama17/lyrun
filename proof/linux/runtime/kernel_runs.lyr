@@ -1,17 +1,13 @@
 // A container runs its program on any kernel where one clone and one rename succeed.
-let env.core.(
-  num.(nat),
-  proof.(elim, refl),
-  universe.(type),
-)
+let env.core.(proof.(refl), universe.(type))
 
 let env.std.proof.(path.(symm), truth.(carry))
 
 let env.package.(
   model.objects.(task_id),
   model.table.(has_entry, impossible, none, option, some),
-  runtime.permit.(creator_process, process),
-  runtime.reaches_run.(finishes,   it_can_run),
+  runtime.permit.(child_process, creator_process, process, starter_process),
+  runtime.reaches_run.(finishes, it_can_run),
   runtime.tasks.(checks_name, goes_on, machine, starts_child, writes_name),
 )
 
@@ -80,23 +76,19 @@ let {pub} runs_on_a_kernel :
         )
 
 let {pub} tasks_are : option task_id -> option task_id -> process -> option task_id :=
-  | creates child w ->
-    elim (| (w : process) -> option task_id) creates child (
-      | (k : nat) -> none {a := task_id}
-    ) w
+  | creates _ creator_process -> creates
+  | _ child child_process     -> child
+  | _ _ (starter_process _)   -> none {a := task_id}
 
 let child_is_added :
   ∀ (t x : task_id) (w : process) (u : task_id) ->
     tasks_are (some t) (none {a := task_id}) w = some u ->
     tasks_are (some t) (some x) w = some u := opaque
-      | t x w u ->
-        elim (
-          | (w : process) ->
-            tasks_are (some t) (none {a := task_id}) w = some u ->
-              tasks_are (some t) (some x) w = some u
-        ) (| (h : some t = some u) -> h) (
-          | (h : none {a := task_id} = some u) ->
-            impossible (some x = some u) (
-              carry (| (o : option task_id) -> has_entry o) (symm h) refl
-            )
-        ) (| (k : nat) (h : none {a := task_id} = some u) -> h) w
+      | t _ creator_process u -> (| (h : some t = some u) -> h)
+      | _ x child_process u   -> (
+        | (h : none {a := task_id} = some u) ->
+          impossible (some x = some u) (
+            carry (| (o : option task_id) -> has_entry o) (symm h) refl
+          )
+      )
+      | _ _ (starter_process _) u -> (| (h : none {a := task_id} = some u) -> h)

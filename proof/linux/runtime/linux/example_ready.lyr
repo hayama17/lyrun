@@ -1,13 +1,13 @@
 // container_ready is no empty promise: on a machine that has booted, the child is ready after
 // the calls in example_locked.lyr. That its execve succeeds is in example_execve.lyr.
-let env.core.(bool.(true), proof.(elim, refl))
+let env.core.(bool.(true), proof.(refl))
 
 let env.package.(
-  model.container.(at_root, belongs_under),
-  model.state.(id_used,     the_user_namespace),
+  model.container.(at_root),
+  model.state.(id_used, the_user_namespace),
   proofs.launch.given.(new_root),
   examples.booted.(booted),
-  model.objects.(namespace_kind, network, ns, task, userns, uts),
+  model.objects.(namespace_kind, network, task, userns, uts),
   runtime.linux.calls.(settings),
   runtime.linux.container_ready.(container_ready),
   runtime.linux.example_states.(after_lock_down, the_child),
@@ -37,13 +37,10 @@ let it_is_isolated :
     here := (
       user       := at_root refl,
       namespaces :=
-        | (k : namespace_kind) ->
-          elim (
-            | (k : namespace_kind) ->
-              are_separate everything k ->
-                belongs_under after_lock_down (userns 1) k (ns 1)
-          ) (| (asked : are_separate everything uts) -> at_root refl) (
-            | (asked : are_separate everything network) -> at_root refl
-          ) k,
+        | (k : namespace_kind) -> (
+          match k with
+            | uts     -> (| (asked : are_separate everything uts)     -> at_root refl)
+            | network -> (| (asked : are_separate everything network) -> at_root refl)
+        ),
     ),
   )

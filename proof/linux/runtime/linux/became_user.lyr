@@ -2,7 +2,7 @@
 let env.core.(
   bool.(true),
   num.(nat),
-  proof.(elim, refl),
+  proof.(refl),
   universe.(type),
 )
 
@@ -120,21 +120,17 @@ let {pub} it_still_means :
 
 // user_with_number with the map apart.
 let in_the_map : option uid_map -> nat -> option user_id :=
-  | known n ->
-    elim (
-      | (known : option uid_map) -> option user_id
-    ) none (| (map : uid_map) -> user_of_number map n) known
+  | none _       -> none
+  | (some map) n -> user_of_number map n
 
 let there_is_a_map :
   ∀ (known : option uid_map) (n : nat) (v : user_id) ->
     in_the_map known n = some v -> has_entry known := opaque
-      | known n v ->
-        elim (
-          | (known : option uid_map) -> in_the_map known n = some v -> has_entry known
-        ) (
-          | (h : none {a := user_id} = some v) ->
-            carry (| (e : option user_id) -> has_entry e) (symm h) refl
-        ) (| (map : uid_map) (h : in_the_map (some map) n = some v) -> refl) known
+      | none _ v -> (
+        | (h : none {a := user_id} = some v) ->
+          carry (| (e : option user_id) -> has_entry e) (symm h) refl
+      )
+      | (some map) n v -> (| (h : in_the_map (some map) n = some v) -> refl)
 
 let it_becomes_the_same :
   ∀ (uid : nat) (u : user_namespace_id) (v : user_id) (call : syscall)
@@ -180,13 +176,15 @@ let a_person :
       )
 
 let the_same_one : ∀ (v new : user_id) -> some v = some new -> new = v := opaque
-  | v new h ->
-    symm (
-      carry (
-        | (e : option user_id) ->
-          v = elim (| (e : option user_id) -> user_id) v (| (x : user_id) -> x) e
-      ) h refl
-    )
+  | v new h -> symm (
+    carry (
+      | (e : option user_id) -> v = (
+        match e with
+          | none   -> v
+          | some x -> x
+      )
+    ) h refl
+  )
 
 let a_program_is_him :
   ∀ (world : environment) (now : linux_state) (t : task_id) (o : task_object)

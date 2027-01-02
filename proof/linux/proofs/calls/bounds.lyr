@@ -1,5 +1,5 @@
 // What the soundness of a call says about the state after it.
-let env.core.(proof.(elim, refl), universe.(type))
+let env.core.(proof.(refl), universe.(type))
 
 let env.package.(
   model.operations.(apply_operations),
@@ -19,7 +19,7 @@ let {pub} syscall_postconditions :
     stays  :
       every (creates_within set) r.operations ->
         reference_closed_with_all_active_tasks set now ->
-        reference_closed_with_all_active_tasks set (apply_operations now r.operations)
+        reference_closed_with_all_active_tasks set (apply_operations now r.operations),
   )
 
 // The checker compares two sealed claims without unfolding them, and
@@ -32,7 +32,8 @@ let {pub} sealed :=
 let {pub} unseal :
   ∀ (claim : syscall_result -> type 0) (r : syscall_result) ->
     sealed claim r -> claim r := opaque
-      | claim r h -> elim (| (h : sealed claim r) -> claim r) (| (h : claim r) -> h) h
+      | claim r h -> match h with
+        | seal h -> h
 
 let {pub} syscall_preserves_task_reference_closure :
   ∀ (set : object_id -> type 0) (now : linux_state) (r : syscall_result) ->
@@ -63,5 +64,5 @@ let {pub} nothing_is_bounded :
         spaces :=
           | (h : well_formed now) -> refl,
         stays :=
-          | (made : 0 = 0) (h : reference_closed_with_all_active_tasks set now) -> h
+          | (made : 0 = 0) (h : reference_closed_with_all_active_tasks set now) -> h,
       )

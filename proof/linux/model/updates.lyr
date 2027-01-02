@@ -1,7 +1,5 @@
 // The smallest changes of a state. None of them asks whether a task may make it.
-let env.core.proof.(elim)
-
-let env.std.proof.set.(decision)
+let env.std.proof.set.(no, yes)
 
 let env.package.(
   model.objects.(
@@ -14,6 +12,7 @@ let env.package.(
   model.table.(option, put, some, none),
   model.uid_maps.(uid_map),
 )
+let env.core.proof.(elim)
 
 // A new task, or a task with other credentials, namespaces or another file table.
 let {pub} put_task : linux_state -> task_id -> task_object -> linux_state :=
@@ -98,10 +97,9 @@ let {pub} put_of_kind :
     ∀ (j : namespace_kind) ->
     namespace_id j -> namespace j ->
     ∀ (k : namespace_kind) -> namespace_id k -> option (namespace k) :=
-  | tables j n new k ->
-    elim (| (d : decision (j = k)) -> namespace_id k -> option (namespace k)) (
-      | (same : j = k) -> as_kind same (put (ns_decided j) (tables j) n (some new))
-    ) (| (other : j = k -> 1 ≤ 0) -> tables k) (kind_decided j k)
+  | tables j n new k -> match kind_decided j k with
+    | yes same -> as_kind same (put (ns_decided j) (tables j) n (some new))
+    | no _     -> tables k
 
 let {pub} as_kind :
   ∀ {j k : namespace_kind} ->

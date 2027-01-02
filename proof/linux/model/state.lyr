@@ -1,14 +1,14 @@
 // The state of Linux: which objects exist, and how they refer to each other.
-let env.core.(proof.(elim), universe.(type))
+let env.core.universe.(type)
 
 let env.package.(
   model.objects.(
-    active, file_descriptor, descriptor_entry, file_table, file_table_id,
-    namespace_kind, namespace, namespace_file, namespace_id, open_file, open_file_id,
-    task_id, task_entry, task_object, user_namespace, user_namespace_file,
+    active, descriptor_entry, file_descriptor, file_table, file_table_id, finished,
+    namespace, namespace_file, namespace_id, namespace_kind, open_file, open_file_id,
+    task_entry, task_id, task_object, user_namespace, user_namespace_file,
     user_namespace_id,
   ),
-  model.table.(has_entry, option, some),
+  model.table.(has_entry, none, option, some),
   model.uid_maps.(uid_map),
 )
 
@@ -33,15 +33,11 @@ let {pub} object_id : type 0 := (
 )
 
 let {pub} id_used : linux_state -> object_id -> type 0 :=
-  | now o ->
-    elim (| (o : object_id) -> type 0) (| (t : task_id) -> has_entry (now.tasks t)) (
-      | (m : (k : namespace_kind, n : namespace_id k)) ->
-        has_entry (now.namespaces m.k m.n)
-    ) (
-      | (u : user_namespace_id) -> has_entry (now.user_namespaces u)
-    ) (
-      | (f : file_table_id) -> has_entry (now.file_tables f)
-    ) (| (f : open_file_id) -> has_entry (now.open_files f)) o
+  | now (the_task t)           -> has_entry (now.tasks t)
+  | now (the_namespace m)      -> has_entry (now.namespaces m.k m.n)
+  | now (the_user_namespace u) -> has_entry (now.user_namespaces u)
+  | now (the_file_table     f) -> has_entry (now.file_tables     f)
+  | now (the_open_file      f) -> has_entry (now.open_files      f)
 
 // Every reference that one object can hold to another one.
 let {pub} directly_references :=
@@ -79,13 +75,9 @@ let {pub} directly_references :=
   )
 
 let {pub} task_entry_is_active : option task_entry -> type 0 :=
-  | entry ->
-    elim (| (entry : option task_entry) -> type 0) (1 ≤ 0) (
-      | (life : task_entry) ->
-        elim (
-          | (life : task_entry) -> type 0
-        ) (| (o : task_object) -> 0 = 0) (1 ≤ 0) life
-    ) entry
+  | none              -> 1 ≤ 0
+  | (some (active _)) -> 0 = 0
+  | (some finished)   -> 1 ≤ 0
 
 // What a running task holds, directly or through other objects. Linux frees the rest.
 let {pub} alive :=

@@ -3,11 +3,9 @@
 let env.core.(
   bool.(bool, false, true),
   num.(nat),
-  proof.(elim, refl),
+  proof.(refl),
   universe.(type),
 )
-
-let env.std.proof.truth.(carry)
 
 let env.package.(
   model.history.(
@@ -16,13 +14,13 @@ let env.package.(
   ),
   model.objects.(active, capability, task_id, task_object, user_namespace_id),
   model.state.(linux_state),
-  model.syscalls.(syscall,   syscall_outcome),
-  model.table.(has_entry,    some),
+  model.syscalls.(syscall, syscall_outcome),
+  model.table.(some),
   model.uid_maps.(last_line, uid_line),
   proofs.calls.stays_home.(a_call_leaves_it_at_home, at_home_in),
   proofs.calls.staying.(stays_put),
   proofs.histories.(and_a_call, induction_on_transitions),
-  runtime.call_by_call.(question),
+  runtime.call_by_call.(are_my_users_right, may_i_run, question),
   runtime.decisions.asked_users.(is_shown, says_yes),
   runtime.decisions.limited_run.(looks_at_itself),
   runtime.linux.calls.(settings),
@@ -37,8 +35,9 @@ let {pub} comparing : type 0 := (
 // shortcut: root may keep every capability, until stage 3 of docs/runtime-plan.md reads
 // them from config.json.
 let {pub} limit_of : settings -> capability -> bool :=
-  | wanted c ->
-    elim (| (uid : nat) -> bool) true (| (n : nat) (r : bool) -> false) wanted.uid
+  | wanted c -> match wanted.uid with
+    | 0 -> true
+    | _ -> false
 
 // What each yes stands for, closed for the same reason as in lyrun_runs.lyr.
 let {pub} closed_answers :
@@ -74,12 +73,11 @@ let {pub} answers :
 let {pub} what_it_says :
   comparing -> settings -> linux_state -> question -> task_id -> linux_state ->
     type 0 :=
-  | by wanted start q x now ->
-    elim (| (q : question) -> type 0) (sees_its_users by wanted start x now) (
-      looks_at_itself by.sets (
-        | (set : capability -> bool) -> set
-      ) (limit_of wanted) x now
-    ) q
+  | by wanted start are_my_users_right x now -> sees_its_users by wanted start x now
+  | by wanted _ may_i_run x now ->
+    looks_at_itself by.sets (
+      | (set : capability -> bool) -> set
+    ) (limit_of wanted) x now
 
 // The task read its map at some moment before, and made only calls since then that leave it
 // in its user namespace.

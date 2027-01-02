@@ -1,9 +1,9 @@
 // What clone and unshare do when nothing refuses them is sound: whoever gets the new things
 // gets nothing else that the caller did not have.
 let env.core.(
-  bool.(bool),
   num.(nat),
-  proof.(elim, refl),
+  bool.(bool, false, true),
+  proof.(refl),
   universe.(type),
 )
 
@@ -13,8 +13,9 @@ let env.package.(
   model.capable.(user_namespace_depth_or_zero, user_namespace_for_creator),
   model.environment.(environment),
   model.objects.(
-    active, credential, file_table, file_table_id, namespace_kind, namespace,
-    namespace_id, network, task_id, task_object, user_namespace, user_namespace_id, uts,
+    active, credential, file_table, file_table_id, namespace, namespace_id,
+    namespace_kind, network, task_id, task_object, user_namespace, user_namespace_id,
+    uts,
   ),
   model.operations.(
     sequence, create_file_table, create_namespace, create_user_namespace, one,
@@ -22,8 +23,8 @@ let env.package.(
   ),
   model.privileges.(credentials_in_user_namespace),
   model.state.(
-    linux_state, object_id, id_used, directly_references, the_file_table, the_namespace,
-    the_task, the_user_namespace, id_unused,
+    linux_state, object_id, id_used, the_file_table, the_namespace, the_task,
+    the_user_namespace, id_unused,
   ),
   model.syscalls.(
     succeed_with_operations, clone_unshare_flags, credentials_after_clone_or_unshare,
@@ -31,7 +32,7 @@ let env.package.(
     file_table_copy_operations, operation_if_requested, task_after_clone_or_unshare,
     clone_unshare_operations,
   ),
-  model.table.(holds_if_present, has_entry, option, some),
+  model.table.(has_entry, holds_if_present, none, option, some),
   model.well_formed.(
     file_table_within, depth_is_parent_plus_one, life_within, task_within, well_formed,
   ),
@@ -325,34 +326,27 @@ let with_home :
       ) (
         fair last (
           namespaces :=
-            | (k : namespace_kind) ->
-              elim (
-                | (k : namespace_kind) ->
-                  set (
-                    the_namespace (
-                      k := k,
-                      n := (task_after_clone_or_unshare world o f).namespaces k,
-                    )
-                  )
-              ) (
-                chosen_namespace set (f.new_namespace uts) uts (
-                  world.candidates.namespaces uts
-                ) (o.namespaces uts) (
-                  owner_user_namespace_id := (
-                    credentials_after_clone_or_unshare world o f
-                  ).user_namespace_id,
-                  content := names.content,
-                ) a (mine.namespaces uts)
-              ) (
-                chosen_namespace set (f.new_namespace network) network (
-                  world.candidates.namespaces network
-                ) (o.namespaces network) (
-                  owner_user_namespace_id := (
-                    credentials_after_clone_or_unshare world o f
-                  ).user_namespace_id,
-                  content := net.content,
-                ) b (mine.namespaces network)
-              ) k,
+            | (k : namespace_kind) -> (
+              match k with
+                | uts     ->
+                  chosen_namespace set (f.new_namespace uts) uts (
+                    world.candidates.namespaces uts
+                  ) (o.namespaces uts) (
+                    owner_user_namespace_id := (
+                      credentials_after_clone_or_unshare world o f
+                    ).user_namespace_id,
+                    content := names.content,
+                  ) a (mine.namespaces uts)
+                | network ->
+                  chosen_namespace set (f.new_namespace network) network (
+                    world.candidates.namespaces network
+                  ) (o.namespaces network) (
+                    owner_user_namespace_id := (
+                      credentials_after_clone_or_unshare world o f
+                    ).user_namespace_id,
+                    content := net.content,
+                  ) b (mine.namespaces network)
+            ),
           user_namespace := home,
           file_table     :=
             chosen_table
@@ -377,18 +371,13 @@ let chosen_namespace :
     ) ->
     set (the_namespace (k := k, n := old)) ->
     set (the_namespace (k := k, n := when_true asked new old)) := opaque
-      | set asked k new old x ->
-        elim (
-          | (asked : bool) ->
-            every (creates_within set) (
-              operation_if_requested asked (create_namespace (k := k, n := new, o := x))
-            ) ->
-              set (the_namespace (k := k, n := old)) ->
-              set (the_namespace (k := k, n := when_true asked new old))
-        ) (| (made : 0 = 0) (kept : set (the_namespace (k := k, n := old))) -> kept) (
-          | (made : set (the_namespace (k := k, n := new)))
-            (kept : set (the_namespace (k := k, n := old))) -> made
-        ) asked
+      | set false k _ old _  -> (
+        | (made : 0 = 0) (kept : set (the_namespace (k := k, n := old))) -> kept
+      )
+      | set true k new old _ -> (
+        | (made : set (the_namespace (k := k, n := new)))
+          (kept : set (the_namespace (k := k, n := old))) -> made
+      )
 
 let chosen_space :
   ∀ (set : object_id -> type 0) (asked : bool) (new : user_namespace_id)
@@ -403,24 +392,13 @@ let chosen_space :
       ).user_namespace_id
     ) :=
   opaque
-    | set asked new who x ->
-      elim (
-        | (asked : bool) ->
-          every (creates_within set) (
-            operation_if_requested asked (create_user_namespace (u := new, o := x))
-          ) ->
-            set (the_user_namespace who.user_namespace_id) ->
-            set (
-              the_user_namespace (
-                when_true asked (credentials_in_user_namespace who new) who
-              ).user_namespace_id
-            )
-      ) (
-        | (made : 0 = 0) (kept : set (the_user_namespace who.user_namespace_id)) -> kept
-      ) (
-        | (made : set (the_user_namespace new))
-          (kept : set (the_user_namespace who.user_namespace_id)) -> made
-      ) asked
+    | set false _ who _  -> (
+      | (made : 0 = 0) (kept : set (the_user_namespace who.user_namespace_id)) -> kept
+    )
+    | set true new who _ -> (
+      | (made : set (the_user_namespace new))
+        (kept : set (the_user_namespace who.user_namespace_id)) -> made
+    )
 
 let chosen_table :
   ∀ (set : object_id -> type 0) (asked : bool) (new old : file_table_id)
@@ -429,16 +407,12 @@ let chosen_table :
       operation_if_requested asked (create_file_table (f := new, o := x))
     ) ->
     set (the_file_table old) -> set (the_file_table (when_true asked new old)) := opaque
-      | set asked new old x ->
-        elim (
-          | (asked : bool) ->
-            every (creates_within set) (
-              operation_if_requested asked (create_file_table (f := new, o := x))
-            ) ->
-              set (the_file_table old) -> set (the_file_table (when_true asked new old))
-        ) (| (made : 0 = 0) (kept : set (the_file_table old)) -> kept) (
-          | (made : set (the_file_table new)) (kept : set (the_file_table old)) -> made
-        ) asked
+      | set false _ old _  -> (
+        | (made : 0 = 0) (kept : set (the_file_table old)) -> kept
+      )
+      | set true new old _ -> (
+        | (made : set (the_file_table new)) (kept : set (the_file_table old)) -> made
+      )
 
 let new_space_is_below :
   ∀ (now : linux_state) (who : credential) (u : user_namespace_id) ->
@@ -462,26 +436,16 @@ let new_space_is_below :
 
 let one_below :
   ∀ (space : option user_namespace) ->
-    has_entry space ->
-    depth_is_parent_plus_one (
-      elim (
-        | (o : option user_namespace) -> nat
-      ) 0 (| (o : user_namespace) -> o.depth) space + 1
-    ) space :=
-  opaque
-    | space ->
-      elim (
-        | (space : option user_namespace) ->
-          has_entry space ->
-            depth_is_parent_plus_one (
-              elim (
-                | (o : option user_namespace) -> nat
-              ) 0 (| (o : user_namespace) -> o.depth) space + 1
-            ) space
-      ) (| (h : 1 ≤ 0) -> h) (| (o : user_namespace) (h : 0 = 0) -> refl) space
+    has_entry space -> depth_is_parent_plus_one (depth_of space + 1) space := opaque
+      | none     -> (| (h : 1 ≤ 0) -> h)
+      | (some _) -> (| (h : 0 = 0) -> refl)
 
 let made_of : linux_state -> credential -> user_namespace :=
   | now who ->
     user_namespace_for_creator who (
       user_namespace_depth_or_zero now.user_namespaces who.user_namespace_id + 1
     )
+
+let depth_of : option user_namespace -> nat :=
+  | none     -> 0
+  | (some o) -> o.depth

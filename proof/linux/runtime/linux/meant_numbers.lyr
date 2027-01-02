@@ -1,7 +1,7 @@
 // What the right users of the child are right about.
 let env.core.(
   num.(nat),
-  proof.(elim, refl),
+  proof.(refl),
   universe.(type),
 )
 
@@ -12,7 +12,7 @@ let env.package.(
   model.history.(reachable),
   model.objects.(active, task_id, task_object, user_namespace_id),
   model.state.(linux_state),
-  model.table.(option, some),
+  model.table.(none, option, some),
   proofs.calls.stays_home.(at_home_in),
   runtime.decisions.asked_users.(a_yes_lasts, meant_by, reads_numbers),
   runtime.linux.answers.(comparing),
@@ -71,4 +71,5 @@ let {pub} it_means :
       )
 
 let the_one : task_id -> option task_id -> task_id :=
-  | t e -> elim (| (e : option task_id) -> task_id) t (| (x : task_id) -> x) e
+  | t none     -> t
+  | _ (some x) -> x

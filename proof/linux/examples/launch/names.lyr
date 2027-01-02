@@ -7,7 +7,7 @@ let env.package.(
   model.objects.(name, ns, task, userns, uts),
   model.syscalls.(
     state_after_syscall, eperm, failed, sethostname, evaluate_syscall,
-    write_hostname_file
+    write_hostname_file,
   ),
   model.table.(some),
 )
@@ -20,11 +20,11 @@ let {pub} only_the_container_is_renamed :
     ) = some (owner_user_namespace_id := userns 1, content := name 5),
     host : ready.namespaces uts (
       ns 0
-    ) = some (owner_user_namespace_id := userns 0, content := name 0)
+    ) = some (owner_user_namespace_id := userns 0, content := name 0),
   ) :=
   (
     container := refl,
-    host      := refl
+    host      := refl,
   )
 
 // Without the second call, sethostname is refused but the file is not: root of the host
@@ -38,9 +38,9 @@ let {pub} a_shared_name_is_not_safe :
       state_after_syscall (offering 2) rooted (task 0) (write_hostname_file (name 5))
     ).namespaces uts (
       ns 0
-    ) = some (owner_user_namespace_id := userns 0, content := name 5)
+    ) = some (owner_user_namespace_id := userns 0, content := name 5),
   ) :=
   (
     call := refl,
-    file := refl
+    file := refl,
   )

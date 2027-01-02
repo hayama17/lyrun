@@ -1,12 +1,12 @@
 // What each reference of a state leads to.
-let env.core.(proof.(elim, refl), universe.(type))
+let env.core.(proof.(refl), universe.(type))
 
 let env.package.(
   model.objects.(
-    active, file_descriptor, descriptor_entry, file_table, file_table_id, file_target,
-    finished, namespace_kind, namespace, namespace_file, namespace_id, open_file,
-    open_file_id, other_file, task_id, task_entry, task_object, user_namespace,
-    user_namespace_file, user_namespace_id,
+    active, descriptor_entry, file_descriptor, file_table, file_table_id, file_target,
+    finished, namespace, namespace_file, namespace_id, namespace_kind, open_file,
+    open_file_id, other_file, task_entry, task_id, user_namespace, user_namespace_file,
+    user_namespace_id,
   ),
   model.state.(
     descriptor_names_file, file_opens_namespace, file_opens_user_namespace, linux_state,
@@ -116,24 +116,22 @@ let of_task :
   ∀ (now : linux_state) (set : object_id -> type 0) (t : task_id) ->
     (∀ (b : object_id) -> directly_references now (the_task t) b -> set b) ->
     ∀ (life : task_entry) -> now.tasks t = some life -> life_within set life := opaque
-      | now set t h life ->
-        elim (
-          | (life : task_entry) -> now.tasks t = some life -> life_within set life
-        ) (
-          | (o : task_object) (found : now.tasks t = some (active o)) -> (
-            namespaces :=
-              | (k : namespace_kind) ->
-                h (the_namespace (k := k, n := o.namespaces k)) (
-                  task_in_namespace {now := now} {t := t} {o := o} {k := k} found
-                ),
-            user_namespace := h (the_user_namespace o.credential.user_namespace_id) (
-              task_in_user_namespace {now := now} {t := t} {o := o} found
-            ),
-            file_table := h (the_file_table o.file_table) (
-              task_has_file_table {now := now} {t := t} {o := o} found
-            ),
-          )
-        ) (| (found : now.tasks t = some finished) -> refl) life
+      | now _ t h (active o) -> (
+        | (found : now.tasks t = some (active o)) -> (
+          namespaces :=
+            | (k : namespace_kind) ->
+              h (the_namespace (k := k, n := o.namespaces k)) (
+                task_in_namespace {now := now} {t := t} {o := o} {k := k} found
+              ),
+          user_namespace := h (the_user_namespace o.credential.user_namespace_id) (
+            task_in_user_namespace {now := now} {t := t} {o := o} found
+          ),
+          file_table := h (the_file_table o.file_table) (
+            task_has_file_table {now := now} {t := t} {o := o} found
+          ),
+        )
+      )
+      | now _ t _ finished   -> (| (found : now.tasks t = some finished) -> refl)
 
 let of_target :
   ∀ (set : object_id -> type 0) (target : file_target) ->
@@ -146,59 +144,49 @@ let of_target :
         target = user_namespace_file u -> set (the_user_namespace u)
     ) ->
     target_within set target := opaque
-      | set target ->
-        elim (
-          | (target : file_target) ->
-            (
-              ∀ (m : (k : namespace_kind, n : namespace_id k)) ->
-                target = namespace_file m -> set (the_namespace m)
-            ) ->
-              (
-                ∀ (u : user_namespace_id) ->
-                  target = user_namespace_file u -> set (the_user_namespace u)
-              ) ->
-              target_within set target
+      | set (namespace_file x) -> (
+        | (
+          h :
+            ∀ (m : (k : namespace_kind, n : namespace_id k)) ->
+              namespace_file x = namespace_file m -> set (the_namespace m)
         ) (
-          | (x : (k : namespace_kind, n : namespace_id k)) (
-            h :
-              ∀ (m : (k : namespace_kind, n : namespace_id k)) ->
-                namespace_file x = namespace_file m -> set (the_namespace m)
-          ) (
-            g :
-              ∀ (u : user_namespace_id) ->
-                namespace_file x = user_namespace_file u -> set (the_user_namespace u)
-          ) -> h x refl
+          g :
+            ∀ (u : user_namespace_id) ->
+              namespace_file x = user_namespace_file u -> set (the_user_namespace u)
+        ) -> h x refl
+      )
+      | set (user_namespace_file x) -> (
+        | (
+          h :
+            ∀ (m : (k : namespace_kind, n : namespace_id k)) ->
+              user_namespace_file x = namespace_file m -> set (the_namespace m)
         ) (
-          | (x : user_namespace_id) (
-            h :
-              ∀ (m : (k : namespace_kind, n : namespace_id k)) ->
-                user_namespace_file x = namespace_file m -> set (the_namespace m)
-          ) (
-            g :
-              ∀ (u : user_namespace_id) ->
-                user_namespace_file x = user_namespace_file u ->
-                set (the_user_namespace u)
-          ) -> g x refl
+          g :
+            ∀ (u : user_namespace_id) ->
+              user_namespace_file x = user_namespace_file u ->
+              set (the_user_namespace u)
+        ) -> g x refl
+      )
+      | set other_file -> (
+        | (
+          h :
+            ∀ (m : (k : namespace_kind, n : namespace_id k)) ->
+              other_file = namespace_file m -> set (the_namespace m)
         ) (
-          | (
-            h :
-              ∀ (m : (k : namespace_kind, n : namespace_id k)) ->
-                other_file = namespace_file m -> set (the_namespace m)
-          ) (
-            g :
-              ∀ (u : user_namespace_id) ->
-                other_file = user_namespace_file u -> set (the_user_namespace u)
-          ) -> refl
-        ) target
+          g :
+            ∀ (u : user_namespace_id) ->
+              other_file = user_namespace_file u -> set (the_user_namespace u)
+        ) -> refl
+      )
 
 let if_found :
   ∀ {a : type 0} (claim : a -> type 0) (x : option a) ->
     (∀ (value : a) -> x = some value -> claim value) -> holds_if_present claim x :=
   opaque
-    | {a : type 0} (claim : a -> type 0) (x : option a) ->
-      elim (
-        | (x : option a) ->
-          (∀ (value : a) -> x = some value -> claim value) -> holds_if_present claim x
-      ) (| (h : ∀ (value : a) -> none {a := a} = some value -> claim value) -> refl) (
-        | (v : a) (h : ∀ (value : a) -> some v = some value -> claim value) -> h v refl
-      ) x
+    | {a : type 0} (claim : a -> type 0) (x : option a) -> match x with
+      | none   -> (
+        | (h : ∀ (value : a) -> none {a := a} = some value -> claim value) -> refl
+      )
+      | some v -> (
+        | (h : ∀ (value : a) -> some v = some value -> claim value) -> h v refl
+      )

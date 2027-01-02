@@ -5,7 +5,7 @@ let env.core.(
   universe.(type),
 )
 
-let env.std.(proof.set.(decision), proof.truth.(and, carry))
+let env.std.(proof.set.(no, yes), proof.truth.(and, carry))
 
 let env.package.(
   model.access.(
@@ -13,8 +13,9 @@ let env.package.(
   ),
   model.environment.(environment),
   model.objects.(
-    active, file_descriptor, descriptor_entry, file_table, file_target, namespace_kind,
-    kind_decided, namespace_id, open_file, task_id, task_object, user_namespace_id,
+    active, descriptor_entry, file_descriptor, file_table, file_target, kind_decided,
+    namespace_file, namespace_id, namespace_kind, open_file, other_file, task_id,
+    task_object, user_namespace_file, user_namespace_id,
   ),
   model.operations.(change_task, one),
   model.privileges.(credentials_in_user_namespace),
@@ -96,22 +97,13 @@ let target_is_sound :
       evaluate_setns_target world now t o target
     ) :=
   opaque
-    | set world now t o target found ->
-      elim (
-        | (target : file_target) ->
-          (
-            closed_under_references set now -> set (the_task t) ->
-              target_within set target
-          ) ->
-            syscall_proof_obligations set now t (0 = 0) (
-              evaluate_setns_target world now t o target
-            )
-      ) (moving_is_sound set now t o found) (
-        moving_user_is_sound set world now t o found
-      ) (
-        | (reached : closed_under_references set now -> set (the_task t) -> 0 = 0) ->
-          refusal_is_sound set now t (0 = 0) einval
-      ) target
+    | set _ now t o (namespace_file x) found -> moving_is_sound set now t o found x
+    | set world now t o (user_namespace_file x) found ->
+      (moving_user_is_sound set world now t o found) x
+    | set _ now t _ other_file _ -> (
+      | (reached : closed_under_references set now -> set (the_task t) -> 0 = 0) ->
+        refusal_is_sound set now t (0 = 0) einval
+    )
 
 let moving_is_sound :
   ∀ (set : object_id -> type 0) (now : linux_state) (t : task_id) (o : task_object) ->
@@ -267,29 +259,15 @@ let {pub} one_more :
     (∀ (k : namespace_kind) -> set (the_namespace (k := k, n := all k))) ->
     ∀ (k : namespace_kind) ->
     set (the_namespace (k := k, n := replace_namespace_membership all j n k)) := opaque
-      | set all j n new old k ->
-        elim (
-          | (d : decision (j = k)) ->
-            set (
-              the_namespace (
-                k := k,
-                n := elim (| (d : decision (j = k)) -> namespace_id k) (
-                  | (same : j = k) ->
-                    elim (| (z : namespace_kind) (q : j = z) -> namespace_id z) n same
-                ) (| (other : j = k -> 1 ≤ 0) -> all k) d,
-              )
-            )
-        ) (
-          | (same : j = k) ->
-            elim (
-              | (z : namespace_kind) (q : j = z) ->
-                set (
-                  the_namespace (
-                    k := z,
-                    n := elim (
-                      | (z : namespace_kind) (q : j = z) -> namespace_id z
-                    ) n q,
-                  )
+      | set all j n new old k -> match kind_decided j k with
+        | yes same ->
+          elim (
+            | (z : namespace_kind) (q : j = z) ->
+              set (
+                the_namespace (
+                  k := z,
+                  n := elim (| (z : namespace_kind) (q : j = z) -> namespace_id z) n q,
                 )
-            ) new same
-        ) (| (other : j = k -> 1 ≤ 0) -> old k) (kind_decided j k)
+              )
+          ) new same
+        | no _     -> old k

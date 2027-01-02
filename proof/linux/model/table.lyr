@@ -14,28 +14,27 @@ let {pub} option :=
   )
 
 let {pub} has_entry : ∀ {a : type 0} -> option a -> type 0 :=
-  | {a : type 0} (x : option a) ->
-    elim (| (x : option a) -> type 0) (1 ≤ 0) (| (value : a) -> 0 = 0) x
+  | none     -> 1 ≤ 0
+  | (some _) -> 0 = 0
 
 // The claim holds for the object, if there is one.
 let {pub} holds_if_present : ∀ {a : type 0} -> (a -> type 0) -> option a -> type 0 :=
-  | {a : type 0} (claim : a -> type 0) (x : option a) ->
-    elim (| (x : option a) -> type 0) (0 = 0) claim x
+  | _ none         -> 0 = 0
+  | claim (some x) -> claim x
 
 // There is an object, and the claim holds for it.
 let {pub} there_and : ∀ {a : type 0} -> (a -> type 0) -> option a -> type 0 :=
-  | {a : type 0} (claim : a -> type 0) (x : option a) ->
-    elim (| (x : option a) -> type 0) (1 ≤ 0) claim x
+  | _ none         -> 1 ≤ 0
+  | claim (some x) -> claim x
 
 // The table with another entry for one identity.
 let {pub} put :
   ∀ {key value : type 0} ->
     decides key -> (key -> value) -> key -> value -> key -> value :=
   | {key value : type 0} (decided : decides key) (entries : key -> value) (at : key)
-    (new : value) (x : key) ->
-      elim (| (d : decision (x = at)) -> value) (| (same : x = at) -> new) (
-        | (other : x = at -> 1 ≤ 0) -> entries x
-      ) (decided x at)
+    (new : value) (x : key) -> match decided x at with
+      | yes _ -> new
+      | no _  -> entries x
 
 // Two identities are one if their numbers are.
 let {pub} by_number :
@@ -43,16 +42,14 @@ let {pub} by_number :
     (∀ (n : nat) -> number (make n) = n) ->
     ∀ (m n : nat) -> decision (m = n) -> decision (make m = make n) :=
   | {a : type 0} (make : nat -> a) (number : a -> nat)
-    (back : ∀ (n : nat) -> number (make n) = n) (m n : nat) ->
-      elim (
-        | (d : decision (m = n)) -> decision (make m = make n)
-      ) (| (same : m = n) -> yes (cong make same)) (
-        | (other : m = n -> 1 ≤ 0) ->
-          no (
-            | (e : make m = make n) ->
-              other (trans (symm (back m)) (trans (cong number e) (back n)))
-          )
-      )
+    (back : ∀ (n : nat) -> number (make n) = n) (m n : nat) -> (
+      | (yes same) -> yes (cong make same)
+      | (no other) ->
+        no (
+          | (e : make m = make n) ->
+            other (trans (symm (back m)) (trans (cong number e) (back n)))
+        )
+    )
 
 let {pub} impossible : ∀ (claim : type 0) -> 1 ≤ 0 -> claim :=
   | claim h -> elim (| (h : 1 ≤ 0) -> claim) h

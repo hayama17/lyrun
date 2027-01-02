@@ -3,27 +3,23 @@
 let env.core.(
   bool.(bool, false, true),
   num.(nat),
-  proof.(elim),
   universe.(type),
 )
 
-let env.std.proof.set.(decision)
+let env.std.proof.set.(no, yes)
 
 let env.package.(
   model.environment.(environment),
   model.objects.(
-    capability, fd, file, file_descriptor, files, hostname, namespace, namespace_id,
-    namespace_kind, network, ns, ns_decided, task, task_id, task_object,
-    user_namespace_id, userns, uts,
+    fd, file, files, namespace, namespace_id, namespace_kind, network, ns, ns_decided,
+    task, task_id, task_object, user_namespace_id, userns, uts,
   ),
-  model.privileges.(capability_sets, privilege_change),
   model.state.(linux_state),
   model.syscalls.(
-    clone_unshare_flags, evaluate_syscall, lookup_active_task, state_after_syscall,
-    syscall, syscall_outcome, errno, namespace_selector,
+    clone_unshare_flags, evaluate_syscall, failed, lookup_active_task, sethostname,
+    state_after_syscall, success, syscall, syscall_outcome, write_hostname_file,
   ),
   model.table.(none, option, some),
-  model.uid_maps.(uid_map),
 )
 
 let {pub} event : type 0 := (
@@ -62,19 +58,15 @@ let {pub} later : linux_state -> event -> linux_state :=
 
 // What the model says about everything that was looked at.
 let {pub} seen : linux_state -> sight -> sight :=
-  | now ->
-    elim (| (s : sight) -> sight) no_more (
-      | (m : (t : task_id, at : option place, more : sight)) (more : sight) ->
-        task_in (t := m.t, at := place_of (lookup_active_task now m.t), more := more)
-    ) (
-      | (m : (n : namespace_id uts, is : option (namespace uts), more : sight))
-        (more : sight) -> name_of (n := m.n, is := now.namespaces uts m.n, more := more)
-    )
+  | _ no_more -> no_more
+  | now (task_in (t, at, more)) ->
+    task_in (t := t, at := place_of (lookup_active_task now t), more := seen now more)
+  | now (name_of (n, is, more)) ->
+    name_of (n := n, is := now.namespaces uts n, more := seen now more)
 
-let place_of : option task_object -> option place := elim (
-  | (o : option task_object) -> option place
-) none (
-  | (o : task_object) ->
+let place_of : option task_object -> option place := (
+  | none     -> none
+  | (some o) ->
     some (
       user    := o.credential.user_namespace_id,
       uts     := o.namespaces uts,
@@ -82,41 +74,35 @@ let place_of : option task_object -> option place := elim (
     )
 )
 
-let went_well : syscall_outcome -> bool := elim (
-  | (a : syscall_outcome) -> bool
-) true (| (why : errno) -> false)
+let went_well : syscall_outcome -> bool := (
+  | success    -> true
+  | (failed _) -> false
+)
 
 // The call is no attempt to change the name that was there first. The model allows such a
 // call to root, so agrees alone does not see it.
 let {pub} spares_the_first : linux_state -> event -> bool :=
-  | now e ->
-    elim (| (call : syscall) -> bool) (| (f : clone_unshare_flags) -> true) (
-      | (f : clone_unshare_flags) -> true
-    ) (| (d : file_descriptor) -> true) (| (new : hostname) -> is_elsewhere now e.by) (
-      | (new : hostname) -> is_elsewhere now e.by
-    ) (| (m : (target : task_id, lines : uid_map)) -> true) (
-      | (m : (target : task_id, which : namespace_selector)) -> true
-    ) (| (close_on_exec : bool) -> true) (| (d : file_descriptor) -> true) (
-      | (sets : capability_sets) -> true
-    ) (
-      | (change : privilege_change) -> true
-    ) (| (number : nat) -> true) true true e.call
+  | now e -> match e.call with
+    | sethostname _         -> is_elsewhere now e.by
+    | write_hostname_file _ -> is_elsewhere now e.by
+    | _                     -> true
 
 let is_elsewhere : linux_state -> task_id -> bool :=
-  | now t ->
-    elim (| (o : option task_object) -> bool) false (
-      | (o : task_object) ->
-        elim (
-          | (d : decision (o.namespaces uts = ns 0)) -> bool
-        ) (| (same : o.namespaces uts = ns 0) -> false) (
-          | (other : o.namespaces uts = ns 0 -> 1 ≤ 0) -> true
-        ) (ns_decided uts (o.namespaces uts) (ns 0))
-    ) (lookup_active_task now t)
+  | now t -> match lookup_active_task now t with
+    | none   -> false
+    | some o -> (
+      match ns_decided uts (o.namespaces uts) (ns 0) with
+        | yes _ -> false
+        | no _  -> true
+    )
 
 // A call for new namespaces, as the record writes it.
 let {pub} flags : bool -> bool -> bool -> bool -> clone_unshare_flags :=
   | user names net table -> (
-    new_namespace      := elim (| (k : namespace_kind) -> bool) names net,
+    new_namespace := (
+      | uts     -> names
+      | network -> net
+    ),
     new_user_namespace := user,
     new_file_table     := table,
   )
@@ -153,8 +139,11 @@ let {pub} world : bool -> nat -> nat -> nat -> nat -> nat -> environment :=
     candidates := (
       task       := task t,
       namespaces :=
-        | (k : namespace_kind) ->
-          elim (| (k : namespace_kind) -> namespace_id k) (ns names) (ns net) k,
+        | (k : namespace_kind) -> (
+          match k with
+            | uts     -> ns names
+            | network -> ns net
+        ),
       user_namespace := userns user,
       file_table     := files i,
       open_file      := file i,

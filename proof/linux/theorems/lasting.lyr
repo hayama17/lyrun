@@ -6,7 +6,7 @@ let env.package.(
   model.state.(alive, linux_state, object_id, id_used),
   model.well_formed.(well_formed),
   proofs.moves.still_there.(
-    transition_cannot_revive_used_id, transition_preserves_used_ids
+    transition_cannot_revive_used_id, transition_preserves_used_ids,
   ),
   proofs.moves.well_formed_after.(transition_preserves_well_formed),
   proofs.histories.(induction_on_transitions),
@@ -32,7 +32,7 @@ let {pub} reachable_cannot_revive_used_id :
         ) (
           there := there,
           back  :=
-            | (h : alive start o) -> h
+            | (h : alive start o) -> h,
         ) later past
       ).back
 
@@ -58,5 +58,5 @@ let still_not_back :
       there := transition_preserves_used_ids now later move o h.there,
       back  :=
         | (lives : alive later o) ->
-          h.back (transition_cannot_revive_used_id now later move o h.there lives)
+          h.back (transition_cannot_revive_used_id now later move o h.there lives),
     )

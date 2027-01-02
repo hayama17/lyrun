@@ -1,11 +1,12 @@
 // What a state refers to is still there in a state that covers it.
-let env.core.(proof.(elim), universe.(type))
+let env.core.universe.(type)
 
 let env.package.(
   model.objects.(
-    descriptor_entry, file_table, file_table_id, file_target, namespace_kind, namespace,
-    namespace_id, open_file, open_file_id, task_id, task_entry, task_object,
-    user_namespace, user_namespace_id,
+    active, descriptor_entry, file_table, file_table_id, file_target, finished,
+    namespace, namespace_file, namespace_id, namespace_kind, open_file, open_file_id,
+    other_file, task_entry, task_id, task_object, user_namespace, user_namespace_file,
+    user_namespace_id,
   ),
   model.state.(
     linux_state, object_id, id_used, the_file_table, the_namespace, the_open_file,
@@ -103,10 +104,8 @@ let {pub} life_still :
   ∀ (set later : object_id -> type 0) ->
     covers set later ->
     ∀ (life : task_entry) -> life_within set life -> life_within later life := opaque
-      | set later more life ->
-        elim (
-          | (life : task_entry) -> life_within set life -> life_within later life
-        ) (task_still set later more) (| (h : 0 = 0) -> h) life
+      | set later more (active x) -> task_still set later more x
+      | _ _ _ finished            -> (| (h : 0 = 0) -> h)
 
 let {pub} task_still :
   ∀ (set later : object_id -> type 0) ->
@@ -135,8 +134,6 @@ let {pub} target_still :
     covers set later ->
     ∀ (target : file_target) ->
     target_within set target -> target_within later target := opaque
-      | set later more target ->
-        elim (
-          | (target : file_target) ->
-            target_within set target -> target_within later target
-        ) more.namespaces more.user_namespaces (| (h : 0 = 0) -> h) target
+      | _ _ more (namespace_file x)      -> more.namespaces x
+      | _ _ more (user_namespace_file x) -> more.user_namespaces x
+      | _ _ _ other_file                 -> (| (h : 0 = 0) -> h)

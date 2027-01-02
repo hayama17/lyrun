@@ -23,7 +23,7 @@ let {pub} a_launch_confines :
     (
       root : user_namespace_id,
       new  : id_unused start (the_user_namespace root),
-      here : confined ready root every_kind runtime
+      here : confined ready root every_kind runtime,
     ) :=
   opaque
     | start ready name runtime done -> (launched start ready name runtime done).here

@@ -2,7 +2,7 @@
 // once, and no user namespace gets another parent.
 let env.core.(
   num.(nat),
-  proof.(elim, refl),
+  proof.(refl),
   universe.(type),
 )
 
@@ -42,38 +42,46 @@ let {pub} its_meaning_lasts :
 let maps_of : type 0 := user_namespace_id -> option uid_map
 
 let in_parent : option uid_map -> uid_line -> nat -> option user_id :=
-  | known line n ->
-    looked_up (
-      elim (| (known : option uid_map) -> option uid_map) none (
-        | (parent : uid_map) -> in_the_kernel parent (last_line line)
-      ) known
-    ) n
+  | known line n -> looked_up (
+    (
+      match known with
+        | none        -> none
+        | some parent -> in_the_kernel parent (last_line line)
+    )
+  ) n
 
 let below : option user_namespace_id -> maps_of -> uid_line -> nat -> option user_id :=
-  | parent maps line n ->
-    looked_up (
-      elim (| (p : option user_namespace_id) -> option uid_map) none (
-        | (p : user_namespace_id) ->
-          elim (| (known : option uid_map) -> option uid_map) none (
-            | (parent : uid_map) -> in_the_kernel parent (last_line line)
-          ) (maps p)
-      ) parent
-    ) n
+  | parent maps line n -> looked_up (
+    (
+      match parent with
+        | none   -> none
+        | some p -> (
+          match maps p with
+            | none        -> none
+            | some parent -> in_the_kernel parent (last_line line)
+        )
+    )
+  ) n
 
 // meant_by with the entry and the maps apart.
 let found_in : option user_namespace -> maps_of -> uid_line -> nat -> option user_id :=
-  | e maps line n ->
-    looked_up (
-      elim (| (e : option user_namespace) -> option uid_map) none (
-        | (space : user_namespace) ->
-          elim (| (p : option user_namespace_id) -> option uid_map) none (
-            | (p : user_namespace_id) ->
-              elim (| (known : option uid_map) -> option uid_map) none (
-                | (parent : uid_map) -> in_the_kernel parent (last_line line)
-              ) (maps p)
-          ) space.parent
-      ) e
-    ) n
+  | e maps line n -> looked_up (
+    (
+      match e with
+        | none -> none
+        | some space -> (
+          (
+            match space.parent with
+              | none   -> none
+              | some p -> (
+                match maps p with
+                  | none        -> none
+                  | some parent -> in_the_kernel parent (last_line line)
+              )
+          )
+        )
+    )
+  ) n
 
 let same_if_parent_is_same :
   ∀ (e : option user_namespace) (old new : maps_of) (line : uid_line) (n : nat)
@@ -85,33 +93,24 @@ let same_if_parent_is_same :
         space.parent = some p -> has_entry (old p) -> new p = old p
     ) ->
     found_in e old line n = some v -> found_in e new line n = some v := opaque
-      | e old new line n v ->
-        elim (
-          | (e : option user_namespace) ->
-            (
-              ∀ (space : user_namespace) ->
-                e = some space ->
-                ∀ (p : user_namespace_id) ->
-                space.parent = some p -> has_entry (old p) -> new p = old p
-            ) ->
-              found_in e old line n = some v -> found_in e new line n = some v
-        ) (
-          | (
-            same :
-              ∀ (space : user_namespace) ->
-                none {a := user_namespace} = some space ->
-                ∀ (p : user_namespace_id) ->
-                space.parent = some p -> has_entry (old p) -> new p = old p
-          ) (h : none {a := user_id} = some v) -> h
-        ) (
-          | (space : user_namespace) (
-            same :
-              ∀ (s : user_namespace) ->
-                some space = some s ->
-                ∀ (p : user_namespace_id) ->
-                s.parent = some p -> has_entry (old p) -> new p = old p
-          ) -> same_below space.parent old new line n v (same space refl)
-        ) e
+      | none old new _ _ v -> (
+        | (
+          same :
+            ∀ (space : user_namespace) ->
+              none {a := user_namespace} = some space ->
+              ∀ (p : user_namespace_id) ->
+              space.parent = some p -> has_entry (old p) -> new p = old p
+        ) (h : none {a := user_id} = some v) -> h
+      )
+      | (some space) old new line n v -> (
+        | (
+          same :
+            ∀ (s : user_namespace) ->
+              some space = some s ->
+              ∀ (p : user_namespace_id) ->
+              s.parent = some p -> has_entry (old p) -> new p = old p
+        ) -> same_below space.parent old new line n v (same space refl)
+      )
 
 let same_below :
   ∀ (parent : option user_namespace_id) (old new : maps_of) (line : uid_line) (n : nat)
@@ -120,49 +119,37 @@ let same_below :
       ∀ (p : user_namespace_id) -> parent = some p -> has_entry (old p) -> new p = old p
     ) ->
     below parent old line n = some v -> below parent new line n = some v := opaque
-      | parent old new line n v ->
-        elim (
-          | (parent : option user_namespace_id) ->
-            (
-              ∀ (p : user_namespace_id) ->
-                parent = some p -> has_entry (old p) -> new p = old p
-            ) ->
-              below parent old line n = some v -> below parent new line n = some v
-        ) (
-          | (
-            same :
-              ∀ (p : user_namespace_id) ->
-                none {a := user_namespace_id} = some p -> has_entry (old p) ->
-                new p = old p
-          ) (h : none {a := user_id} = some v) -> h
-        ) (
-          | (p : user_namespace_id) (
-            same :
-              ∀ (q : user_namespace_id) ->
-                some p = some q -> has_entry (old q) -> new q = old q
-          ) -> same_map (old p) (new p) line n v (same p refl)
-        ) parent
+      | none old new _ _ v -> (
+        | (
+          same :
+            ∀ (p : user_namespace_id) ->
+              none {a := user_namespace_id} = some p -> has_entry (old p) ->
+              new p = old p
+        ) (h : none {a := user_id} = some v) -> h
+      )
+      | (some p) old new line n v -> (
+        | (
+          same :
+            ∀ (q : user_namespace_id) ->
+              some p = some q -> has_entry (old q) -> new q = old q
+        ) -> same_map (old p) (new p) line n v (same p refl)
+      )
 
 let same_map :
   ∀ (old new : option uid_map) (line : uid_line) (n : nat) (v : user_id) ->
     (has_entry old -> new = old) -> in_parent old line n = some v ->
     in_parent new line n = some v := opaque
-      | old new line n v ->
-        elim (
-          | (old : option uid_map) ->
-            (has_entry old -> new = old) -> in_parent old line n = some v ->
-              in_parent new line n = some v
-        ) (
-          | (same : 1 ≤ 0 -> new = none {a := uid_map})
-            (h : none {a := user_id} = some v) ->
-              impossible (in_parent new line n = some v) (nobody_is_somebody v h)
-        ) (
-          | (map : uid_map) (same : 0 = 0 -> new = some map)
-            (h : in_parent (some map) line n = some v) ->
-              carry (
-                | (x : option uid_map) -> in_parent x line n = some v
-              ) (symm (same refl)) h
-        ) old
+      | none new line n v -> (
+        | (same : 1 ≤ 0 -> new = none {a := uid_map})
+          (h : none {a := user_id} = some v) ->
+            impossible (in_parent new line n = some v) (nobody_is_somebody v h)
+      )
+      | (some map) new line n v -> (
+        | (same : 0 = 0 -> new = some map) (h : in_parent (some map) line n = some v) ->
+          carry (
+            | (x : option uid_map) -> in_parent x line n = some v
+          ) (symm (same refl)) h
+      )
 
 let nobody_is_somebody : ∀ (v : user_id) -> none {a := user_id} = some v -> 1 ≤ 0 :=
   opaque

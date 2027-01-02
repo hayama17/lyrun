@@ -96,7 +96,7 @@ Lyren は `b0a9775e`、実行は Mac 上の amd64 のコンテナである。
 
 | 定義 | 実行時 | 理由 |
 | --- | --- | --- |
-| `check_capability`、`may_*` | 使わない | 証明用の方言の `elim` と `decision` で書かれていて、full 方言で読めない。中身もカーネルの条件である |
+| `check_capability`、`may_*` | 使わない | 証明用の方言の `decision` を使っていて、full 方言で読めない。中身もカーネルの条件である |
 | `under`、`confined`、`outside` | 命題として使う | 判定の意味と、証明の主張を書くのに使う |
 | `confinement_lasts`、`the_outside_is_safe` | 証明で使う | 判定が真だった後の安全を、そのまま引き継げた |
 

@@ -1,34 +1,26 @@
 // The world of the examples of calls, and the system call that a planned one is there. See
 // trying_calls.lyr.
-let env.core.(bool.(bool, true), proof.(elim))
+let env.core.bool.(bool, true)
 
 let env.package.(
   model.objects.(task, task_id),
-  model.syscalls.(
-    open_namespace, syscall, syscall_outcome, write_uid_map_file, namespace_selector,
+  model.syscalls.(open_namespace, syscall, syscall_outcome, write_uid_map_file),
+  runtime.call_by_call.(
+    after_a_yes, as_it_is, if_it_can, open_my_namespace, planned_call,
+    write_the_map_of_the_child,
   ),
-  model.uid_maps.(uid_map),
-  runtime.call_by_call.(planned_call, question),
   runtime.linux.world_of_calls.(went_well),
 )
 
 // Create is the task 0 and its child the task 1.
 let {pub} call_of : task_id -> planned_call -> syscall :=
-  | me p ->
-    elim (
-      | (p : planned_call) -> syscall
-    ) (| (c : syscall) -> c) (| (c : syscall) -> c) (
-      | (k : namespace_selector) -> open_namespace (target := me, which := k)
-    ) (
-      | (lines : uid_map) -> write_uid_map_file (target := task 1, lines := lines)
-    ) (| (m : (asked : question, next : syscall)) -> m.next) p
+  | _ (as_it_is c)           -> c
+  | _ (if_it_can c)          -> c
+  | me (open_my_namespace k) -> open_namespace (target := me, which := k)
+  | _ (write_the_map_of_the_child lines) ->
+    write_uid_map_file (target := task 1, lines := lines)
+  | _ (after_a_yes m) -> m.next
 
 let {pub} was_enough : planned_call -> syscall_outcome -> bool :=
-  | p o ->
-    elim (| (p : planned_call) -> bool) (
-      | (c : syscall) -> went_well o
-    ) (| (c : syscall) -> true) (
-      | (k : namespace_selector) -> went_well o
-    ) (| (lines : uid_map) -> went_well o) (
-      | (m : (asked : question, next : syscall)) -> went_well o
-    ) p
+  | (if_it_can _) _ -> true
+  | _ o             -> went_well o

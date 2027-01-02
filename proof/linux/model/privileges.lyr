@@ -3,7 +3,6 @@
 let env.core.(
   bool.(bool, false, true),
   num.(nat),
-  proof.(elim),
   universe.(type),
 )
 
@@ -93,13 +92,11 @@ let {pub} privilege_change : type 0 := (
 
 let {pub} may_change_privileges :
   environment -> linux_state -> task_id -> credential -> privilege_change -> bool :=
-  | world now t who change ->
-    elim (| (change : privilege_change) -> bool) true (
-      | (c : capability) -> check_capability now who setpcap who.user_namespace_id
-    ) (
-      | (c : capability) ->
-        and (and (who.permitted c) (who.inheritable c)) (world.may_raise_ambient t)
-    ) (| (c : capability) -> true) true change
+  | _ now _ who (drop_from_bounding _) ->
+    check_capability now who setpcap who.user_namespace_id
+  | world _ t who (raise_ambient c)    ->
+    and (and (who.permitted c) (who.inheritable c)) (world.may_raise_ambient t)
+  | _ _ _ _ _ -> true
 
 let {pub} task_after_prctl : task_object -> privilege_change -> task_object :=
   | o change -> (
@@ -112,37 +109,41 @@ let {pub} task_after_prctl : task_object -> privilege_change -> task_object :=
       effective         := o.credential.effective,
       inheritable       := o.credential.inheritable,
       ambient           :=
-        | (c : capability) ->
-          elim (| (change : privilege_change) -> bool) (o.credential.ambient c) (
-            | (d : capability) -> o.credential.ambient c
-          ) (
-            | (d : capability) -> or (is_same_capability c d) (o.credential.ambient c)
-          ) (
-            | (d : capability) ->
+        | (c : capability) -> (
+          match change with
+            | raise_ambient d -> or (is_same_capability c d) (o.credential.ambient c)
+            | lower_ambient d ->
               and (inverse (is_same_capability c d)) (o.credential.ambient c)
-          ) false change,
+            | clear_ambient   -> false
+            | _               -> o.credential.ambient c
+        ),
       bounding :=
-        | (c : capability) ->
-          elim (| (change : privilege_change) -> bool) (o.credential.bounding c) (
-            | (d : capability) ->
+        | (c : capability) -> (
+          match change with
+            | drop_from_bounding d ->
               and (inverse (is_same_capability c d)) (o.credential.bounding c)
-          ) (| (d : capability) -> o.credential.bounding c) (
-            | (d : capability) -> o.credential.bounding c
-          ) (o.credential.bounding c) change,
+            | _                    -> o.credential.bounding c
+        ),
     ),
     namespaces   := o.namespaces,
     file_table   := o.file_table,
-    no_new_privs := elim (
-      | (change : privilege_change) -> bool
-    ) true (| (d : capability) -> o.no_new_privs) (
-      | (d : capability) -> o.no_new_privs
-    ) (| (d : capability) -> o.no_new_privs) o.no_new_privs change,
+    no_new_privs := (
+      match change with
+        | forbid_new_privileges -> true
+        | _                     -> o.no_new_privs
+    ),
   )
 
 let is_same_capability : capability -> capability -> bool :=
   | a b -> decision_to_bool (nat_decided (number_of a) (number_of b))
 
-let number_of : capability -> nat := elim (| (c : capability) -> nat) 0 1 2 3 4
+let number_of : capability -> nat := (
+  | sys_admin  -> 0
+  | sys_ptrace -> 1
+  | setuid     -> 2
+  | setfcap    -> 3
+  | setpcap    -> 4
+)
 
 // cap_emulate_setxuid, when setresuid makes all three users the same.
 let {pub} credentials_after_setresuid :

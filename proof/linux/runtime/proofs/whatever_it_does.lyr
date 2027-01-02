@@ -1,12 +1,19 @@
 // To show something of what an instruction does when its calls are behind it, show it of the
 // three that do anything then.
-let env.core.(proof.(elim), universe.(type))
+let env.core.universe.(type)
 
-let env.package.runtime.(
-  acting.(does),
-  call_by_call.(stands_still),
-  permit.(process),
-  programs.(instruction),
+let env.package.(
+  runtime.(
+    acting.(does),
+    call_by_call.(stands_still),
+    permit.(process),
+    programs.(instruction),
+  ),
+  runtime.programs.(
+    check_name, claim_permit, find_child, give_up, hear_born, hear_mapped,
+    hear_published, hear_ready, hear_run, kill_child, lock_down, publish, run,
+    say_ready, send_permit, set_name, spawn, take_permit, write_maps,
+  ),
 )
 
 let {pub} whatever_it_does :
@@ -18,22 +25,22 @@ let {pub} whatever_it_does :
     (∀ (w : process) (a b : s) -> checks w a b -> claim a b) ->
     ∀ (w : process) (i : instruction) (a b : s) ->
     does (stands_still {s := s}) starts writes checks w i a b -> claim a b := opaque
-      | {s : type 0} (claim : s -> s -> type 0)
-        (starts writes checks : process -> s -> s -> type 0)
-        (still : ∀ (a b : s) -> a = b -> claim a b)
-        (starting : ∀ (w : process) (a b : s) -> starts w a b -> claim a b)
-        (writing : ∀ (w : process) (a b : s) -> writes w a b -> claim a b)
-        (checking : ∀ (w : process) (a b : s) -> checks w a b -> claim a b)
-        (w : process) (i : instruction) (a b : s) ->
-          elim (
-            | (i : instruction) ->
-              does (stands_still {s := s}) starts writes checks w i a b -> claim a b
-          ) (
-            starting w a b
-          ) (still a b) (still a b) (still a b) (still a b) (still a b) (still a b) (
-            checking w a b
-          ) (
-            writing w a b
-          ) (still a b) (still a b) (still a b) (still a b) (still a b) (still a b) (
-            still a b
-          ) (still a b) (still a b) (still a b) i
+      | _ _ _ _ _ starting _ _ w spawn a b       -> starting w a b
+      | _ _ _ _ still _ _ _ _ write_maps a b     -> still a b
+      | _ _ _ _ still _ _ _ _ hear_ready a b     -> still a b
+      | _ _ _ _ still _ _ _ _ publish a b        -> still a b
+      | _ _ _ _ still _ _ _ _ kill_child a b     -> still a b
+      | _ _ _ _ still _ _ _ _ hear_born a b      -> still a b
+      | _ _ _ _ still _ _ _ _ hear_mapped a b    -> still a b
+      | _ _ _ _ _ _ _ checking w check_name a b  -> checking w a b
+      | _ _ _ _ _ _ writing _ w set_name a b     -> writing w a b
+      | _ _ _ _ still _ _ _ _ say_ready a b      -> still a b
+      | _ _ _ _ still _ _ _ _ hear_published a b -> still a b
+      | _ _ _ _ still _ _ _ _ take_permit a b    -> still a b
+      | _ _ _ _ still _ _ _ _ lock_down a b      -> still a b
+      | _ _ _ _ still _ _ _ _ run a b            -> still a b
+      | _ _ _ _ still _ _ _ _ find_child a b     -> still a b
+      | _ _ _ _ still _ _ _ _ claim_permit a b   -> still a b
+      | _ _ _ _ still _ _ _ _ send_permit a b    -> still a b
+      | _ _ _ _ still _ _ _ _ hear_run a b       -> still a b
+      | _ _ _ _ still _ _ _ _ give_up a b        -> still a b

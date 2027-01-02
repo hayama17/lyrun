@@ -24,20 +24,11 @@ let {pub} runs_by :=
   | (waits : linux_state -> linux_state -> type 0)
     (does : syscall -> linux_state -> linux_state -> type 0)
     : (program -> linux_state -> linux_state -> type 0) -> (
-      | ends    {
-        now later : linux_state
-      } (waits now later) : runs_by waits does stop now later
-      | goes_on {
-        m : syscall
-      } {
-        p : program
-      } {
-        now before next later : linux_state
-      } (
-        waits now before,
-        does m before next,
-        runs_by waits does p next later
-      ) : runs_by waits does (call (m, p)) now later
+      | ends {now later : linux_state} (waits now later) :
+        runs_by waits does stop now later
+      | goes_on {m : syscall} {p : program} {now before next later : linux_state}
+        (waits now before, does m before next, runs_by waits does p next later) :
+        runs_by waits does (call (m, p)) now later
     )
 
 // One way to start a container. lyrun asks for all the namespaces in one clone instead.
@@ -45,26 +36,26 @@ let {pub} launch : hostname -> program :=
   | name ->
     call (
       unshare alone,
-      call (unshare separate, call (sethostname name, call (clone child, stop)))
+      call (unshare separate, call (sethostname name, call (clone child, stop))),
     )
 
 let {pub} alone := (
   new_namespace :=
     | (k : namespace_kind) -> false,
   new_user_namespace := true,
-  new_file_table     := false
+  new_file_table     := false,
 )
 
 let {pub} separate := (
   new_namespace :=
     | (k : namespace_kind) -> true,
   new_user_namespace := false,
-  new_file_table     := false
+  new_file_table     := false,
 )
 
 let {pub} child := (
   new_namespace :=
     | (k : namespace_kind) -> false,
   new_user_namespace := false,
-  new_file_table     := true
+  new_file_table     := true,
 )

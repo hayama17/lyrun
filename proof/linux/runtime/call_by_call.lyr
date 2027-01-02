@@ -1,7 +1,7 @@
 // A run where each process makes one system call at a time, in the order that its instruction
 // has. Any other process can go on between two calls. What an instruction did before it
 // failed stays done.
-let env.core.(proof.(elim, refl), universe.(type))
+let env.core.universe.(type)
 
 let env.std.proof.truth.(either)
 
@@ -34,14 +34,8 @@ let {pub} question : type 0 := (
 )
 
 let {pub} is_enough : planned_call -> syscall_outcome -> type 0 :=
-  | p o ->
-    elim (| (p : planned_call) -> type 0) (
-      | (c : syscall) -> o = success
-    ) (| (c : syscall) -> 0 = 0) (
-      | (k : namespace_selector) -> o = success
-    ) (| (l : uid_map) -> o = success) (
-      | (m : (asked : question, next : syscall)) -> o = success
-    ) p
+  | (if_it_can _) _ -> 0 = 0
+  | _ o             -> o = success
 
 let {pub} call_list : type 0 := (
   | no_call
@@ -62,10 +56,9 @@ let {pub} others_do_the_same :=
 // The calls of the instruction that the program begins with.
 let {pub} begins_to :=
   | (lists : process -> instruction -> call_list -> type 0) (w : process) (p : program)
-    (l : call_list) : type 0 ->
-      elim (| (p : program) -> type 0) (l = no_call) (
-        | (m : (instruction, instruction, program)) (r : type 0) -> lists w m.0 l
-      ) p
+    (l : call_list) : type 0 -> match p with
+      | ends   -> l = no_call
+      | then m -> lists w m.0 l
 
 // The next call fails, or something that the model does not have.
 let {pub} breaks_off :=

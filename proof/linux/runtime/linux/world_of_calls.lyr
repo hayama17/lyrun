@@ -1,15 +1,11 @@
 // The world of the examples of calls, see trying_calls.lyr.
-let env.core.(
-  bool.(bool, false, true),
-  num.(nat),
-  proof.(elim),
-)
+let env.core.(bool.(bool, false, true), num.(nat))
 
 let env.package.(
   model.environment.(environment),
   model.objects.(task_id, user_id),
-  model.syscalls.(errno,  syscall_outcome),
-  model.table.(none,      some),
+  model.syscalls.(failed, success, syscall_outcome),
+  model.table.(none, some),
   records.record.(world),
 )
 
@@ -42,4 +38,5 @@ let world_with_programs : environment -> environment :=
   )
 
 let {pub} went_well : syscall_outcome -> bool :=
-  | o -> elim (| (o : syscall_outcome) -> bool) true (| (why : errno) -> false) o
+  | success    -> true
+  | (failed _) -> false

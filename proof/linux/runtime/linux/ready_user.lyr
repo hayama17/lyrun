@@ -1,6 +1,6 @@
 // The user of the child at run is the one that config.json means by its number.
 let env.core.(
-  proof.(elim, refl),
+  proof.(refl),
   num.(nat),
   universe.(type),
 )
@@ -12,7 +12,7 @@ let env.package.(
   model.history.(reachable),
   model.objects.(active, task_id, task_object, user_id, user_namespace_id),
   model.state.(linux_state),
-  model.table.(option, some),
+  model.table.(none, option, some),
   model.uid_maps.(uid_line),
   model.well_formed.(well_formed),
   proofs.calls.becomes.(is_person),
@@ -106,4 +106,5 @@ let same_entry :
         carry (| (e : option task_id) -> now.tasks a = now.tasks (the_one a e)) h refl
 
 let the_one : task_id -> option task_id -> task_id :=
-  | t e -> elim (| (e : option task_id) -> task_id) t (| (x : task_id) -> x) e
+  | t none     -> t
+  | _ (some x) -> x

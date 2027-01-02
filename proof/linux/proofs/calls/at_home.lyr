@@ -3,7 +3,7 @@
 let env.core.(
   bool.(bool, false, true),
   num.(nat),
-  proof.(elim, refl),
+  proof.(refl),
   universe.(type),
 )
 
@@ -13,9 +13,8 @@ let env.package.(
   model.environment.(environment, executable),
   model.execve.(credentials_after_execve, may_execve),
   model.objects.(
-    credential, descriptor_entry, fd_decided, file_descriptor, file_table,
-    file_table_id, file_target, hostname, namespace, namespace_id, namespace_kind,
-    network, open_file, open_file_id, other_file, task_id, task_object, user_id,
+    credential, descriptor_entry, fd_decided, file_descriptor, file_table, file_target,
+    hostname, namespace, namespace_kind, network, task_id, task_object, user_id,
     user_namespace, user_namespace_id, uts,
   ),
   model.operations.(
@@ -61,22 +60,8 @@ let {pub} keeps_the_person : (credential -> type 0) -> type 0 :=
   | claim -> ∀ (who new : credential) -> same_person who new -> claim who -> claim new
 
 let {pub} leaves_it_there : (credential -> type 0) -> operation -> type 0 :=
-  | claim op ->
-    elim (| (op : operation) -> type 0) (
-      | (m : (t : task_id, o : task_object)) -> 0 = 0
-    ) (
-      | (m : (t : task_id, o : task_object)) -> claim m.o.credential
-    ) (| (t : task_id) -> 0 = 0) (
-      | (m : (k : namespace_kind, n : namespace_id k, o : namespace k)) -> 0 = 0
-    ) (
-      | (m : (k : namespace_kind, n : namespace_id k, o : namespace k)) -> 0 = 0
-    ) (
-      | (m : (u : user_namespace_id, o : user_namespace)) -> 0 = 0
-    ) (| (m : (f : file_table_id, o : file_table)) -> 0 = 0) (
-      | (m : (f : file_table_id, o : file_table)) -> 0 = 0
-    ) (| (m : (f : open_file_id, o : open_file)) -> 0 = 0) (
-      | (m : (u : user_namespace_id, map : uid_map)) -> 0 = 0
-    ) op
+  | claim (change_task m) -> claim m.o.credential
+  | _ _ -> 0 = 0
 
 let {pub} result_is_fine : (credential -> type 0) -> syscall_result -> type 0 :=
   | claim r -> every (leaves_it_there claim) r.operations

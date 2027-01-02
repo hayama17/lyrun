@@ -1,7 +1,7 @@
 // A state to try the checks in: Linux after boot, and a user without power who has made a
 // user namespace and a UTS namespace in it. outside_cases.lyr and root_cases.lyr have the
 // answers.
-let env.core.(bool.(false, true), proof.(elim, refl))
+let env.core.(bool.(false, true), proof.(refl))
 
 let env.package.(
   examples.booted.(acting, booted, first_namespaces),
@@ -9,8 +9,8 @@ let env.package.(
   model.capable.(user_namespace_for_creator),
   model.environment.(environment),
   model.objects.(
-    capability, credential, fd, file, files, namespace_kind, name, namespace, network,
-    ns, task, task_id, task_object, user, user_id, user_namespace_id, userns, uts,
+    credential, fd, file, files, name, namespace, namespace_kind, network, ns, task,
+    task_id, task_object, user, user_id, user_namespace_id, userns, uts,
   ),
   model.state.(linux_state, id_used),
   model.table.(has_entry,   none),
@@ -133,10 +133,11 @@ let booted_within :
     task_within (id_used now) (holding (nobody_special (user 0))) := opaque
       | now names nets space table -> (
         namespaces :=
-          | (k : namespace_kind) ->
-            elim (
-              | (k : namespace_kind) -> has_entry (now.namespaces k (ns 0))
-            ) names nets k,
+          | (k : namespace_kind) -> (
+            match k with
+              | uts     -> names
+              | network -> nets
+          ),
         user_namespace := space,
         file_table     := table,
       )

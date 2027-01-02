@@ -2,7 +2,7 @@
 // it still counts at execve: the others cannot change what a task may do.
 let env.core.(
   bool.(bool, true),
-  proof.(elim, refl),
+  proof.(refl),
   universe.(type),
 )
 
@@ -15,7 +15,7 @@ let env.package.(
   model.access.(required_capabilities_covered),
   model.objects.(active, capability, finished, task_entry, task_id, task_object),
   model.state.(linux_state),
-  model.table.(impossible, option, some),
+  model.table.(impossible, none, option, some),
   proofs.calls.other_tasks.(as_it_was, others_go_on, others_leave_it),
   runtime.decisions.run.(may_run),
   theorems.ready.(is_ready),
@@ -122,19 +122,11 @@ let still_the_same :
         )
 
 let is_this : task_object -> option task_entry -> type 0 :=
-  | o e ->
-    elim (| (e : option task_entry) -> type 0) (1 ≤ 0) (
-      | (life : task_entry) ->
-        elim (
-          | (life : task_entry) -> type 0
-        ) (| (q : task_object) -> o = q) (1 ≤ 0) life
-    ) e
+  | _ none              -> 1 ≤ 0
+  | o (some (active q)) -> o = q
+  | _ (some finished)   -> 1 ≤ 0
 
 let has_ended : option task_entry -> type 0 :=
-  | e ->
-    elim (| (e : option task_entry) -> type 0) (1 ≤ 0) (
-      | (life : task_entry) ->
-        elim (
-          | (life : task_entry) -> type 0
-        ) (| (q : task_object) -> 1 ≤ 0) (0 = 0) life
-    ) e
+  | none              -> 1 ≤ 0
+  | (some (active _)) -> 1 ≤ 0
+  | (some finished)   -> 0 = 0

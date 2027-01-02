@@ -1,8 +1,7 @@
 // What holds of a container whatever happens after the first call of create. For any machine.
 let env.core.(
   bool.(true),
-  num.(nat),
-  proof.(elim, refl),
+  proof.(refl),
   universe.(type),
 )
 
@@ -163,11 +162,8 @@ let told :
 let itself :
   ∀ {s : type 0} (inside : process -> s -> type 0) (w : process) (now : s) ->
     role_inside inside (role_of w) now -> inside w now := opaque
-      | {s : type 0} (inside : process -> s -> type 0) (w : process) (now : s) ->
-        elim (
-          | (w : process) -> role_inside inside (role_of w) now -> inside w now
-        ) (
-          | (h : inside creator_process now) -> h
-        ) (| (h : inside child_process now) -> h) (
-          | (k : nat) (no : 1 ≤ 0) -> impossible (inside (starter_process k) now) no
-        ) w
+      | inside creator_process now     -> (| (h : inside creator_process now) -> h)
+      | inside child_process   now     -> (| (h : inside child_process   now) -> h)
+      | inside (starter_process k) now -> (
+        | (no : 1 ≤ 0) -> impossible (inside (starter_process k) now) no
+      )

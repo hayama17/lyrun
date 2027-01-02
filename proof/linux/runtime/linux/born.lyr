@@ -1,27 +1,16 @@
 // What is true of the task that a clone starts.
-let env.core.(
-  bool.(bool),
-  proof.(elim),
-  universe.(type),
-)
+let env.core.(bool.(bool), universe.(type))
 
 let env.package.(
   model.environment.(environment),
-  model.history.(reachable),
-  model.objects.(namespace_kind, active, task_id, task_object),
-  model.operations.(apply_operations, start_task),
+  model.objects.(namespace_kind, task_id),
+  model.operations.(apply_operations),
   model.state.(linux_state),
-  model.syscalls.(
-    clone, dispatch_syscall, esrch, evaluate_syscall, success, syscall, syscall_result,
-  ),
-  model.table.(some),
-  proofs.calls.bounds.(seal, sealed, unseal),
-  proofs.calls.each_call.(by_running),
+  model.syscalls.(clone, success, syscall, syscall_result),
+  proofs.calls.bounds.(sealed, unseal),
   proofs.confinement.later.(kept),
   proofs.confinement.stages.(leads_to),
-  runtime.linux.spawn.(
-    clone_gives_a_child, gives_a_child, new_child, refused_gives_no_child,
-  ),
+  runtime.linux.spawn.(gives_a_child, new_child),
   runtime.linux.starts.(by_start, separating, starts_by),
 )
 
@@ -48,25 +37,10 @@ let {pub} a_start_gives_a_child :
         by_start go apply_operations (separating separate) t x now later (
           | (world : environment) -> sealed_child separate now world
         ) (new_child separate now later) (
-          elim (
-            | (
-              each : each_world go (sealed_child separate now) now t (
-                clone (separating separate)
-              )
-            ) ->
-              ∀ (world : environment) ->
-                sealed_child separate now world (
-                  go world now t (clone (separating separate))
-                )
-          ) (
-            | (
-              all :
-                ∀ (world : environment) ->
-                  sealed_child separate now world (
-                    go world now t (clone (separating separate))
-                  )
-            ) -> all
-          ) each
+          (
+            match each with
+              | in_each all -> all
+          )
         ) (
           | (world : environment) (r : syscall_result)
             (h : sealed (gives_a_child separate now world) r) (ok : r.outcome = success)
