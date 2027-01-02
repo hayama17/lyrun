@@ -1,0 +1,66 @@
+// The rlimits of a config.
+let env.core.(
+  bool.(bool, decide_bool, false, true),
+  effect.(fail),
+  mem.(alloc, ref),
+  num.(u64),
+  option.(none, some),
+  text.(str),
+)
+let env.std.(encoding.json.(json, number, whole), list, list.(cons, list, nil))
+let env.package.members.(listed, may_refuse, no, the, the_text)
+
+let {pub} rlimit := (
+  // The number that Linux has for it.
+  kind : u64,
+  soft : u64,
+  hard : u64,
+)
+
+let {pub} the_rlimits : ref json -> list rlimit / may_refuse :=
+  | c -> match listed "/process/rlimits" c with
+    | none    -> nil
+    | some xs -> each_rlimit xs
+
+let each_rlimit : ref (list json) -> list rlimit / may_refuse :=
+  | nil -> nil
+  | cons (x, later) -> (
+    let rest  := each_rlimit later;
+    let kind  := kind_of (the_text "/type" x);
+    let soft  := the_bound "/soft" x;
+    let hard  := the_bound "/hard" x;
+    let twice := list.look (
+      | (found : bool) (r : ref rlimit) -> found ∨ decide_bool (r.kind = kind)
+    ) false rest;
+    match (twice, decide_bool (soft ≤ hard)) with
+      | (true, _)  -> no "/process/rlimits" "has a type twice"
+      | (_, false) -> no "/process/rlimits" "has a soft limit above the hard one"
+      | _          -> cons (rlimit (kind := kind, soft := soft, hard := hard), rest)
+  )
+
+// The highest u64 says that there is no limit. It does not fit a whole number of JSON here.
+let the_bound : str -> ref json -> u64 / may_refuse :=
+  | name x -> match the name x with
+    | whole n when 0 ≤ n -> u64 n
+    | number f when 18446744073709551615.0 ≤ f -> 0xffffffffffffffff
+    | _                                        -> no name "is no limit that fits"
+
+// See include/uapi/asm-generic/resource.h of Linux 6.12.
+let kind_of : str -> u64 / may_refuse :=
+  | "RLIMIT_CPU"        -> 0
+  | "RLIMIT_FSIZE"      -> 1
+  | "RLIMIT_DATA"       -> 2
+  | "RLIMIT_STACK"      -> 3
+  | "RLIMIT_CORE"       -> 4
+  | "RLIMIT_RSS"        -> 5
+  | "RLIMIT_NPROC"      -> 6
+  | "RLIMIT_NOFILE"     -> 7
+  | "RLIMIT_MEMLOCK"    -> 8
+  | "RLIMIT_AS"         -> 9
+  | "RLIMIT_LOCKS"      -> 10
+  | "RLIMIT_SIGPENDING" -> 11
+  | "RLIMIT_MSGQUEUE"   -> 12
+  | "RLIMIT_NICE"       -> 13
+  | "RLIMIT_RTPRIO"     -> 14
+  | "RLIMIT_RTTIME"     -> 15
+  | _                   -> no "an rlimit" "of this type is not known"

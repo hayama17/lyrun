@@ -11,7 +11,7 @@ let env.core.(
   text.(str, string),
   universe.(type),
 )
-let env.std.(fs, list.(cons, list, nil), text.(words))
+let env.std.(fs, list.(cons, list, nil, size), text.(words))
 let env.package.(
   linux.abi.(linux),
   linux.memory.(number_in, put_byte, put_number, room, text_at),
@@ -78,12 +78,25 @@ let is_there : str -> str -> bool / fs.read, alloc, fail oom, fail trouble :=
 let numbers : str -> list string / alloc, fail oom :=
   | line -> words (| (before : list string) (n : str) -> cons ("${n}", before)) nil line
 
-let {super} become : right_users -> u32 -> u32 -> () / unsafe, fail trouble :=
-  | seen uid gid -> (
-    done (i64 (c_setgroups 0 0));
+let {super} become :
+  right_users -> u32 -> u32 -> ref (list u32) -> () / unsafe, diverge, fail trouble :=
+  | seen uid gid groups -> (
+    let n := u64 (size groups);
+    // Four bytes each, and the last one is written with eight.
+    let at := room (n * 4 + 8);
+    put_groups at groups;
+    done (i64 (c_setgroups n at));
     done (i64 (c_setresgid gid gid gid));
     done (i64 (c_setresuid uid uid uid))
   )
+
+let put_groups : u64 -> ref (list u32) -> () / unsafe, diverge :=
+  | at groups -> match groups with
+    | nil -> ()
+    | cons (g, later) -> (
+      put_number at (u64 g);
+      put_groups (at + 4) later
+    )
 
 // Needs a power that the change of the user may take away, so it comes before become. The
 // limit has a bit for each capability, and Linux has an error for a number that it has not.

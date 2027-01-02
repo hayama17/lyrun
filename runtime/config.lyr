@@ -16,6 +16,7 @@ let env.package.(
     the_text, without_zero,
   ),
   resources.(limit, limits_of),
+  rlimits.(rlimit, the_rlimits),
 )
 let env.std.(
   encoding.json,
@@ -47,14 +48,17 @@ let {pub} request := (
   gid_map  : string,
   uid      : u32,
   gid      : u32,
+  // The other groups, by their numbers in the container too.
+  groups : list u32,
   // A bit for each that the program may have.
   capabilities : u64,
   args         : list string,
   env          : list string,
   cwd          : string,
   // The path of its cgroup, or empty if the config leaves it to lyrun.
-  cgroup : string,
-  limits : list limit,
+  cgroup  : string,
+  limits  : list limit,
+  rlimits : list rlimit,
 )
 
 let {pub} request_of : str -> str -> request / alloc, fail oom, fail refusal :=
@@ -69,9 +73,9 @@ let unsupported := """
   /linux/rootfsPropagation /linux/seccomp
   /linux/sysctl /linux/timeOffsets
   /process/apparmorProfile /process/execCPUAffinity
-  /process/ioPriority /process/oomScoreAdj /process/rlimits /process/scheduler
+  /process/ioPriority /process/oomScoreAdj /process/scheduler
   /process/selinuxLabel /process/terminal
-  /process/user/additionalGids /process/user/umask
+  /process/user/umask
   """
 
 let from_json : str -> ref json -> request / may_refuse :=
@@ -111,12 +115,14 @@ let from_json : str -> ref json -> request / may_refuse :=
       gid_map      := the_map    "/linux/gidMappings" c,
       uid          := the_number "/process/user/uid"  c,
       gid          := the_number "/process/user/gid"  c,
+      groups       := the_groups c,
       capabilities := the_capabilities c,
       args         := the_args (the_items "/process/args" c),
       env          := the_env c,
       cwd          := a_path "/process/cwd" (the_text "/process/cwd" c),
       cgroup       := the_cgroup c,
       limits       := limits_of c,
+      rlimits      := the_rlimits c,
     )
   )
 
@@ -286,6 +292,16 @@ let name_of : u32 -> ref json -> option string / may_refuse :=
     | (none, _)   -> none
     | (some _, 1) -> some "${the_text "/hostname" c}"
     | _           -> no "/hostname" "needs a uts namespace"
+
+let the_groups : ref json -> list u32 / may_refuse :=
+  | c -> match listed "/process/user/additionalGids" c with
+    | none    -> nil
+    | some xs -> each_group xs
+
+let each_group : ref (list json) -> list u32 / may_refuse :=
+  | nil -> nil
+  | cons (whole n, rest) when 0 ≤ n ∧ n < 4294967295 -> cons (u32 n, each_group rest)
+  | _ -> no "/process/user/additionalGids" "has something that is no group"
 
 let the_map : str -> ref json -> string / may_refuse :=
   | name c -> match the_items name c with

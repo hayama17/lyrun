@@ -101,7 +101,7 @@ let locked :
   | given r -> (
     restore_sigpipe ();
     bound_by r.capabilities;
-    become given r.uid r.gid;
+    become given r.uid r.gid r.groups;
     keep_only (limit_of r);
     go_to (string.view r.cwd);
     no_new_privs ()

@@ -12,6 +12,7 @@ let env.package.(
   config.(new_mount, request_of),
   members.(refusal, refused),
   resources.(limit),
+  rlimits.(rlimit),
 )
 
 let told : str -> string / state, alloc, diverge, fail oom :=
@@ -62,6 +63,20 @@ let limited : str -> string / state, alloc, diverge, fail oom :=
         ) "" r.limits;
         "${r.cgroup}${all}"
       )
+  )
+
+// What else the process gets: its other groups and its rlimits.
+let gets : str -> string / state, alloc, diverge, fail oom :=
+  | rlimits -> (
+    let process := "\"rlimits\":[${rlimits}],${args}";
+    let source  := config "" (string.view process) both;
+    match with (attempt refusal) (request_of "/b" (string.view source)) with
+      | err (refused why) -> why
+      | ok r ->
+        list.look (
+          | (before : string) (l : ref rlimit) ->
+            "${before}${l.kind}:${l.soft}:${l.hard} "
+        ) "" r.rlimits
   )
 
 let config : str -> str -> str -> string / state, alloc, diverge, fail oom :=
@@ -298,6 +313,24 @@ let main :=
           )
         )
       ) "/linux/cgroupsPath has a .."
+    with it "rlimits"
+      expect (
+        gets
+          "{\"type\":\"RLIMIT_NOFILE\",\"soft\":5,\"hard\":9},{\"type\":\"RLIMIT_CPU\",\"soft\":18446744073709551615,\"hard\":18446744073709551615}"
+      ) "7:5:9 0:18446744073709551615:18446744073709551615 "
+      expect (
+        gets
+          "{\"type\":\"RLIMIT_CPU\",\"soft\":1,\"hard\":1},{\"type\":\"RLIMIT_CPU\",\"soft\":1,\"hard\":1}"
+      ) "/process/rlimits has a type twice"
+      expect (
+        gets "{\"type\":\"RLIMIT_CPU\",\"soft\":2,\"hard\":1}"
+      ) "/process/rlimits has a soft limit above the hard one"
+      expect (
+        gets "{\"type\":\"RLIMIT_CPU\",\"soft\":-1,\"hard\":1}"
+      ) "/soft is no limit that fits"
+      expect (
+        gets "{\"type\":\"RLIMIT_FILES\",\"soft\":1,\"hard\":1}"
+      ) "an rlimit of this type is not known"
     with it "no program"
       expect (
         told (string.view (config "" "\"args\":[]," both))

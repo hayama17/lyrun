@@ -2,14 +2,16 @@
 let env.core.(
   bool.(bool, decide_bool),
   effect.(diverge, fail),
+  mem.(ref),
   num.(i32, i64, u32, u64),
   ptr.(unsafe),
   universe.(type),
 )
 let env.package.(
   linux.abi.(linux),
-  linux.memory.(number_in, put_number, slot),
+  linux.memory.(number_in, put_number, room, slot),
   linux.trouble.(checked, done, of_linux, trouble),
+  rlimits.(rlimit),
 )
 
 // The clone of C wants a stack and a function. This one goes on from here, as fork does. The
@@ -64,6 +66,15 @@ let {pub} kill : child -> () / unsafe, fail trouble :=
     done (i64 (c_kill pid 9));
     let _ := ended (child_with pid);
     ()
+  )
+
+// prlimit64, for a limit of another process.
+let {pub} limit_it : child -> ref rlimit -> () / unsafe, diverge, fail trouble :=
+  | (child_with pid) r -> (
+    let both := room 16;
+    put_number both r.soft;
+    put_number (both + 8) r.hard;
+    done (c_syscall 302 (u64 (pid & 0x7fffffff)) r.kind both 0 0)
   )
 
 // A process that is held open, by a pidfd. Its number may go to another one, and this not.

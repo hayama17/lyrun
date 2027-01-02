@@ -1,6 +1,6 @@
 // Which system calls lyrun makes for each instruction, in their order, and who makes them.
 // Calls that change nothing in the model are left out: reading and writing, signals, chdir,
-// groups, and everything about files but opening and closing them.
+// groups, limits, mounts, and everything about files but opening and closing them.
 let env.core.(
   bool.(bool, false, true),
   num.(nat),

@@ -174,6 +174,23 @@ sleep 93
 delete 0
 host is host"
 
+# The hard limit goes above that of the caller, which the container could not do for itself.
+next; bundle "[\"/bin/sh\",\"-c\",\"{ grep ^Groups /proc/self/status; ulimit -n; ulimit -Hn; ulimit -c; } >$work/gets 2>&1\"]"
+sed -i 's/"gid":0}/"gid":0,"additionalGids":[3,7]},"rlimits":[{"type":"RLIMIT_NOFILE","soft":50,"hard":5000},{"type":"RLIMIT_CORE","soft":18446744073709551615,"hard":18446744073709551615}]/' "b$n/config.json"
+{ (ulimit -n 1000; ulimit -c 0; create); start; sleep 1; tr '\t' ' ' <gets; } | check "the groups and the rlimits" "create 0
+start 0
+Groups: 3 7 
+50
+5000
+unlimited"
+
+# The map has ten numbers.
+next; bundle '["/bin/true"]'; sed -i 's/"gid":0}/"gid":0,"additionalGids":[10]}/' "b$n/config.json"
+{ create; start; } | check "a group that the container has not" "create 0
+lyrun: child: lock_down: error 22 of Linux
+lyrun: start: hear_run: the other process ended before it answered
+start 1"
+
 # An image can bring a device. Linux lets everybody open it, were it not for the mount.
 next; mkdir -p "b$n/rootfs/tmp"; cp -a /bin /lib "b$n/rootfs"; chown -hR 1000:1000 "b$n/rootfs"; mknod -m 666 "b$n/rootfs/brought" c 1 5
 root=rootfs bundle '["/bin/sh","-c","exec >/tmp/out 2>&1; (: </brought) || echo closed; (: </dev/zero) && echo open"]' '' ',{"type":"mount"},{"type":"pid"}],"resources":{"devices":[{"allow":false,"access":"rwm"},{"allow":true,"type":"c","major":1,"minor":5,"access":"rw"}]},"x":[{}'

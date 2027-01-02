@@ -609,6 +609,8 @@ bounding からは、`config.json` に無い capability を外す。外すには
 | `root.readonly` | 拒否する |
 | `process.args`、`env`、`cwd` | 対応する |
 | `process.noNewPrivileges` | `true` を必須にする |
+| `process.user.additionalGids` | 対応する。コンテナの中の番号で、対応表に無ければ `start` が失敗する |
+| `process.rlimits` | 対応する。子の準備が終わった後に `create` がかける。ホストの権限が無いと、上限を上げられないためだ |
 | `uidMappings`、`gidMappings` | 1 行だけ |
 | `mounts` | `proc`、`tmpfs`、`devpts`、`mqueue`、`sysfs` に対応する。`mqueue` には `ipc`、`sysfs` には `network` の Namespace が要る。ホストのフォルダの bind は拒否する |
 | `linux.maskedPaths`、`linux.readonlyPaths` | 対応する。無いパスは無視する |

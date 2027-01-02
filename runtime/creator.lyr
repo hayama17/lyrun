@@ -10,7 +10,7 @@ let env.core.(
   result.(err, ok),
   text.(str, string),
 )
-let env.std.fs
+let env.std.(fs, list.(cons, list, nil))
 let env.package.(
   cgroup.(end_group, group_of, join_group, make_group),
   child.(live, told),
@@ -22,9 +22,10 @@ let env.package.(
   maps.(write_maps_of),
   perform.(act, create_program, perform),
   linux.process.(
-    born, child, clone, end_here, i_am_new, ignore_sigpipe, kill, parent_of,
+    born, child, clone, end_here, i_am_new, ignore_sigpipe, kill, limit_it, parent_of,
   ),
   report.(no, status_of),
+  rlimits.(rlimit),
   linux.trouble.(ended_early, not_my_part, trouble),
 )
 let env.deps.linux.runtime.programs.(
@@ -97,6 +98,8 @@ let step :
     )
     | hear_ready -> (
       told l.create.hears;
+      // Here, since only the host may raise one, and the child is done with its preparations.
+      each_rlimit (the c) l.wanted.rlimits;
       write_record l.home (the c) (string.view l.wanted.bundle)
     )
     | publish    -> (
@@ -111,6 +114,14 @@ let step :
     | kill_child -> kill (the c)
     | give_up    -> ()
     | _          -> fail not_my_part
+
+let each_rlimit : child -> ref (list rlimit) -> () / unsafe, diverge, fail trouble :=
+  | c all -> match all with
+    | nil -> ()
+    | cons (one, later) -> (
+      limit_it c one;
+      each_rlimit c later
+    )
 
 // No instruction that needs the child comes before spawn.
 let the : ref (option child) -> child / fail trouble :=
