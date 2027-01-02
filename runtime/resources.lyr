@@ -1,0 +1,271 @@
+// The resources of a config, as the files of cgroup v2 have them. What these files cannot say
+// is refused: a limit that is only ignored would look as if it were there.
+let env.core.(
+  arith.(div),
+  bool.(bool, false, true),
+  effect.(fail),
+  failure.(oom),
+  mem.(alloc, ref),
+  num.(i64, u32),
+  option.(none, option, some),
+  text.(str, string),
+)
+let env.std.(
+  encoding.json,
+  encoding.json.(flag, items, json, members, null, text, whole),
+  list.(cons, list, nil),
+  text.(words),
+)
+let env.package.members.(
+  a_number, listed, may_refuse, no, none_of, refused, the, the_number, the_text,
+  without_zero,
+)
+
+// What is written to which file of the cgroup.
+let {pub} limit := (
+  file  : string,
+  value : string,
+)
+
+let of_version_1 := """
+  /linux/resources/memory/disableOOMKiller /linux/resources/memory/swappiness
+  /linux/resources/cpu/realtimeRuntime /linux/resources/cpu/realtimePeriod
+  /linux/resources/blockIO/leafWeight /linux/resources/network/classID
+  /linux/resources/network/priorities
+  """
+
+// Linux takes them in this order: a burst has to fit the quota, and no weight can be set
+// once the cgroup is idle.
+let {pub} limits_of : ref json -> list limit / may_refuse :=
+  | c -> (
+    words (none_of c) () of_version_1;
+    // The kernel has no limit of its own for these in version 2.
+    no_limit "/linux/resources/memory/kernel"    c;
+    no_limit "/linux/resources/memory/kernelTCP" c;
+    match json.find "/linux/resources/memory/useHierarchy" c with
+      | some (flag false) ->
+        no "/linux/resources/memory/useHierarchy" "is always true here"
+      | _                 -> ();
+    let all := unified_of c;
+    let all := each_rdma c all;
+    let all := each_throttle "throttleWriteIOPSDevice" "wiops" c all;
+    let all := each_throttle "throttleReadIOPSDevice"  "riops" c all;
+    let all := each_throttle "throttleWriteBpsDevice"  "wbps"  c all;
+    let all := each_throttle "throttleReadBpsDevice"   "rbps"  c all;
+    let all := each_weight c all;
+    let all := set "io.weight" (io_weight "/linux/resources/blockIO/weight" c) all;
+    let all := each_page_size c all;
+    let all := set "pids.max"      (at_most "/linux/resources/pids/limit" c) all;
+    let all := set "cpuset.mems"   (a_list  "/linux/resources/cpu/mems"   c) all;
+    let all := set "cpuset.cpus"   (a_list  "/linux/resources/cpu/cpus"   c) all;
+    let all := set "cpu.idle"      (plain   "/linux/resources/cpu/idle"   c) all;
+    let all := set "cpu.max.burst" (plain   "/linux/resources/cpu/burst"  c) all;
+    let all := set "cpu.max"         (quota_of  c) all;
+    let all := set "cpu.weight"      (weight_of c) all;
+    let all := set "memory.swap.max" (swap_of   c) all;
+    let all := set "memory.low" (at_most "/linux/resources/memory/reservation" c) all;
+    set "memory.max" (at_most "/linux/resources/memory/limit" c) all
+  )
+
+let set : str -> option string -> list limit -> list limit / alloc, fail oom :=
+  | file value rest -> match value with
+    | none   -> rest
+    | some v -> cons (limit (file := "${file}", value := v), rest)
+
+let no_limit : str -> ref json -> () / may_refuse :=
+  | name c -> match a_number name c with
+    | none      -> ()
+    | some (-1) -> ()
+    | some _    -> no name "is not in cgroup v2"
+
+// -1 says that there is no limit.
+let at_most : str -> ref json -> option string / may_refuse :=
+  | name c -> match a_number name c with
+    | none              -> none
+    | some (-1)         -> some "max"
+    | some n when 0 ≤ n -> some "${n}"
+    | _                 -> no name "is below -1"
+
+let plain : str -> ref json -> option string / may_refuse :=
+  | name c -> match a_number name c with
+    | none              -> none
+    | some n when 0 ≤ n -> some "${n}"
+    | _                 -> no name "is below 0"
+
+// The config has memory and swap in one number, and Linux has the swap alone.
+let swap_of : ref json -> option string / may_refuse :=
+  | c ->
+    match (
+      a_number "/linux/resources/memory/swap"  c,
+      a_number "/linux/resources/memory/limit" c,
+    ) with
+      | (none, _)      -> none
+      | (some (-1), _) -> some "max"
+      | (some both, some memory) when 0 ≤ memory ∧ memory ≤ both ->
+        some "${both - memory}"
+      | _ ->
+        no "/linux/resources/memory/swap" "needs a memory limit that is not above it"
+
+// Linux has 100000 as the period if nobody says another.
+let quota_of : ref json -> option string / may_refuse :=
+  | c ->
+    match (
+      a_number "/linux/resources/cpu/quota"  c,
+      a_number "/linux/resources/cpu/period" c,
+    ) with
+      | (none, none)              -> none
+      | (none, some p) when 0 < p -> some "max ${p}"
+      | (some (-1), none)         -> some "max"
+      | (some (-1), some p) when 0 < p      -> some "max ${p}"
+      | (some q, none) when 0 < q           -> some "${q}"
+      | (some q, some p) when 0 < q ∧ 0 < p -> some "${q} ${p}"
+      | _ -> no "/linux/resources/cpu/quota" "or the period is not above 0"
+
+// The weight that runc gives for 2, 4, 8 and so on up to 262144 shares. 1024 is the default
+// of both. Between two of them it goes in a straight line.
+let weight_of : ref json -> option string / may_refuse :=
+  | c -> match a_number "/linux/resources/cpu/shares" c with
+    | none              -> none
+    | some n when n < 0 -> no "/linux/resources/cpu/shares" "is below 0"
+    // 0 says nothing for runc, and Docker sends it.
+    | some 0            -> none
+    | some 1            -> some "1"
+    | some n            -> some "${between n 2 17}"
+
+// steps is how often low can still double.
+let between : i64 -> i64 -> u32 -> i64 :=
+  | _ _ 0 -> 10000
+  | n low steps when 0 < steps ∧ low * 2 ≤ n -> between n (low * 2) (steps - 1)
+  | n low _ when 0 < low -> (
+    let least := weight_at low;
+    least + div ((weight_at (low * 2) - least) * (n - low)) low
+  )
+  | _ _ _ -> 1
+
+let weight_at : i64 -> i64 :=
+  | 2      -> 1
+  | 4      -> 2
+  | 8      -> 3
+  | 16     -> 5
+  | 32     -> 8
+  | 64     -> 12
+  | 128    -> 21
+  | 256    -> 35
+  | 512    -> 59
+  | 1024   -> 100
+  | 2048   -> 174
+  | 4096   -> 303
+  | 8192   -> 532
+  | 16384  -> 942
+  | 32768  -> 1681
+  | 65536  -> 3023
+  | 131072 -> 5478
+  | _      -> 10000
+
+let a_list : str -> ref json -> option string / may_refuse :=
+  | name c -> match json.find name c with
+    | none      -> none
+    | some null -> none
+    | some _ -> match the_text name c with
+      | "" -> none
+      | t  -> some "${t}"
+
+// 10 to 1000 there, and 1 to 10000 here.
+let io_weight : str -> ref json -> option string / may_refuse :=
+  | name c -> match a_number name c with
+    | none -> none
+    | some n when 10 ≤ n ∧ n ≤ 1000 -> some "${1 + div ((n - 10) * 9999) 990}"
+    | _                             -> no name "is not from 10 to 1000"
+
+let each :
+  str -> (ref json -> list limit -> list limit / may_refuse) -> ref json ->
+    list limit -> list limit / may_refuse :=
+  | name one c all -> match listed name c with
+    | none    -> all
+    | some xs -> each_of one xs all
+
+let each_of :
+  (ref json -> list limit -> list limit / may_refuse) -> ref (list json) ->
+    list limit -> list limit / may_refuse :=
+  | one xs all -> match xs with
+    | nil -> all
+    | cons (x, rest) -> (
+      let all := each_of one rest all;
+      one x all
+    )
+
+let device_of : ref json -> string / may_refuse :=
+  | x -> "${the_number "/major" x}:${the_number "/minor" x}"
+
+let each_throttle : str -> str -> ref json -> list limit -> list limit / may_refuse :=
+  | name key c all -> (
+    let path := "/linux/resources/blockIO/${name}";
+    each (string.view path) (
+      | x rest -> match at_most "/rate" x with
+        | none      -> no "a throttled device" "has no rate"
+        | some rate -> set "io.max" (some "${device_of x} ${key}=${rate}") rest
+    ) c all
+  )
+
+let each_weight : ref json -> list limit -> list limit / may_refuse :=
+  | c all -> each "/linux/resources/blockIO/weightDevice" (
+    | x rest -> match (json.member "leafWeight" x, io_weight "/weight" x) with
+      | (none, some w) -> set "io.weight" (some "${device_of x} ${w}") rest
+      | _              -> no "a weighted device" "has a leafWeight or no weight"
+  ) c all
+
+// By reservation, see cgroup.lyr for a kernel without it.
+let each_page_size : ref json -> list limit -> list limit / may_refuse :=
+  | c all -> each "/linux/resources/hugepageLimits" (
+    | x rest -> (
+      let size := one_name (the_text "/pageSize" x);
+      match plain "/limit" x with
+        | none   -> no "a huge page limit" "has no limit"
+        | some n -> cons (limit (file := "hugetlb.${size}.rsvd.max", value := n), rest)
+    )
+  ) c all
+
+let each_rdma : ref json -> list limit -> list limit / may_refuse :=
+  | c all -> match json.find "/linux/resources/rdma" c with
+    | none              -> all
+    | some null         -> all
+    | some (members xs) -> rdma_of xs all
+    | _                 -> no "/linux/resources/rdma" "is no object"
+
+let rdma_of : ref (list (string, json)) -> list limit -> list limit / may_refuse :=
+  | xs all -> match xs with
+    | nil -> all
+    | cons ((name, x), rest) -> (
+      let all   := rdma_of rest all;
+      let value := match (plain "/hcaHandles" x, plain "/hcaObjects" x) with
+        | (some h, some o) -> "${string.view name} hca_handle=${h} hca_object=${o}"
+        | (some h, none)   -> "${string.view name} hca_handle=${h}"
+        | (none, some o)   -> "${string.view name} hca_object=${o}"
+        | _                -> no "an RDMA device" "has no limit";
+      set "rdma.max" (some value) all
+    )
+
+let unified_of : ref json -> list limit / may_refuse :=
+  | c -> match json.find "/linux/resources/unified" c with
+    | none              -> nil
+    | some null         -> nil
+    | some (members xs) -> unified_in xs
+    | _                 -> no "/linux/resources/unified" "is no object"
+
+let unified_in : ref (list (string, json)) -> list limit / may_refuse :=
+  | nil -> nil
+  | cons ((name, text t), rest) -> (
+    let one := limit (
+      file  := one_name (string.view name),
+      value := "${without_zero "/linux/resources/unified" (string.view t)}",
+    );
+    cons (one, unified_in rest)
+  )
+  | _ -> no "/linux/resources/unified" "has something that is no text"
+
+// The name of a file in the cgroup itself. cgroup.procs and the like are no resources.
+let one_name : str -> string / may_refuse :=
+  | "${_}/${_}"   -> no "a file of the cgroup" "has a / in its name"
+  | "${_}\0${_}"  -> no "a file of the cgroup" "has a zero byte in its name"
+  | "cgroup.${_}" -> no "a file of the cgroup" "is no resource"
+  | name          -> "${name}"

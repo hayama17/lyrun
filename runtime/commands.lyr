@@ -19,6 +19,7 @@ let env.std.(
   num.u32,
 )
 let env.package.(
+  cgroup.(end_group),
   container.(
     absent, created, creating, looks, record, running, status, status_of_container,
     stopped,
@@ -75,8 +76,7 @@ let {pub} kill_it : str -> str -> u32 -> () / looks, alloc, fail oom :=
     | running (_, p) -> send p signal
     | _              -> fail not_running
 
-// By force it may be there, or not be there, in any state. Without a PID namespace of its own
-// a container can leave processes behind, and nobody knows them here.
+// By force it may be there, or not be there, in any state.
 let {pub} delete_it : bool -> str -> str -> () / looks, fs.write, alloc, fail oom :=
   | force root id -> (
     let h := home_of root id;
@@ -90,7 +90,7 @@ let {pub} delete_it : bool -> str -> str -> () / looks, fs.write, alloc, fail oo
       | _                      -> fail not_stopped
   )
 
-let killed : ref home -> handle -> () / looks, fs.write :=
+let killed : ref home -> handle -> () / looks, fs.write, alloc, fail oom :=
   | h p -> (
     send p 9;
     match has_ended p with
@@ -98,8 +98,11 @@ let killed : ref home -> handle -> () / looks, fs.write :=
       | false -> fail still_running
   )
 
-let gone : ref home -> () / fs.read, fs.write, fail trouble :=
-  | h -> filed (fs.remove_dir_all h.place)
+let gone : ref home -> () / looks, fs.write, alloc, fail oom :=
+  | h -> (
+    end_group h;
+    filed (fs.remove_dir_all h.place)
+  )
 
 // A number, or a name with or without SIG. Linux has 1 to 64.
 let {pub} signal_of : str -> option u32 :=

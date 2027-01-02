@@ -19,7 +19,8 @@ let env.core.(
 )
 let env.std.(fs, host.(reason))
 let env.package.(
-  config.(refusal, refused, request_of),
+  config.(request_of),
+  members.(refusal, refused),
   arguments.(general_of_this),
   commands.(delete_it, kill_it, signal_of, state_of, write_pid),
   creator.(create),

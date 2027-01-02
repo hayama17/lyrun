@@ -90,7 +90,7 @@ refused
 0"
 
 # Linux refuses a new /sys too while parts of this one are hidden.
-awk '$5 ~ "^/sys/" { print $5 }' /proc/self/mountinfo | sort -r | while read -r m; do umount "$m"; done
+awk '$5 ~ "^/sys/" && $5 != "/sys/fs/cgroup" { print $5 }' /proc/self/mountinfo | sort -r | while read -r m; do umount "$m"; done
 # What ctr asks for. A wish for a mount of the host would be refused, see config.lyr.
 next; mkdir -p "b$n/rootfs/tmp" "b$n/rootfs/etc/ro" "b$n/rootfs/etc/dir/inner"; cp -a /bin /lib "b$n/rootfs"; echo secret >"b$n/rootfs/etc/hidden"; echo open >"b$n/rootfs/etc/ro/file"
 chown -hR 1000:1000 "b$n/rootfs"
@@ -112,7 +112,7 @@ start 0
 /dev/shm rw,nosuid,nodev,noexec
 /etc/dir ro,nosuid,nodev,noexec
 /etc/hidden rw,nosuid
-/etc/ro ro
+/etc/ro ro,nodev
 /proc rw,nosuid,nodev,noexec
 /proc/sys ro,nosuid,nodev,noexec
 /proc/timer_list rw,nosuid
@@ -125,6 +125,63 @@ no write
 a terminal
 by its link
 shared memory"
+
+# No cgroup hands a controller down while a process is in it.
+mkdir -p /sys/fs/cgroup/init; while read -r p; do echo "$p" >/sys/fs/cgroup/init/cgroup.procs; done </sys/fs/cgroup/cgroup.procs 2>/dev/null
+limited() { bundle '["/bin/sleep","94"]' '' ',{"type":"uts"}],"cgroupsPath":"'"$1"'","resources":{'"$2"'},"x":[{}'; }
+cg=/sys/fs/cgroup/some/where
+next; limited /some/where '"memory":{"limit":50000000,"swap":60000000,"reservation":4096},"cpu":{"shares":2048,"quota":50000,"period":100000,"cpus":"0"},"pids":{"limit":7},"hugepageLimits":[{"pageSize":"2MB","limit":4194304}],"unified":{"memory.high":"40001536"}'
+{ create; for f in memory.max memory.swap.max memory.low memory.high cpu.weight cpu.max cpuset.cpus pids.max hugetlb.2MB.rsvd.max; do echo "$f $(cat $cg/$f)"; done
+  read -r pid _ <"/run/lyrun/c$n/process"; grep -cx "$pid" $cg/cgroup.procs
+  first=$n; n=x; limited /some/where ''; create; n=$first
+  start; timeout 20 "$lyrun" delete --force "c$n"; ls -d $cg 2>&1; left; } |
+  check "the limits of the config" "create 0
+memory.max 49999872
+memory.swap.max 9998336
+memory.low 4096
+memory.high 40001536
+cpu.weight 174
+cpu.max 50000 100000
+cpuset.cpus 0
+pids.max 7
+hugetlb.2MB.rsvd.max 4194304
+1
+lyrun: create: the cgroup has processes in it, or it is frozen
+create 1
+start 0
+ls: $cg: No such file or directory
+host is host"
+
+next; limited /some/where '"unified":{"memory.none":"1"}'
+{ create; ls -d $cg 2>&1; left; } | check "a limit that Linux does not have" "lyrun: create: Linux does not take memory.none for the cgroup
+create 1
+ls: $cg: No such file or directory
+host is host"
+
+# One that was there before stays.
+next; mkdir -p $cg; limited some/where '"pids":{"limit":0}'
+{ create; cat $cg/pids.max; timeout 20 "$lyrun" delete --force "c$n"; ls -d $cg; rmdir $cg; } |
+  check "a cgroup of somebody else" "create 0
+0
+$cg"
+
+# The PIDs are those of the host, so only the cgroup knows the second process.
+next; bundle '["/bin/sh","-c","sleep 93 & exit"]'
+{ create; start; sleep 1; ps -o args | grep -o 'sleep 93$'; "$lyrun" delete "c$n"; echo "delete $?"; ps -o args | grep -o 'sleep 93$'; left; } |
+  check "delete ends what the container left behind" "create 0
+start 0
+sleep 93
+delete 0
+host is host"
+
+# An image can bring a device. Linux lets everybody open it, were it not for the mount.
+next; mkdir -p "b$n/rootfs/tmp"; cp -a /bin /lib "b$n/rootfs"; chown -hR 1000:1000 "b$n/rootfs"; mknod -m 666 "b$n/rootfs/brought" c 1 5
+root=rootfs bundle '["/bin/sh","-c","exec >/tmp/out 2>&1; (: </brought) || echo closed; (: </dev/zero) && echo open"]' '' ',{"type":"mount"},{"type":"pid"}],"resources":{"devices":[{"allow":false,"access":"rwm"},{"allow":true,"type":"c","major":1,"minor":5,"access":"rw"}]},"x":[{}'
+{ create; start; sleep 1; cat "b$n/rootfs/tmp/out"; } | check "no device of the image" "create 0
+start 0
+/bin/sh: can't open /brought: Permission denied
+closed
+open"
 
 next; root=none bundle '["/bin/true"]' '' ',{"type":"mount"},{"type":"pid"}'
 { create; left; } | check "no such root" "lyrun: child: say_ready: error 2 of Linux

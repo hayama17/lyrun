@@ -88,6 +88,13 @@ let {pub} has_ended : handle -> bool / unsafe, diverge, fail trouble :=
     decide_bool (n = 1)
   )
 
+// 10 milliseconds.
+let {pub} rest_a_little : () -> () / unsafe :=
+  | () -> (
+    let _ := c_poll 0 0 10;
+    ()
+  )
+
 let {pub} end_here : u32 -> () / unsafe :=
   | status -> (
     let _ := c_exit status;

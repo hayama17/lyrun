@@ -33,6 +33,9 @@ let {pub} trouble := (
   | not_stopped
   | still_running
   | no_memory
+  | no_cgroups
+  | group_in_use
+  | no_limit string
 )
 
 let {pub} why : trouble -> string / alloc, fail oom :=
@@ -53,6 +56,9 @@ let {pub} why : trouble -> string / alloc, fail oom :=
   | not_stopped   -> "the container has not stopped"
   | still_running -> "the container goes on after SIGKILL"
   | no_memory     -> "there is no memory"
+  | no_cgroups    -> "there is no cgroup v2 at /sys/fs/cgroup"
+  | group_in_use  -> "the cgroup has processes in it, or it is frozen"
+  | no_limit file -> "Linux does not take ${file} for the cgroup"
 
 // What a function of C gave, if that is no error.
 let {pub} checked : i64 -> i64 / unsafe, fail trouble :=

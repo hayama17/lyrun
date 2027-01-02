@@ -120,7 +120,7 @@ let run_it : ref launch -> () / fs.read, unsafe, diverge, fail trouble :=
       | ok _  -> ()
       | err e -> (
         tell l.outcome (
-          match e with
+          match ref e with
             | of_linux n -> u8 (n & 255)
             | _          -> 255
         );

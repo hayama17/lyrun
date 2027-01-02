@@ -1,0 +1,79 @@
+// How the members of a config are read, and how one is refused.
+let env.core.(
+  bool.(false),
+  effect.(effect, fail),
+  failure.(oom),
+  mem.(alloc, ref),
+  num.(i64, u32),
+  option.(none, option, some),
+  text.(str, string),
+)
+let env.std.(
+  encoding.json,
+  encoding.json.(flag, items, json, members, null, text, whole),
+  list.(list, nil),
+)
+
+// Why a config is refused.
+let {pub} refusal := (
+  | refused string
+)
+
+let {pub} may_refuse : effect := (alloc, fail oom, fail refusal)
+
+let {pub} no : str -> str -> a / may_refuse :=
+  | what why -> fail (refused "${what} ${why}")
+
+// A member that says nothing may stand there: null, false, and a list or an object without
+// anything in it.
+let {pub} none_of : ref json -> () -> str -> () / may_refuse :=
+  | c () name -> match json.find name c with
+    | none                 -> ()
+    | some null            -> ()
+    | some (flag    false) -> ()
+    | some (items   nil)   -> ()
+    | some (members nil)   -> ()
+    | _                    -> no name "is not supported"
+
+let {pub} the : str -> ref {r} json -> ref {r} json / may_refuse :=
+  | name c -> match json.find name c with
+    | some x -> x
+    | none   -> no name "is missing"
+
+let {pub} the_items : str -> ref {r} json -> ref {r} (list json) / may_refuse :=
+  | name c -> match the name c with
+    | items xs -> xs
+    | _        -> no name "is no list"
+
+// None if it is not there or says nothing.
+let {pub} listed : str -> ref {r} json -> option (ref {r} (list json)) / may_refuse :=
+  | name c -> match json.find name c with
+    | none             -> none
+    | some null        -> none
+    | some (items nil) -> none
+    | some (items xs)  -> some xs
+    | _                -> no name "is no list"
+
+// C ends a text at a zero, so one inside would hide what comes after it.
+let {pub} the_text : str -> ref {r} json -> str / may_refuse :=
+  | name c -> match the name c with
+    | text t -> without_zero name (string.view t)
+    | _      -> no name "is no text"
+
+let {pub} without_zero : str -> str -> str / may_refuse :=
+  | name "${_}\0${_}" -> no name "has a zero byte"
+  | _ t               -> t
+
+// 4294967295 says "no change" to setresuid.
+let {pub} the_number : str -> ref json -> u32 / may_refuse :=
+  | name c -> match the name c with
+    | whole n when 0 ≤ n ∧ n < 4294967295 -> u32 n
+    | _                                   -> no name "is no number that fits"
+
+// A number that may be left out.
+let {pub} a_number : str -> ref json -> option i64 / may_refuse :=
+  | name c -> match json.find name c with
+    | none           -> none
+    | some null      -> none
+    | some (whole n) -> some n
+    | _              -> no name "is no number"

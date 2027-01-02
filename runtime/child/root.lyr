@@ -54,6 +54,8 @@ let {super} enter_root : ref request -> () / unsafe, diverge, fail trouble :=
     // The path may be relative, and the next step leaves the directory it starts from.
     let new := found (c_realpath (text_at (string.view r.root)) 0);
     done (i64 (c_mount new new (text_at "none") 0x5000 (text_at "")));
+    // An image may come with devices in it.
+    restricted (string.view r.root) 4;
     // The devices come from here. The switch moves only who stands at the root itself.
     done (i64 (c_chdir (text_at "/dev")));
     done (c_syscall 155 new new 0 0 0);
@@ -121,19 +123,19 @@ let each_readonly : ref (list string) -> () / unsafe, diverge, fail trouble :=
   | cons (path, rest) -> (
     let to := string.view path;
     match with (attempt trouble) (mounted to to "none" 0x5000 "") with
-      | ok _             -> no_writes to
+      | ok _             -> restricted to 1
       | err (of_linux 2) -> ()
       | err e            -> fail e;
     each_readonly rest
   )
 
 // Linux takes the flags that are not repeated here away from the mount.
-let no_writes : str -> () / unsafe, diverge, fail trouble :=
-  | path -> (
+let restricted : str -> u64 -> () / unsafe, diverge, fail trouble :=
+  | path more -> (
     let about := room 120;
     done (i64 (c_statfs (text_at path) about));
-    // nosuid, nodev and noexec have the same bits in both calls.
-    mounted "none" path "none" (0x1021 | (number_in (about + 80) & 14)) ""
+    // ro, nosuid, nodev and noexec have the same bits in both calls.
+    mounted "none" path "none" (0x1020 | more | (number_in (about + 80) & 15)) ""
   )
 
 let found : u64 -> u64 / unsafe, fail trouble :=

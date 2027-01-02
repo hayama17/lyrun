@@ -28,10 +28,10 @@ let env.package.(
     open_my_namespace, planned_call, question, then_call, write_the_map_of_the_child,
   ),
   runtime.permit.(child_process, process, role_of),
-  runtime.program.(creator, ends, program, role),
+  runtime.program.(ends, program, role),
   runtime.programs.(
-    check_name, find_child, give_up, hear_born, hear_mapped, hear_ready, instruction,
-    kill_child, lock_down, publish, run, write_maps,
+    check_name, find_child, hear_born, hear_mapped, hear_ready, instruction, lock_down,
+    publish, run, write_maps,
   ),
   runtime.tasks.(keeps_tasks, machine),
 )
@@ -58,12 +58,17 @@ let {pub} closed : type 0 := (
 // it opens the one that owns the name, which has to be the caller's own. hear_mapped goes
 // on to the map of groups only if that of the users is right.
 let {pub} calls_of : settings -> closed -> role -> instruction -> call_list :=
+  // The cgroup comes first.
   | wanted d _ write_maps ->
     closes d.first (
       closes d.second (
-        then_call (
-          write_the_map_of_the_child (last_line wanted.uid_line),
-          opens false (closes d.third no_call),
+        opens false (
+          closes d.third (
+            then_call (
+              write_the_map_of_the_child (last_line wanted.uid_line),
+              opens false (closes d.third no_call),
+            )
+          )
         )
       )
     )
@@ -71,7 +76,6 @@ let {pub} calls_of : settings -> closed -> role -> instruction -> call_list :=
   | _ d _ hear_ready  ->
     opens false (closes d.first (opens false (closes d.first no_call)))
   | _ d _ publish     -> opens false (closes d.first no_call)
-  | _ d me kill_child -> clears_up d me
   | _ d _ hear_born   -> closes d.first (closes d.second no_call)
   | _ d _ hear_mapped ->
     opens false (
@@ -104,7 +108,6 @@ let {pub} calls_of : settings -> closed -> role -> instruction -> call_list :=
     )
   | _ _ _ run        -> then_call (as_it_is (close_on_exec_from 3), just_execve)
   | _ _ _ find_child -> opens true (opens true no_call)
-  | _ d me give_up   -> clears_up d me
   | _ _ _ _          -> no_call
 
 // Nothing comes between the mark and this, or it could open another file.
@@ -142,11 +145,6 @@ let {pub} no_more_than : (capability -> bool) -> capability_sets :=
     inheritable :=
       | (c : capability) -> false,
   )
-
-// Only create takes the directory of the container away.
-let {pub} clears_up : closed -> role -> call_list :=
-  | d creator -> then_call (if_it_can (open_other true), closes d.first no_call)
-  | _ _       -> no_call
 
 let opens : bool -> call_list -> call_list :=
   | on_exec rest -> then_call (as_it_is (open_other on_exec), rest)

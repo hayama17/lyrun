@@ -1,0 +1,142 @@
+// The cgroup of a container. Only version 2, which has one tree for everything.
+let env.core.(
+  bool.(false, true),
+  effect.(attempt, diverge, effect, fail),
+  failure.(oom),
+  mem.(alloc, ref),
+  num.(u32),
+  ptr.(unsafe),
+  result.(err, ok, result),
+  text.(str, string),
+)
+let env.std.(
+  fs,
+  host.(io_error, missing, taken),
+  list.(cons, list, nil),
+  text.(words),
+)
+let env.package.(
+  config.(request),
+  home.(home),
+  linux.process.(child, name_of, rest_a_little),
+  linux.trouble.(
+    filed, group_in_use, no_cgroups, no_limit, no_memory, of_file, still_running,
+    trouble,
+  ),
+  resources.(limit),
+)
+
+let {pub} groups : effect := (
+  fs.read,
+  fs.write,
+  alloc,
+  unsafe,
+  diverge,
+  fail oom,
+  fail trouble,
+)
+
+let {pub} group_of : ref request -> str -> string / alloc, fail oom :=
+  | r id -> match string.view r.cgroup with
+    | ""   -> "/sys/fs/cgroup/lyrun/${id}"
+    | path -> "/sys/fs/cgroup${path}"
+
+// With all its limits, before anything runs in it. Its path goes to the directory of the
+// container only if it is new, since delete may not take away what was there before.
+let {pub} make_group : ref home -> str -> ref request -> () / groups :=
+  | h dir r -> (
+    match fs.exists "${"/sys/fs/cgroup/cgroup.controllers"}" with
+      | true  -> ()
+      | false -> fail no_cgroups;
+    match dir with
+      | "/sys/fs/cgroup/${rest}" -> parents "/sys/fs/cgroup" rest
+      | _                        -> ();
+    match fs.create_dir "${dir}" with
+      | ok _      -> filed (fs.create_new_text h.cgroup "${dir}")
+      | err taken -> is_free dir
+      | err e     -> fail (of_file e);
+    each_limit dir r.limits
+  )
+
+// Each one hands all its controllers down, or none: with only some of them Linux can make the
+// cgroups below unfit for any process. Without them the file of a limit is not there, and
+// that is the error to tell.
+let parents : str -> str -> () / groups :=
+  | above rest -> (
+    let all   := filed_text (fs.read_to_string "${above}/cgroup.controllers");
+    let names := words (
+      | (before : string) (name : str) -> "${before} +${name}"
+    ) "" (string.view all);
+    let _ := fs.write_text "${above}/cgroup.subtree_control" names;
+    match rest with
+      | "${name}/${more}" -> (
+        let next := "${above}/${name}";
+        match fs.create_dir next with
+          | ok _      -> ()
+          | err taken -> ()
+          | err e     -> fail (of_file e);
+        parents (string.view next) more
+      )
+      | _                 -> ()
+  )
+
+let filed_text : result string io_error -> string / fail trouble :=
+  | ok t  -> t
+  | err e -> fail (of_file e)
+
+// Two containers in one cgroup would share the limits. In a frozen one nothing runs.
+let is_free : str -> () / groups :=
+  | dir -> (
+    let inside := filed_text (fs.read_to_string "${dir}/cgroup.procs");
+    let frozen := filed_text (fs.read_to_string "${dir}/cgroup.freeze");
+    match (string.view inside, string.view frozen) with
+      | ("", "0\n") -> ()
+      | _           -> fail group_in_use
+  )
+
+let each_limit : str -> ref (list limit) -> () / groups :=
+  | dir all -> match all with
+    | nil -> ()
+    | cons (one, rest) -> (
+      let file := file_for dir (string.view one.file);
+      match fs.write_text file one.value with
+        | ok _  -> ()
+        | err _ -> fail (no_limit "${one.file}");
+      each_limit dir rest
+    )
+
+// A kernel without reservations counts the pages when they are used.
+let file_for : str -> str -> string / fs.read, alloc, fail oom :=
+  | dir file -> match file with
+    | "${size}.rsvd.max" -> match fs.exists "${dir}/${file}" with
+      | true  -> "${dir}/${file}"
+      | false -> "${dir}/${size}.max"
+    | _                  -> "${dir}/${file}"
+
+let {pub} join_group : str -> child -> () / fs.write, alloc, fail trouble :=
+  | dir c -> match with (attempt oom) ("${dir}/cgroup.procs", "${name_of c}") with
+    | ok (file, pid) -> filed (fs.write_text file pid)
+    | err _          -> fail no_memory
+
+// Whatever still runs in it goes too. Without a PID namespace of its own a container can
+// leave processes behind.
+let {pub} end_group : ref home -> () / groups :=
+  | h -> match fs.read_to_string h.cgroup with
+    | err missing -> ()
+    | err e       -> fail (of_file e)
+    | ok dir -> (
+      let _ := fs.write_text "${dir}/cgroup.kill" "1";
+      removed dir 1000
+    )
+
+// Linux keeps it until the last process is gone, which takes a moment after the kill.
+let removed :
+  ref string -> u32 -> () / fs.write, fs.read, unsafe, diverge, fail trouble :=
+  | dir tries -> match (fs.remove_dir dir, tries) with
+    | (ok _, _)        -> ()
+    | (err missing, _) -> ()
+    | (err _,       0) -> fail still_running
+    | (err _,       n) -> (
+      rest_a_little ();
+      removed dir (n - 1)
+    )

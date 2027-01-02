@@ -3,6 +3,7 @@
 // go       the FIFO for the permit: start tells one byte, and the child waits for it
 // outcome  the FIFO for what became of run, see child.lyr
 // permit   the shelf: create makes it, and one start renames it to claimed
+// cgroup   where its cgroup is, if create made one, see cgroup.lyr
 // process  which process the child is, see container.lyr
 let env.core.(
   bool.(false, true),
@@ -34,6 +35,7 @@ let {pub} home := (
   permit  : string,
   claimed : string,
   process : string,
+  cgroup  : string,
 )
 
 let {pub} home_of : str -> str -> home / alloc, fail oom :=
@@ -46,6 +48,7 @@ let {pub} home_of : str -> str -> home / alloc, fail oom :=
       permit  := "${root}/${id}/permit",
       claimed := "${root}/${id}/claimed",
       process := "${root}/${id}/process",
+      cgroup  := "${root}/${id}/cgroup",
     )
 
 // Who can take a permit or tell one starts a container, so nobody else may write there. A

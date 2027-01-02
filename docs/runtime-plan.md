@@ -156,7 +156,7 @@ rootfs の切り替えは Linux Model に無い。この段階では、テスト
 - [x] User Namespace を使う設定で、`containerd` から起動する。`runtime/tests/containerd.sh` で確かめる
 - [x] `ctr` が求める `mounts`、`maskedPaths`、`readonlyPaths` に対応する。ホストのフォルダの bind は、段階 6 まで断る
 - [ ] `rlimits` と `additionalGids` に対応する
-- [ ] cgroup に対応する
+- [x] cgroup v2 に、OCI の仕様どおりに対応する
 - [ ] `ctr` がイメージから作る設定のまま、`--uidmap` を付けて起動する
 
 **完了の条件**: `containerd` から、1 つのコンテナを作成、起動、停止、削除できる。

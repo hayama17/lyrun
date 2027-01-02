@@ -48,7 +48,7 @@ cd ../lyrun
 
 ## まだ無いもの
 
-cgroup、seccomp、イメージの取得、外部との通信、ホストのフォルダの bind。
+seccomp、イメージの取得、外部との通信、ホストのフォルダの bind。
 `containerd` からは、User Namespace を使い、lyrun が対応する項目だけの設定で起動できる。`ctr` が自分で作る設定では、まだ起動できない。
 rootfs に切り替わることは、証明ではなくテストで確かめている。コンテナの root が持つ capability は、`config.json` の `capabilities` にあるものだけである。
 信頼できないコードの隔離には使わない。

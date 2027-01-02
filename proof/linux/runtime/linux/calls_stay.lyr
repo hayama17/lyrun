@@ -28,11 +28,10 @@ let env.package.(
     planned_call, question, then_call, write_the_map_of_the_child,
   ),
   runtime.linux.calls.(
-    becomes_it_and_no_more, calls_of, clears_up, closed, drops_unless, is_planned,
-    settings,
+    becomes_it_and_no_more, calls_of, closed, drops_unless, is_planned, settings,
   ),
   runtime.permit.(child_process),
-  runtime.program.(child, creator, role, starter),
+  runtime.program.(child, role),
   runtime.programs.(
     check_name, claim_permit, find_child, give_up, hear_born, hear_mapped,
     hear_published, hear_ready, hear_run, instruction, kill_child, lock_down, publish,
@@ -95,31 +94,25 @@ let {pub} planned_to_stay : nat -> planned_call -> type 0 :=
 let {pub} every_list_stays :
   ∀ (wanted : settings) (d : closed) (me : role) (i : instruction) ->
     all_stay wanted.uid (calls_of wanted d me i) := opaque
-      | _ _ _ spawn            -> refl
-      | _ _ _ write_maps       -> (refl, (refl, (refl, (refl, (refl, refl)))))
-      | _ _ _ hear_ready       -> (refl, (refl, (refl, (refl, refl))))
-      | _ _ _ publish          -> (refl, (refl, refl))
-      | wanted d me kill_child -> clearing_stays wanted.uid d me
-      | _ _ _ hear_born        -> (refl, (refl, refl))
-      | _ _ _ hear_mapped      -> (refl, (refl, (refl, (refl, refl))))
-      | _ _ _ check_name       -> (refl, (refl, (refl, refl)))
-      | _ _ _ set_name         -> refl
-      | _ _ _ say_ready        -> refl
-      | _ _ _ hear_published   -> refl
-      | _ _ _ take_permit      -> refl
-      | wanted _ _ lock_down   -> locking_down_stays wanted
-      | _ _ _ run              -> (refl, (refl, refl))
-      | _ _ _ find_child       -> (refl, (refl, refl))
-      | _ _ _ claim_permit     -> refl
-      | _ _ _ send_permit      -> refl
-      | _ _ _ hear_run         -> refl
-      | wanted d me give_up    -> clearing_stays wanted.uid d me
-
-let clearing_stays :
-  ∀ (uid : nat) (d : closed) (me : role) -> all_stay uid (clears_up d me) := opaque
-    | _ _ creator -> (refl, (refl, refl))
-    | _ _ child   -> refl
-    | _ _ starter -> refl
+      | _ _ _ spawn      -> refl
+      | _ _ _ write_maps -> (refl, (refl, (refl, (refl, (refl, (refl, (refl, refl)))))))
+      | _ _ _ hear_ready -> (refl, (refl, (refl, (refl, refl))))
+      | _ _ _ publish    -> (refl, (refl, refl))
+      | _ _ _ kill_child -> refl
+      | _ _ _ hear_born  -> (refl, (refl, refl))
+      | _ _ _ hear_mapped    -> (refl, (refl, (refl, (refl, refl))))
+      | _ _ _ check_name     -> (refl, (refl, (refl, refl)))
+      | _ _ _ set_name       -> refl
+      | _ _ _ say_ready      -> refl
+      | _ _ _ hear_published -> refl
+      | _ _ _ take_permit    -> refl
+      | wanted _ _ lock_down -> locking_down_stays wanted
+      | _ _ _ run            -> (refl, (refl, refl))
+      | _ _ _ find_child     -> (refl, (refl, refl))
+      | _ _ _ claim_permit   -> refl
+      | _ _ _ send_permit    -> refl
+      | _ _ _ hear_run       -> refl
+      | _ _ _ give_up        -> refl
 
 let locking_down_stays :
   ∀ (wanted : settings) ->

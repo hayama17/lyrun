@@ -10,6 +10,13 @@ let env.core.(
   result.(err, ok),
   text.(str, string),
 )
+let env.package.(
+  members.(
+    listed, may_refuse, no, none_of, refusal, refused, the, the_items, the_number,
+    the_text, without_zero,
+  ),
+  resources.(limit, limits_of),
+)
 let env.std.(
   encoding.json,
   encoding.json.(flag, items, json, members, null, text, whole),
@@ -45,11 +52,9 @@ let {pub} request := (
   args         : list string,
   env          : list string,
   cwd          : string,
-)
-
-// Why a config is refused.
-let {pub} refusal := (
-  | refused string
+  // The path of its cgroup, or empty if the config leaves it to lyrun.
+  cgroup : string,
+  limits : list limit,
 )
 
 let {pub} request_of : str -> str -> request / alloc, fail oom, fail refusal :=
@@ -57,33 +62,17 @@ let {pub} request_of : str -> str -> request / alloc, fail oom, fail refusal :=
     | err why -> fail (refused (json.message why))
     | ok c    -> from_json bundle (ref c)
 
-let may_refuse : effect := (alloc, fail oom, fail refusal)
-
-let no : str -> str -> a / may_refuse :=
-  | what why -> fail (refused "${what} ${why}")
-
 let unsupported := """
   /domainname /hooks /root/readonly
-  /linux/cgroupsPath /linux/devices /linux/intelRdt
+  /linux/devices /linux/intelRdt
   /linux/memoryPolicy /linux/mountLabel /linux/netDevices /linux/personality
-  /linux/resources /linux/rootfsPropagation /linux/seccomp
+  /linux/rootfsPropagation /linux/seccomp
   /linux/sysctl /linux/timeOffsets
   /process/apparmorProfile /process/execCPUAffinity
   /process/ioPriority /process/oomScoreAdj /process/rlimits /process/scheduler
   /process/selinuxLabel /process/terminal
   /process/user/additionalGids /process/user/umask
   """
-
-// A member that says nothing may stand there: null, false, and a list or an object without
-// anything in it.
-let none_of : ref json -> () -> str -> () / may_refuse :=
-  | c () name -> match json.find name c with
-    | none                 -> ()
-    | some null            -> ()
-    | some (flag    false) -> ()
-    | some (items   nil)   -> ()
-    | some (members nil)   -> ()
-    | _                    -> no name "is not supported"
 
 let from_json : str -> ref json -> request / may_refuse :=
   | bundle c -> (
@@ -103,6 +92,7 @@ let from_json : str -> ref json -> request / may_refuse :=
     let own_root := match the_text "/root/path" c with
       | "/" -> false
       | _   -> true;
+    devices_kept_out own_root c;
     request (
       bundle   := "${bundle}",
       root     := the_root bundle (count "mount" kinds) (count "pid" kinds) c,
@@ -125,34 +115,10 @@ let from_json : str -> ref json -> request / may_refuse :=
       args         := the_args (the_items "/process/args" c),
       env          := the_env c,
       cwd          := a_path "/process/cwd" (the_text "/process/cwd" c),
+      cgroup       := the_cgroup c,
+      limits       := limits_of c,
     )
   )
-
-let the : str -> ref {r} json -> ref {r} json / may_refuse :=
-  | name c -> match json.find name c with
-    | some x -> x
-    | none   -> no name "is missing"
-
-let the_items : str -> ref {r} json -> ref {r} (list json) / may_refuse :=
-  | name c -> match the name c with
-    | items xs -> xs
-    | _        -> no name "is no list"
-
-// C ends a text at a zero, so one inside would hide what comes after it.
-let the_text : str -> ref {r} json -> str / may_refuse :=
-  | name c -> match the name c with
-    | text t -> without_zero name (string.view t)
-    | _      -> no name "is no text"
-
-let without_zero : str -> str -> str / may_refuse :=
-  | name "${_}\0${_}" -> no name "has a zero byte"
-  | _ t               -> t
-
-// 4294967295 says "no change" to setresuid.
-let the_number : str -> ref json -> u32 / may_refuse :=
-  | name c -> match the name c with
-    | whole n when 0 ≤ n ∧ n < 4294967295 -> u32 n
-    | _                                   -> no name "is no number that fits"
 
 let known : ref json -> () / may_refuse :=
   | n -> match (json.member "path" n, the_text "/type" n) with
@@ -179,6 +145,28 @@ let is_kind : str -> ref json -> u32 :=
   | kind n -> match json.member "type" n with
     | some (text t) when string.view t = kind -> 1
     | _                                       -> 0
+
+// Below the mount point of the cgroups, for a relative path too. A .. would leave it.
+let the_cgroup : ref json -> string / may_refuse :=
+  | c -> match json.find "/linux/cgroupsPath" c with
+    | none   -> ""
+    | some _ -> match the_text "/linux/cgroupsPath" c with
+      | ""         -> ""
+      | "/${path}" -> inside "/${path}" (string.view "/${path}/")
+      | path       -> inside "/${path}" (string.view "/${path}/")
+
+// The rules for devices need no program of BPF, which is all that cgroup v2 has for them. Who
+// has a user namespace makes no device, a root of its own opens only those that lyrun puts
+// there, and these runc allows whatever the rules say.
+let devices_kept_out : bool -> ref json -> () / may_refuse :=
+  | own c -> match (own, listed "/linux/resources/devices" c) with
+    | (false, some _) -> no "/linux/resources/devices" "needs a root other than /"
+    | _               -> ()
+
+let inside : string -> str -> string / may_refuse :=
+  | _ "${_}/../${_}" -> no "/linux/cgroupsPath" "has a .."
+  | _ "${_}//${_}"   -> no "/linux/cgroupsPath" "has a part without a name"
+  | path _           -> path
 
 // Linux lets a container mount its /proc only with PIDs of its own.
 let the_root : str -> u32 -> u32 -> ref json -> string / may_refuse :=
@@ -215,15 +203,6 @@ let usual : () -> list new_mount / alloc, fail oom :=
     );
     cons (proc, cons (dev, nil))
   )
-
-// None if it is not there or says nothing.
-let listed : str -> ref {r} json -> option (ref {r} (list json)) / may_refuse :=
-  | name c -> match json.find name c with
-    | none             -> none
-    | some null        -> none
-    | some (items nil) -> none
-    | some (items xs)  -> some xs
-    | _                -> no name "is no list"
 
 let the_paths : bool -> str -> ref json -> list string / may_refuse :=
   | own name c -> match (own, listed name c) with

@@ -12,10 +12,11 @@ let env.core.(
 )
 let env.std.fs
 let env.package.(
+  cgroup.(end_group, group_of, join_group, make_group),
   child.(live, told),
   config.(request),
   container.(write_record),
-  home.(forget, home_of, make, put_permit),
+  home.(forget, home, home_of, make, put_permit),
   launch.(launch, launch_of),
   linux.line.(closed, tell),
   maps.(write_maps_of),
@@ -38,29 +39,59 @@ let {pub} create :
     ignore_sigpipe ();
     let h := home_of root id;
     make h;
-    let l := launch_of wanted h;
+    let dir := group_of wanted id;
+    match with (attempt trouble) (begun h root id (string.view dir) wanted) with
+      | ok status -> status
+      | err e     -> (
+        undone h;
+        fail e
+      )
+  )
+
+let begun :
+  ref home -> str -> str -> str -> request ->
+    u32
+      / io, fs.read, fs.write, alloc, state, unsafe, diverge, fail oom, fail trouble :=
+  | h root id dir wanted -> (
+    make_group h dir wanted;
+    let l := launch_of wanted (home_of root id);
     let c : option child := mut none;
-    let got := with as_creator l c
+    let got := with as_creator l dir c
       perform create_program;
-    status_of no "create" got
+    match status_of no "create" got with
+      | 0 -> 0
+      | status -> (
+        undone h;
+        status
+      )
+  )
+
+// The child is gone by then. What went wrong before is the error to tell.
+let undone : ref home -> () / fs.read, fs.write, alloc, unsafe, diverge, fail oom :=
+  | h -> (
+    let _ := with attempt trouble
+      end_group h;
+    forget h
   )
 
 let as_creator :
-  ref launch -> mut {r} (option child) -> (() -> a / (act, e)) ->
+  ref launch -> str -> mut {r} (option child) -> (() -> a / (act, e)) ->
     a / io, fs.read, fs.write, alloc, unsafe, diverge, state r, e :=
-  | l c -> (
-    | (act i k) -> k (with (attempt trouble) (step l c i))
+  | l dir c -> (
+    | (act i k) -> k (with (attempt trouble) (step l dir c i))
     | x         -> x
   )
 
 let step :
-  ref launch -> mut {r} (option child) -> instruction ->
+  ref launch -> str -> mut {r} (option child) -> instruction ->
     () / io, fs.read, fs.write, alloc, unsafe, diverge, state r, fail trouble :=
-  | l c i -> match i with
+  | l dir c i -> match i with
     | spawn -> (
       c := some (child_of l);
     )
     | write_maps -> (
+      // It waits for its maps, so it does nothing outside of the limits.
+      join_group dir (the c);
       write_maps_of (the c) l.wanted.uid_map l.wanted.gid_map;
       tell l.create.tells 0
     )
@@ -76,11 +107,9 @@ let step :
         tell l.create.tells 0;
       ()
     )
-    | kill_child -> (
-      forget l.home;
-      kill (the c)
-    )
-    | give_up    -> forget l.home
+    // The directory and the cgroup go in undone, once the program is at its end.
+    | kill_child -> kill (the c)
+    | give_up    -> ()
     | _          -> fail not_my_part
 
 // No instruction that needs the child comes before spawn.

@@ -8,7 +8,11 @@ let env.core.(
   text.(str, string),
 )
 let env.std.(list, testing.(expect, it, suite))
-let env.package.config.(new_mount, refusal, refused, request_of)
+let env.package.(
+  config.(new_mount, request_of),
+  members.(refusal, refused),
+  resources.(limit),
+)
 
 let told : str -> string / state, alloc, diverge, fail oom :=
   | source -> match with (attempt refusal) (request_of "/b" source) with
@@ -43,6 +47,21 @@ let tmpfs : str -> string / state, alloc, diverge, fail oom :=
     let mounts :=
       "\"mounts\":[{\"destination\":\"/run\",\"type\":\"tmpfs\",\"options\":[${options}]}],";
     sees (string.view mounts) ""
+  )
+
+// The limits of some resources, as their files have them.
+let limited : str -> string / state, alloc, diverge, fail oom :=
+  | resources -> (
+    let linux  := "\"cgroupsPath\":\"a/b\",\"resources\":{${resources}},${both}";
+    let source := config "" args (string.view linux);
+    match with (attempt refusal) (request_of "/b" (string.view source)) with
+      | err (refused why) -> why
+      | ok r -> (
+        let all := list.look (
+          | (before : string) (l : ref limit) -> "${before} ${l.file}=${l.value}"
+        ) "" r.limits;
+        "${r.cgroup}${all}"
+      )
   )
 
 let config : str -> str -> str -> string / state, alloc, diverge, fail oom :=
@@ -224,6 +243,61 @@ let main :=
           )
         )
       ) "/mounts needs a root other than /"
+    with it "limits of memory"
+      expect (
+        limited
+          "\"memory\":{\"limit\":100,\"reservation\":50,\"swap\":130,\"kernel\":-1}"
+      ) "/a/b memory.max=100 memory.low=50 memory.swap.max=30"
+      expect (
+        limited "\"memory\":{\"limit\":-1,\"swap\":-1,\"limits\":1}"
+      ) "/a/b memory.max=max memory.swap.max=max"
+      expect (
+        limited "\"memory\":{\"limit\":100,\"swap\":90}"
+      ) "/linux/resources/memory/swap needs a memory limit that is not above it"
+    with it "limits of the processor"
+      expect (
+        limited
+          "\"cpu\":{\"shares\":1024,\"quota\":5,\"burst\":4,\"cpus\":\"0-1\",\"idle\":0}"
+      ) "/a/b cpu.weight=100 cpu.max=5 cpu.max.burst=4 cpu.idle=0 cpuset.cpus=0-1"
+      expect (limited "\"cpu\":{\"shares\":0}")      "/a/b"
+      expect (limited "\"cpu\":{\"shares\":2}")      "/a/b cpu.weight=1"
+      expect (limited "\"cpu\":{\"shares\":3}")      "/a/b cpu.weight=1"
+      expect (limited "\"cpu\":{\"shares\":1536}")   "/a/b cpu.weight=137"
+      expect (limited "\"cpu\":{\"shares\":262144}") "/a/b cpu.weight=10000"
+      expect (limited "\"cpu\":{\"shares\":999999}") "/a/b cpu.weight=10000"
+      expect (limited "\"cpu\":{\"quota\":-1,\"period\":9}") "/a/b cpu.max=max 9"
+    with it "limits of devices and files"
+      expect (
+        limited
+          "\"pids\":{\"limit\":0},\"blockIO\":{\"weight\":1000,\"throttleReadBpsDevice\":[{\"major\":8,\"minor\":0,\"rate\":6}]}"
+      ) "/a/b pids.max=0 io.weight=10000 io.max=8:0 rbps=6"
+      expect (
+        limited
+          "\"rdma\":{\"m\":{\"hcaHandles\":3}},\"hugepageLimits\":[{\"pageSize\":\"2MB\",\"limit\":4}],\"unified\":{\"memory.high\":\"7\"}"
+      ) "/a/b hugetlb.2MB.rsvd.max=4 rdma.max=m hca_handle=3 memory.high=7"
+    with it "what cgroup v2 cannot do"
+      expect (
+        limited "\"memory\":{\"swappiness\":60}"
+      ) "/linux/resources/memory/swappiness is not supported"
+      expect (
+        limited "\"unified\":{\"../x\":\"7\"}"
+      ) "a file of the cgroup has a / in its name"
+      expect (
+        limited "\"unified\":{\"cgroup.procs\":\"7\"}"
+      ) "a file of the cgroup is no resource"
+      expect (
+        limited "\"devices\":[{\"allow\":false}]"
+      ) "/linux/resources/devices needs a root other than /"
+    with it "a cgroup that leaves its place"
+      expect (
+        told (
+          string.view (
+            config
+              "" args
+              "\"cgroupsPath\":\"/a/../../b\",\"namespaces\":[{\"type\":\"user\"}],"
+          )
+        )
+      ) "/linux/cgroupsPath has a .."
     with it "no program"
       expect (
         told (string.view (config "" "\"args\":[]," both))

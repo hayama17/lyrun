@@ -214,6 +214,7 @@ sequenceDiagram
 | `permit` | 起動の許可を置く棚 |
 | `claimed` | 取られた許可。start が `permit` の名前を変えて作る |
 | `process` | 子の pid、開始時刻、bundle のパス |
+| `cgroup` | `create` が作った cgroup のパス。前からある cgroup を使うときは、このファイルを作らない |
 
 `create` は、`/run/lyrun` を `0700` で作る。前からあるときは、所有者が自分で、ほかのユーザーが書き込めないことを確かめる。
 Linux Model にファイルの権限が無いので、この検査は検証済みではない。テストで確かめている。
@@ -317,10 +318,9 @@ lyrun の 3 本のプログラムだけでなく、`verify` を通るすべて�
 
 | 命令 | Linux Model にある syscall を、呼ぶ順に並べたもの |
 | --- | --- |
-| `write_maps` | `close` 2 回、`uid_map` を書く、`gid_map` を開いて閉じる |
+| `write_maps` | `close` 2 回、`cgroup.procs` を開いて閉じる、`uid_map` を書く、`gid_map` を開いて閉じる |
 | `hear_ready` | `/proc/PID/stat` と、子の記録のファイルを、1 つずつ開いて閉じる |
 | `publish` | 許可のファイルを開いて閉じる |
-| `kill_child`、create の `give_up` | コンテナのフォルダを開いて閉じる |
 | `hear_born` | `close` 2 回 |
 | `hear_mapped` | `/proc/self/uid_map` と `/proc/self/gid_map` を、1 つずつ開いて閉じる |
 | `check_name` | `/proc/self/ns` のファイルを 2 つ開く。UTS の所有者を開く |
@@ -454,7 +454,7 @@ bounding からは、`config.json` に無い capability を外す。外すには
 
 子は、`say_ready` で準備ができたと伝える前に、`runtime/child/root.lyr` の `enter_root` で rootfs に切り替わる。失敗は `create` の失敗になる。
 
-1. マウントの変更がホストに伝わらないようにし、rootfs を自分自身に bind mount する
+1. マウントの変更がホストに伝わらないようにし、rootfs を自分自身に `nodev` で bind mount する
 2. ホストの `/dev` に移ってから、`pivot_root` で root を切り替える
 3. 設定の `mounts` を、書かれた順にマウントする。`mounts` が無ければ `/proc` と `/dev` だけをマウントする
 4. `/dev` に `null`、`zero`、`full`、`random`、`urandom`、`tty` を bind し、`fd`、`stdin`、`stdout`、`stderr`、`ptmx` の symlink を置く
@@ -566,7 +566,26 @@ bounding からは、`config.json` に無い capability を外す。外すには
 - **別のプロセスに signal を送らない**: pid は再利用される。先に pidfd を開き、その後で開始時刻が記録と同じことを確かめ、pidfd に送る。確かめた時に同じプロセスなら、pidfd を開いた時も同じプロセスだったからである。
 - **`kill`**: signal を省くと `TERM` を送る。PID 1 で動くプログラムは、自分で受け取る設定をしていない signal を、`KILL` と `STOP` を除いて無視する。
 - **`delete`**: 止まったコンテナだけを消す。`--force` を付けると、`KILL` を送り、終わるのを待ってから消す。コンテナが無くても成功する。
-- **残るプロセス**: `pid` の Namespace を分けない設定では、`delete` の後に子孫のプロセスが残りうる。分けていれば、PID 1 の終わりと一緒に全部終わる。
+- **残るプロセス**: `delete` は、コンテナの cgroup に残ったプロセスも全部止める。ただし、前からある cgroup を使うときは止めない。ほかのコンテナのプロセスが居るかもしれないためである。
+
+## cgroup
+
+`runtime/resources.lyr` が設定を cgroup v2 のファイルの値に直し、`runtime/cgroup.lyr` が書く。対象は v2 だけである。モデルには無く、テストで確かめている。
+
+1. `create` は、子を作る前に cgroup を作り、上限を全部書く
+2. `write_maps` の最初に、子を cgroup に入れる。子は対応表を待って止まっているので、上限の外では何もしない
+3. 失敗したときと `delete` のときに、cgroup を消す
+
+- **場所**: `cgroupsPath` は `/sys/fs/cgroup` から始まる。相対パスも同じに扱う。無ければ `/lyrun/ID` を使う。
+- **前からある cgroup**: プロセスが居るか、止められていれば、エラーにする。空なら使うが、`delete` では消さない。
+- **かけられない上限**: エラーにする。v2 に対応するものが無い項目も、カーネルが受け付けない値も同じである。
+- **`cpu.shares`**: `runc` と同じ値に直す。2 の累乗では同じになり、その間は直線でつなぐ。
+- **上位の cgroup**: 使えるコントローラを、全部まとめて下に渡す。一部だけを渡すと、下の cgroup にプロセスを入れられなくなることがあるためだ。
+- **デバイスの規則**: 受け付けるが、Linux には渡さない。v2 で渡すには eBPF のプログラムが要る。代わりに、次の 3 つで、規則の対象になるデバイスに届かないようにしている。
+  - User Namespace の中では、デバイスを作れない
+  - rootfs を `nodev` でマウントするので、イメージに入っているデバイスは開けない
+  - 置くデバイスは、`runc` が規則に関わらず許可するものだけである
+- **cgroup の Namespace**: まだ作らない。設定にあれば断る。
 
 ## `containerd` からの呼ばれ方
 
@@ -593,7 +612,8 @@ bounding からは、`config.json` に無い capability を外す。外すには
 | `uidMappings`、`gidMappings` | 1 行だけ |
 | `mounts` | `proc`、`tmpfs`、`devpts`、`mqueue`、`sysfs` に対応する。`mqueue` には `ipc`、`sysfs` には `network` の Namespace が要る。ホストのフォルダの bind は拒否する |
 | `linux.maskedPaths`、`linux.readonlyPaths` | 対応する。無いパスは無視する |
-| seccomp、cgroup、hooks | 拒否する |
+| `linux.cgroupsPath`、`linux.resources` | cgroup v2 で対応する。下の「cgroup」を見る |
+| seccomp、hooks | 拒否する |
 
 OCI の仕様にある項目で対応しないものは、エラーにする。
 仕様に無い未知の項目は、[仕様の定め](https://github.com/opencontainers/runtime-spec/blob/main/config.md#extensibility)に従って無視する。

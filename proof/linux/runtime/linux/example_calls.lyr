@@ -1,20 +1,15 @@
 // The lists in calls.lyr are no empty promise: the calls of an instruction can succeed, in
-// their order. This is for create.
+// their order. This is for create. write_maps has too many calls for one check, and its
+// largest one is in example_mapped.lyr.
 let env.core.(bool.(true), proof.(refl))
 
 let env.package.(
   model.objects.(task),
-  runtime.linux.example_states.(after_clone, after_maps),
+  runtime.linux.example_states.(after_maps),
   runtime.linux.trying_calls.(all_go_well),
   runtime.program.(creator),
-  runtime.programs.(kill_child, publish, write_maps),
+  runtime.programs.(publish),
 )
-
-let {pub} create_writes_the_maps :
-  all_go_well (task 0) after_clone creator write_maps = true := opaque refl
 
 let {pub} create_publishes : all_go_well (task 0) after_maps creator publish = true :=
   opaque refl
-
-let {pub} create_clears_up :
-  all_go_well (task 0) after_maps creator kill_child = true := opaque refl
