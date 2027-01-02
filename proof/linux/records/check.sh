@@ -35,6 +35,7 @@ record() {
 {
   record "create and start" create-and-start "" &
   record "a name of its own, written twice" other-writes "" &
+  record "Linux makes no namespace" no-namespace "" &
   # Linux and the model agree here, and it is still the name of the host that is asked for.
   record "the name of the host, refused by Linux" refused-rename call_2_spares_the_first &
 

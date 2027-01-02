@@ -40,7 +40,7 @@ let {pub} runs_by :=
       ) : runs_by waits does (call (m, p)) now later
     )
 
-// The calls of lr_isolate in runtime/sys.c, as far as the model has them.
+// One way to start a container. lyrun asks for all the namespaces in one clone instead.
 let {pub} launch : hostname -> program :=
   | name ->
     call (

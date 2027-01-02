@@ -8,7 +8,7 @@
 | 0 試作を取り込む | 定理がリポジトリの中で検査される | なし |
 | 1 最小の create と start | 検証したプログラムが実際の Linux で動き、`clone` と `sethostname` がモデルと合う | 0 |
 | 2 仮定を証明に置き換える | 定理を、実装が行う操作に当てはめられる | 0 |
-| 3 rootfs と権限を移す | 今の lyrun を置き換えられる | 1、2 |
+| 3 rootfs と権限を移す | 消した lyrun にできたことが、すべてできる | 1、2 |
 | 4 照合を広げる | 段階 2 と 3 で足した操作でも、モデルと Linux の食い違いを見つけられる | 3 |
 | 5 OCI のコマンドをそろえる | `containerd` から呼べる | 3 |
 | 6 Mount をモデルに足す | ホストのファイルからの隔離を、証明の対象にできる | 2 |
@@ -73,7 +73,7 @@ Lyren を上げる変更と、証明を足す変更は、別の PR に分ける�
 
 照合の方法と、分かった違いは [linux-model.md](linux-model.md) の「実装の記録と、モデルとの照合」に書いた。
 
-今の `lyrun ROOTFS COMMAND` は、段階 3 まで残す。
+古い `lyrun ROOTFS COMMAND` は、段階 2 の途中で消した。段階 3 が終わるまで、rootfs に切り替えられる lyrun は無い。
 
 ## 段階 2: 仮定を証明に置き換える
 
@@ -118,9 +118,17 @@ Linux Model と実際の Linux の一致は、定理の内部の仮定ではな�
 - [ ] 余分な fd を閉じる処理を `lock_down` に入れる
 - [ ] `run` の直前に、fd を読み直す検査を足す
 - [ ] 「設定に名前があるときだけ `set_name` を行う」ことを証明する
-- [ ] 今のテストを新しい lyrun で通し、`runtime/steps.lyr`、`runtime/sys.c`、`proof/launch.lyr`、`proof/uts/` を消す
+- [x] `runtime/main.lyr`、`runtime/steps.lyr`、`runtime/sys.c`、`proof/launch.lyr` を消す
+- [ ] `proof/uts/` を消す
 
-**完了の条件**: 今の `runtime/check.sh` の項目が、新しい lyrun ですべて通る。古い起動処理が残っていない。
+**完了の条件**: 古い lyrun のテストにあった次の項目が通る。元のテストは、commit `d5ae6c7` の `runtime/check.sh` にある。
+
+- コンテナのプロセスが PID 1 になり、ホストのプロセスとファイルが見えない
+- マウントは rootfs、`/proc`、`/dev` と、その中の 4 つのデバイスだけである
+- effective と bounding の capability が、設定した上限に収まる。`no_new_privs` が付く
+- 新しくマウントできない。ネットワークのインターフェースは `lo` だけである
+- 余分な fd がプログラムに渡らない
+- rootfs が無ければ失敗する
 
 rootfs の切り替えは Linux Model に無い。この段階では、テストだけで確かめていると文書に書く。
 

@@ -485,7 +485,7 @@ Linux に「コンテナ」というオブジェクトは無い。モデルで�
 
 ### 起動手順
 
-`launch` は、`runtime/sys.c` の `lr_isolate` のうち、モデルにある部分である。
+`launch` は、コンテナを起動する手順の 1 つである。lyrun は、3 つの Namespace を `clone` の 1 回で作るので、この手順とは違う。lyrun の手順は `proof/linux/runtime/` にある。
 
 1. `unshare` で User Namespace を作る
 2. `unshare` で UTS と Network の Namespace を作る
@@ -527,7 +527,7 @@ Linux に「コンテナ」というオブジェクトは無い。モデルで�
 
 実際の Linux での実行を外から記録し、同じ呼び出しについてモデルが言うことと比べる。
 
-`runtime/observe.c` は、lyrun を外から `ptrace` で止めながら動かし、次のことを書き出す。`runtime/sys.c` には手を入れていないので、実装の側で呼び出しを書き漏らすことはない。
+`runtime/observe.c` は、lyrun を外から `ptrace` で止めながら動かし、次のことを書き出す。lyrun には手を入れていないので、実装の側で呼び出しを書き漏らすことはない。
 
 - どの Task が、どのフラグで呼び、成功したか
 - 呼ぶ前と後に、どの User、UTS、Network の Namespace に居たか
@@ -537,22 +537,18 @@ Linux に「コンテナ」というオブジェクトは無い。モデルで�
 記録の例を示す。`t0` や `uts1` は、現れた順に付けた番号である。PID や inode の番号ではない。
 
 ```
-call t0 unshare user -> ok | user0,uts0,net0 -> user1,uts0,net0 | uts0="first"@user0
-call t0 unshare uts,net,pid,mount,ipc,cgroup -> ok | user1,uts0,net0 -> user1,uts1,net1 | uts0="first"@user0 uts1="first"@user1
-call t0 sethostname "lyrun" -> ok | user1,uts1,net1 -> user1,uts1,net1 | uts0="first"@user0 uts1="lyrun"@user1
+call t1 clone user,uts,net -> t2 | user0,uts0,net0 -> user0,uts0,net0 | uts0="host"@user0 uts1="host"@user1
+call t2 sethostname "inside" -> ok | user1,uts1,net1 -> user1,uts1,net1 | uts0="host"@user0 uts1="inside"@user1
 ```
 
-`runtime/observe.sh` は、次の 7 つの実行を記録し、期待した記録と比べる。下の 3 つは、モデルとの照合にも使う。
+`runtime/observe.sh` は、次の実行を記録し、期待した記録と比べる。どの記録も、モデルとの照合に使う。
 
 | 記録 | 実行 | 結果 |
 | --- | --- | --- |
-| `launch` | 起動が成功する | 名前は `uts1` にだけ書く |
-| `pivot-fails` | rootfs が無い | 名前を書いた後に止まる |
-| `no-uts-namespace` | UTS Namespace を作れない | 名前を書く前に止まる |
-| `no-user-namespace` | User Namespace を作れない | 名前を書く前に止まる |
+| `no-namespace` | User か UTS の Namespace の数を 0 に制限して、`create` する | `clone` が失敗し、名前を書く前に止まる |
 | `other-writes` | lyrun ではないプログラムが、`/proc` 経由の書き込みと、同じ名前の書き込みをする | どちらも記録に残る |
 | `refused-rename` | User Namespace だけを作ったプログラムが、名前を変えようとする | Linux が断る |
-| `create-and-start` | 新しい lyrun の `create` と `start` が成功する | 名前は `uts1` にだけ書く |
+| `create-and-start` | lyrun の `create` と `start` が成功する | 名前は `uts1` にだけ書く |
 
 ### 照合の方法
 

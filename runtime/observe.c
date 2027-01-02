@@ -1,5 +1,5 @@
 // Runs a command and writes down, from outside, what it does to its namespaces and to host
-// names. sys.c does not take part, so it cannot leave a call out of the record.
+// names. lyrun does not take part, so it cannot leave a call out of the record.
 #define _GNU_SOURCE
 #include <errno.h>
 #include <fcntl.h>

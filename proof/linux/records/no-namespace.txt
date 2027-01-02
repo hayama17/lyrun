@@ -1,0 +1,4 @@
+task t0 user0,uts0,net0
+names uts0="host"@user0
+call t0 clone user,uts,net -> error 28 | user0,uts0,net0 -> user0,uts0,net0 | uts0="host"@user0
+others

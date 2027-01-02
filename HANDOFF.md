@@ -11,8 +11,8 @@
 
 ## 今の状態
 
-- `lyrun ROOTFS COMMAND` でコンテナを 1 つ起動できる
-- OCI の `config.json` から `create` と `start` ができる新しい lyrun が `runtime/lyrun.lyr` にある。rootfs はまだ扱わない
+- OCI の `config.json` から `create` と `start` ができる。入口は `runtime/lyrun.lyr` である。rootfs はまだ扱わない
+- 古い `lyrun ROOTFS COMMAND` は消した。rootfs への切り替えと権限を落とす処理の C は、commit `d5ae6c7` の `runtime/sys.c` で読める
 - `./test.sh` は 32 項目すべて合格した。Mac 上の `container`（Rosetta）と、GitHub Actions の x86-64 の Linux の両方で動かしている
 - GitHub の repo は https://github.com/hayama17/lyrun で、公開している
 - 説明用のスライド: https://claude.ai/artifact/SBDkVWQHNSAQZHKqNJUhhc
@@ -42,8 +42,8 @@ delete --force ID      # 2 回目。コンテナはもう無いが、runc は 0 
 
 `docs/probe/config.json` は、そのとき `ctr` が作った設定。今の lyrun と違う点は次のとおり。
 
-- user namespace が無い。今の `lr_isolate` は必ず作る
-- capability を 14 個残す。今の `lr_confine` はすべて捨てる
+- user namespace が無い。今の lyrun は、設定に無ければ断る
+- capability を 14 個残す。今の lyrun は、capability の指定をまだ扱わない
 - マウントが 7 個ある。ほかに `maskedPaths`、`readonlyPaths`、`rlimits` も指定される
 - `cgroupsPath` と、device と cpu の制限がある
 
@@ -95,7 +95,6 @@ Lyren に欲しい機能は、GitHub の issue #1〜#13 に書いた。優先順
 - `ptr.from_mut` などの呼び出しがどこかに 1 つでもあると、大きなプログラムは `coda_lower` の上限に当たる。誰も呼ばない関数の中でも同じである。`runtime/linux/memory.lyr` は、そのために番地を数で扱う
 - Handler の節から `fail oom` は漏らせない。節の中で `attempt` する
 
-- C を呼ぶ Linux のプログラムでは、引数などのプロセスの機能を Lyren から使えない。`main` を C で包んで受け取っている
 - C の関数が返すポインタは使えない。スライスを C に渡せるのは Apple silicon だけ
 - アドレスを `i64` にすれば渡せる。`unshare` と `sethostname` は、この形で libc を直接呼んで動いた。`mount` は未確認
 - `env.std.encoding.json` は x86-64 でも動き、`docs/probe/config.json` の中身を読めた。ソースに埋め込んで試したので、ファイルから読んで渡すところは未確認
@@ -117,11 +116,11 @@ Lyren に欲しい機能は、GitHub の issue #1〜#13 に書いた。優先順
 - `let {pub} t : type 0 := (| c i32)` と書くと、`c` は外から見えない
 - 中身が `i32` だけの型はコピーされる。1 回だけ使わせるには `linear` を付ける
 - `(linear (c n))` のような入れ子のパターンは未対応。`match` で 2 段に分ける
-- `check --dependent` の証明から実行コードへの変換は、純粋な計算しか扱えない。そのため証明と `steps.lyr` は手で揃えている
+- `check --dependent` の証明から実行コードへの変換は、純粋な計算しか扱えない
 
 ## テスト環境の癖
 
-- Apple の `container` は `/proc` の一部を隠す。そのままでは、中で新しい `proc` をマウントできない。`--cap-add ALL` を付け、先に覆いを `umount` する（`runtime/check.sh`）
+- Apple の `container` は `/proc` の一部を隠す。そのままでは、中で新しい `proc` をマウントできない。`--cap-add ALL` を付け、先に覆いを `umount` する（`runtime/observe.sh`）
 - `--arch amd64` のコンテナでは `strace` が働かない。`--arch arm64 --rosetta` のコンテナなら、amd64 の lyrun がカーネルに出す syscall を `ptrace` で見られる
-- Rosetta には `close_range` が無い。`/proc/self/fd` を辿って代わりにしている
+- Rosetta には `close_range` が無い。`/proc/self/fd` を辿れば代わりになる
 - `container` のサービスは、この作業のために起動したまま残してある

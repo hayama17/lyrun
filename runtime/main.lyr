@@ -1,6 +1,0 @@
-let env.core.ptr.(unsafe)
-let env.steps.(confine, exec, isolate, pivot)
-
-let main :=
-  | () -> with unsafe
-    exec (confine (pivot (isolate ())))

@@ -275,7 +275,7 @@ Linux 6.12 の `setns` の条件を、種類ごとにソースで比べた。
 
 ## 実装との対応が未確認の部分
 
-- `runtime/` が、`model.lyr` の `launch` のとおりに動くこと。今の lyrun に `create` / `start` は無い。ホスト名は固定の `lyrun` で、要求された名前は受け取らない
+- `runtime/` が、`model.lyr` の `launch` のとおりに動くこと。lyrun は Namespace を `clone` の 1 回で作るので、`launch` とは呼び出しの並びが違う
 - 実装が呼んだ syscall と、モデルの履歴が一致すること。P1 を実装について言うには、この対応が要る。`/proc/<pid>/ns/uts` の照合で分かるのは P2 だけである
 - Lyren の証明の検査器が正しいこと。Lyren は開発途中で、検査器自体は証明されていない
 
