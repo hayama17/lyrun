@@ -1,5 +1,5 @@
 'use strict';
-const {files, entries, guides, rev} = JSON.parse(document.querySelector('#snapshot').textContent);
+const {files, entries, guides, rev, proofs} = JSON.parse(document.querySelector('#snapshot').textContent);
 const $ = s => document.querySelector(s);
 const esc = str => String(str).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
 const base = 'https://github.com/hayama17/lyrun';
@@ -39,18 +39,24 @@ let lastQuery = "", lastFilter = "";
 const main = $('main');
 function nav() {
   const route = location.hash.slice(1).split('/');
+  leaveMap();
+  document.body.classList.toggle('mapping', !route[0] || route[0]==='map');
+  if(document.body.classList.contains('mapping')) {
+    openMap(route[1]);
+    return;
+  }
   topic = guides.find(t => t.id === route[0]) || guides[0];
   mode = ['library','about'].includes(route[0]) ? route[0] : 'guide';
   choice = 0;
   step = 0;
-  $('#side').innerHTML = `<a class="brand" href="#hostname">${logo}<div><b>lyrun</b><small>Proof Explorer</small></div></a>
-    <nav><h4>問いから読む</h4>${guides.map(t => `<a href="#${t.id}" class="${mode==='guide' && t===topic?'active':''}">${icon(t.icon)}${t.title}</a>`).join('')}
+  $('#side').innerHTML = `<a class="brand" href="#map">${logo}<div><b>lyrun</b><small>Proof Explorer</small></div></a>
+    <nav><a href="#map">${icon("net")}証明ツリー</a><h4>具体例から読む</h4>${guides.map(t => `<a href="#${t.id}" class="${mode==='guide' && t===topic?'active':''}">${icon(t.icon)}${t.title}</a>`).join('')}
     <h4>調べる</h4><a href="#library" class="${mode==='library'?'active':''}">${icon('code')}定義を探す <small>${keys.length.toLocaleString()}</small></a>
     <a href="#about" class="${mode==='about'?'active':''}">${icon('book')}読み方と用語</a></nav>
     <div class="foot"><div>${icon('git')}hayama17 / lyrun</div><span>${Object.keys(files).length} files · Lyren</span></div>`;
   const title = mode==='guide'?topic.title:mode==='library'?'定義を探す':'読み方と用語';
   document.title = title+' · lyrun';
-  $('#bar').innerHTML = `<button id="menu" aria-label="メニュー">${icon('menu')}</button><span class="crumb">${mode==='guide'?'問いから読む':'調べる'}${icon('right',13)}</span><b>${title}</b>
+  $('#bar').innerHTML = `<button id="menu" aria-label="メニュー">${icon('menu')}</button><span class="crumb">${mode==='guide'?'具体例から読む':'調べる'}${icon('right',13)}</span><b>${title}</b>
     <button id="search" aria-label="定義を検索">${icon('search',16)}<span>定義を検索</span><kbd>/</kbd></button>${gitLink}`;
   if(mode==='library') library(main);
   else if(mode==='about') about();
@@ -155,6 +161,10 @@ const dictionary = [
 ];
 function about(){
   main.innerHTML=`<h1>証明をどう読めばいい？</h1>
+    <section class="notes"><h2>証明ツリーの見方</h2>
+    <p>上が結論、下がその根拠です。枝の「＋」で一段開き、「−」で閉じます。カードを選ぶと、その証明を使う場所も探せます。</p>
+    <p>実線は引数の位置を照合した合成候補です。破線は証明の本文に名前が出てくる関係で、すべてが独立に必要な前提とは限りません。黄色は呼び出し側から渡される値や仮定です。</p>
+    <p>型に注釈があり本体が opaque または refl で始まる宣言を証明候補としています。全証明の一覧ではありません。日本語は主要な定理に付けた解説です。表示はソースの推定で、型検査は行いません。</p></section>
    <p class="intro">例で疑問を持ち、命題の前提と結論を読み、気になる部分だけソースへ進みます。</p>
    <section class="notes"><h2>何が証明なのか</h2>
      <p><b>具体例</b>　ここで切り替えるのは、仕組みを説明するための図です。Linux や Lyren を実行していません。一例が成功しても、全ケースの保証にはなりません。</p>
@@ -241,6 +251,7 @@ function source(k) {
   const github=rev?`<a target="_blank" rel="noreferrer" href="${base}/blob/${rev}/${e.path}#L${e.line}-L${e.end}">GitHub ${icon('open',14)}</a>`:'';
   showDialog(`${modalBar(e.name)}
     <div class="srcHead"><button data-prev>${icon('back',16)} 戻る</button><code>${e.path} · L${e.line}–${e.end}</code>${github}</div>
+    ${proofs[k]?`<button class="symbol treeJump" data-tree="${k}">${icon('net')}この証明を中心に表示</button>`:''}
     ${reading(k)}
     <pre class="source" tabindex="0">${lines.map((l,i)=>`<span class="line"><i>${i+e.line}</i>${highlight(l)}</span>`).join('\n')}</pre>
     <p class="hint">${icon('info',16)}名前から推定した参照候補です。同名の変数による誤検出や、コンストラクタなどの見落としがあります。</p>
@@ -254,6 +265,11 @@ document.addEventListener('click',e=>{
   closeMenu();
   if(e.target===dialog){const r=dialog.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)dialog.close()}
   if(!b)return;
+  if(b.dataset.tree){
+    dialog.close();
+    location.hash='map/'+b.dataset.tree;
+    return;
+  }
   if(b.id==='search'){historyKeys=['search'];library(dialog)}
   if(b.hasAttribute('data-close')) dialog.close();
   if(b.hasAttribute('data-case')){choice=+b.dataset.case;scene()}
@@ -285,5 +301,3 @@ document.addEventListener('keydown',e=>{
 });
 dialog.addEventListener('close',()=>{dialog.innerHTML='';lastFocus?.focus({preventScroll:true})});
 window.addEventListener('hashchange',()=>{if(dialog.open)dialog.close();nav()});
-nav();
-

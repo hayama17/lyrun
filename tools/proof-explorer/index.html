@@ -3,7 +3,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>lyrun · Proof Explorer</title>
-<style>{{style.css}}</style>
+<style>{{style.css}}{{map.css}}</style>
 <body>
 <aside id="side"></aside>
 <div id="shell">
@@ -12,6 +12,8 @@
 </div>
 <dialog id="dialog" aria-labelledby="modalTitle"></dialog>
 <script type="application/json" id="snapshot">{{data}}</script>
-<script>{{app.js}}</script>
+<script>{{app.js}}
+{{map.js}}
+nav();</script>
 </body>
 </html>

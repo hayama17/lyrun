@@ -4,6 +4,8 @@ from pathlib import Path
 import re
 import subprocess
 
+from arguments_map import index_proofs
+
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 OUTPUT = ROOT / "out" / "lyrun-explorer.html"
@@ -99,9 +101,12 @@ def render(files, rev):
             for key in step["links"]:
                 if key not in entries:
                     raise ValueError(f"Update {guide['id']} in guides.json. Missing {key}")
-    data = dict(files=files, entries=entries, guides=guides, rev=rev)
+    proofs = index_proofs(files, entries)
+    if "runtime.linux.on_linux_call_by_call.lyrun_is_safe" not in proofs:
+        raise ValueError("The initial theorem could not be read")
+    data = dict(files=files, entries=entries, guides=guides, rev=rev, proofs=proofs)
     html = (HERE / "index.html").read_text(encoding="utf-8")
-    for name in ["style.css", "app.js"]:
+    for name in ["style.css", "app.js", "map.js", "map.css"]:
         html = html.replace("{{" + name + "}}", (HERE / name).read_text(encoding="utf-8"))
     return html.replace("{{data}}", json.dumps(data, ensure_ascii=False).replace("<", r"\u003c"))
 
