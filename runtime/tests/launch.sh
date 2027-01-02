@@ -4,13 +4,13 @@ lyrun=$1
 work=$(mktemp -d); cd "$work" || exit 1
 hostname host
 
-bundle() { # args, hostname member, namespaces, cwd, size of the map
+bundle() { # args, hostname member, namespaces, cwd, size of the map, uid, its number outside
   mkdir -p "b$n"
   cat >"b$n/config.json" <<END
 {"ociVersion":"1.2.1","root":{"path":"/"},${2-\"hostname\":\"inside\",}
- "process":{"cwd":"${4-/}","noNewPrivileges":true,"args":$1,"env":["A=yes"],"user":{"uid":0,"gid":0}},
+ "process":{"cwd":"${4-/}","noNewPrivileges":true,"args":$1,"env":["A=yes"],"user":{"uid":${6-0},"gid":0}},
  "linux":{"namespaces":[{"type":"user"}${3-,{\"type\":\"uts\"\}}],
-  "uidMappings":[{"containerID":0,"hostID":1000,"size":${5-10}}],"gidMappings":[{"containerID":0,"hostID":1000,"size":10}]}}
+  "uidMappings":[{"containerID":${6-0},"hostID":${7-1000},"size":${5-10}}],"gidMappings":[{"containerID":0,"hostID":1000,"size":10}]}}
 END
 }
 create() { timeout 9 "$lyrun" create "c$n" "b$n" 2>&1; echo "create $?"; }
@@ -70,6 +70,15 @@ host is host"
 next; bundle '["/bin/true"]' '"hostname":"x",' ',{"type":"uts"}' /none
 { create; start; } | check "lock_down fails" "create 0
 lyrun: child: lock_down: error 2 of Linux
+lyrun: start: hear_run: the other process ended before it answered
+start 1"
+
+# The child is the host's root, which is the user 5 inside. So its user does not change, and
+# Linux alone would leave it every capability. With those it could enter the directory.
+next; bundle '["/bin/true"]' '"hostname":"x",' ',{"type":"uts"}' "$work/other" 10 5 0
+mkdir -m 700 other; chown 1:1000 other
+{ create; start; } | check "a user that is not root has no power" "create 0
+lyrun: child: lock_down: error 13 of Linux
 lyrun: start: hear_run: the other process ended before it answered
 start 1"
 

@@ -1,0 +1,39 @@
+// Why lock_down drops the capabilities by itself: the child of root may be another user
+// inside from the start, and then setresuid changes nothing.
+let env.core.(bool.(true), proof.(refl))
+
+let env.package.(
+  examples.access_state.(open_world),
+  examples.booted.(acting),
+  model.objects.(sys_admin, task, user, userns),
+  model.privileges.(credentials_after_setresuid),
+  model.state.(linux_state),
+  model.uid_maps.(last_line, uid_map),
+  model.updates.(put_uid_map),
+  runtime.linux.calls.(settings),
+  runtime.linux.example.(after_clone),
+  runtime.linux.trying_calls.(all_go_well_for),
+  runtime.program.(child),
+  runtime.programs.(lock_down),
+)
+
+// The root outside is the user 1 inside.
+let one_user : uid_map := last_line (inside := 1, outside := 0, count := 1)
+
+let mapped : linux_state := put_uid_map after_clone (userns 1) one_user
+
+let wanted : settings := (
+  uid       := 1,
+  uid_lines := one_user,
+)
+
+let {pub} setresuid_alone_leaves_them :
+  (
+    credentials_after_setresuid open_world mapped (task 1) (
+      acting (user 0) (userns 1) true
+    ) (user 0)
+  ).effective sys_admin = true :=
+  opaque refl
+
+let {pub} the_child_locks_down_as_a_user :
+  all_go_well_for wanted (task 1) mapped child lock_down = true := opaque refl

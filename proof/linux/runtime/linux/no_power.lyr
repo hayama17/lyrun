@@ -1,0 +1,18 @@
+// What the capset of lock_down leaves to a user who is not root, whatever it had.
+let env.core.(bool.(false), proof.(refl))
+
+let env.package.(
+  model.objects.(capability, credential),
+  model.privileges.(credentials_after_capset),
+  runtime.linux.calls.(nothing_at_all),
+)
+
+let {pub} nothing_is_left :
+  ∀ (who : credential) (c : capability) ->
+    (
+      permitted   : (credentials_after_capset who nothing_at_all).permitted   c = false,
+      effective   : (credentials_after_capset who nothing_at_all).effective   c = false,
+      inheritable : (credentials_after_capset who nothing_at_all).inheritable c = false,
+    ) :=
+  opaque
+    | who c -> (permitted := refl, effective := refl, inheritable := refl)

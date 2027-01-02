@@ -59,14 +59,9 @@ delete --force ID      # 2 回目。コンテナはもう無いが、runc は 0 
 
 スライドは前の案のままで、更新していない: https://claude.ai/artifact/E5bdnaMvA61iJGTf4jttLL
 
-その後、検査器やランタイムより先に、形式モデルを固めることになった。題材は UTS namespace に絞っている。
+その後、検査器やランタイムより先に、形式モデルを固めた。UTS namespace だけを扱う最初のモデル `proof/uts/` は、`proof/linux/` に置き換えて消した。
 
-- モデルは `proof/uts/model.lyr` にある
-- `launch.lyr` に P1〜P3 の証明、`demo.lyr` に例がある
-- Linux の状態と操作は `linux.lyr` にまとめてある
-- 起動した後に隔離が保たれる条件と破れる条件は、`after_launch.lyr` にある。説明は [docs/uts-model.md](docs/uts-model.md) にある
-- 書き方は、Lyren の `.github/CONTRIBUTING.md` の「Make the shape visible」と「Read a file from top to bottom」に合わせている。`lyr fmt --check` と `lyr lint` で確かめる
-- `LYR=... bash proof/uts/check.sh` で、証明と、1 行ずつ壊したモデルを確かめられる
+証明の書き方は、Lyren の `.github/CONTRIBUTING.md` の「Make the shape visible」と「Read a file from top to bottom」に合わせている。`lyr fmt --check` と `lyr lint` で確かめる。
 
 ## 次にやること
 
@@ -79,7 +74,7 @@ Runtime と Properties まで書いた。起動が成功すれば、コンテナ
 - コンテナの Task が届く範囲は、User Namespace の木の中の場所で定義した（`model/container.lyr` の `confined`）
 - ソケットで fd を送る操作は、先に足さなくてよいと判断した。`confined` は、持っている fd について何も言わないためだ
 
-Runtime の設計は [docs/runtime-design.md](docs/runtime-design.md) で確定した。[docs/runtime-plan.md](docs/runtime-plan.md) の段階 0 は終わり、証明は `proof/linux/runtime/` にある。段階 1 は、`create` と `start` が動き、`clone` と `sethostname` をモデルと照合し、実機の x86-64 の CI で動かすところまで終わった。段階 2 は始めたところで、Linux Model に `open_other`、uid の対応表、`setresuid`、`prctl`、`execve` を足した。命令の意味も syscall の列に差し替えた。次は、`lock_down` で capability を上限まで落とす。
+Runtime の設計は [docs/runtime-design.md](docs/runtime-design.md) で確定した。[docs/runtime-plan.md](docs/runtime-plan.md) の段階 0 は終わり、証明は `proof/linux/runtime/` にある。段階 1 は、`create` と `start` が動き、`clone` と `sethostname` をモデルと照合し、実機の x86-64 の CI で動かすところまで終わった。段階 2 は始めたところで、Linux Model に `open_other`、uid の対応表、`setresuid`、`prctl`、`execve` を足した。命令の意味も syscall の列に差し替えた。`lock_down` は、root でない uid の capability を空にする。次は、uid の対応表の判定を共有する。
 
 照合の方法は [docs/linux-model.md](docs/linux-model.md) の「実装の記録と、モデルとの照合」にある。
 
@@ -103,8 +98,8 @@ Lyren に欲しい機能は、GitHub の issue #1〜#13 に書いた。優先順
 - `level` は予約語で、欄の名前に使えない
 - E39 は 1 ファイルの合計で決まる。具体的な状態での計算は、小さなファイルに分ける
 - 3 つ組の 2 番目と 3 番目は `m.1.0` と `m.1.1` で取り出す
-- 証明用の方言では、等しさの判定に `env.std.proof.set.by_codes` を使うと、展開が重くて検査の上限（E39）に当たった。`proof/uts/linux.lyr` の `task_decided` のように場合分けで書くと通る
-- 操作で場合分けする証明は、主張に「操作後の状態」が何度も出ると上限（E39）に当たる。主張を引数に取る補題（`linux.lyr` の `after_any_call`）で 1 回だけ場合分けすると通る。上限はファイルごとなので、ファイルを分けても下がる
+- 証明用の方言では、等しさの判定に `env.std.proof.set.by_codes` を使うと、展開が重くて検査の上限（E39）に当たった。`proof/linux/model/objects.lyr` の `task_decided` のように書くと通る
+- 操作で場合分けする証明は、主張に「操作後の状態」が何度も出ると上限（E39）に当たる。主張を引数に取る補題（`proofs/calls/each_call.lyr` の `for_each_call`）で 1 回だけ場合分けすると通る。上限はファイルごとなので、ファイルを分けても下がる
 - E39 の 8 MB には、読み込んだ先をたどった全ファイルの、定理の文面と `opaque` でない定義が入る。1 つの補題のために大きいファイルを読み込むと、それだけで上限に近づく。よく使う補題は小さいファイルに置く
 - `evaluate_syscall` を含む証明が E39 になったら、`evaluate_syscall` と主張を変数にした補題を別ファイルで証明し、最後に当てはめる（`proofs/confinement/gather.lyr`）
 - E39 の上限は、検査器の中で固定されている。変えるフラグは無い。証明の記録は 8 MB、実行は 750 億命令である

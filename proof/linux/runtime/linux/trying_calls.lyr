@@ -35,11 +35,11 @@ let wanted : settings := (
 // The user 5 outside is root inside.
 let one_user : uid_map := last_line (inside := 0, outside := 5, count := 1)
 
-// In the order in which world gives them.
+// lyrun goes on also if a close fails, so any descriptor will do.
 let these : closed := (
   first  := fd 0,
-  second := fd 21,
-  third  := fd 23,
+  second := fd 0,
+  third  := fd 0,
 )
 
 // Everything new gets a number that nothing had before. They are small, since the checker
@@ -91,7 +91,11 @@ let went_well : syscall_outcome -> bool :=
   | o -> elim (| (o : syscall_outcome) -> bool) true (| (why : errno) -> false) o
 
 let {pub} all_go_well : task_id -> linux_state -> role -> instruction -> bool :=
-  | me now who i ->
+  all_go_well_for wanted
+
+let {pub} all_go_well_for :
+  settings -> task_id -> linux_state -> role -> instruction -> bool :=
+  | wanted me now who i ->
     elim (
       | (l : call_list) -> nat -> linux_state -> bool
     ) (| (k : nat) (now : linux_state) -> true) (

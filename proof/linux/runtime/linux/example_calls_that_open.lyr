@@ -1,0 +1,16 @@
+// The calls that only open files can succeed too, see example_calls.lyr.
+let env.core.(bool.(true), proof.(refl))
+
+let env.package.(
+  examples.booted.(booted),
+  model.objects.(task),
+  runtime.linux.trying_calls.(all_go_well),
+  runtime.program.(child, starter),
+  runtime.programs.(check_name, find_child),
+)
+
+let {pub} a_task_looks : all_go_well (task 0) booted child check_name = true :=
+  opaque refl
+
+let {pub} start_finds_the_child :
+  all_go_well (task 0) booted starter find_child = true := opaque refl

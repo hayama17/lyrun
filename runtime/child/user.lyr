@@ -7,7 +7,7 @@ let env.core.(
 )
 let env.package.(
   linux.abi.(linux),
-  linux.memory.(text_at),
+  linux.memory.(put_byte, room, text_at),
   linux.trouble.(done, trouble),
 )
 
@@ -23,6 +23,8 @@ let c_setresuid : u32 -> u32 -> u32 -> i32 / unsafe := foreign (
   ..linux
 )
 
+let c_capset : u64 -> u64 -> i32 / unsafe := foreign (symbol := "capset", ..linux)
+
 let c_chdir : u64 -> i32 / unsafe := foreign (symbol := "chdir", ..linux)
 
 // prctl looks at its last argument even where it has no meaning, so that is always there.
@@ -36,6 +38,20 @@ let {super} become : u32 -> u32 -> () / unsafe, fail trouble :=
     done (i64 (c_setgroups 0 0));
     done (i64 (c_setresgid gid gid gid));
     done (i64 (c_setresuid uid uid uid))
+  )
+
+// The change of the user does this only if it leaves the user 0 of the container. A child
+// that was another user from the start would keep every capability.
+let {super} drop_capabilities : () -> () / unsafe, fail trouble :=
+  | () -> (
+    // _LINUX_CAPABILITY_VERSION_3 is 0x20080522, and the process 0 is the caller. All three
+    // sets are empty, and with the inheritable one Linux empties the ambient one.
+    let head := room 8;
+    put_byte head 0x22;
+    put_byte (head + 1) 0x05;
+    put_byte (head + 2) 0x08;
+    put_byte (head + 3) 0x20;
+    done (i64 (c_capset head (room 24)))
   )
 
 let {super} go_to : str -> () / unsafe, diverge, fail trouble :=

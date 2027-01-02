@@ -1,14 +1,13 @@
 // The lists in calls.lyr are no empty promise: the calls of an instruction can succeed, in
-// their order. This is for create and start, and the child has example_calls_of_child.lyr.
+// their order. This is for create.
 let env.core.(bool.(true), proof.(refl))
 
 let env.package.(
-  examples.booted.(booted),
   model.objects.(task),
   runtime.linux.example.(after_clone),
   runtime.linux.trying_calls.(after_maps, all_go_well),
-  runtime.program.(creator, starter),
-  runtime.programs.(find_child, kill_child, publish, write_maps),
+  runtime.program.(creator),
+  runtime.programs.(kill_child, publish, write_maps),
 )
 
 let {pub} create_writes_the_maps :
@@ -19,6 +18,3 @@ let {pub} create_publishes : all_go_well (task 0) after_maps creator publish = t
 
 let {pub} create_clears_up :
   all_go_well (task 0) after_maps creator kill_child = true := opaque refl
-
-let {pub} start_finds_the_child :
-  all_go_well (task 0) booted starter find_child = true := opaque refl

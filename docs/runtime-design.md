@@ -318,7 +318,7 @@ lyrun の 3 本のプログラムだけでなく、`verify` を通るすべて�
 | `kill_child`、create の `give_up` | コンテナのフォルダを開いて閉じる |
 | `hear_born` | `close` 2 回 |
 | `check_name` | `/proc/self/ns` のファイルを 2 つ開く。UTS の所有者を開く |
-| `lock_down` | `setresuid`、`no_new_privs` を付ける `prctl` |
+| `lock_down` | `setresuid`、root でなければ `capset`、`no_new_privs` を付ける `prctl` |
 | `run` | `execve` |
 | `find_child` | FIFO を 2 つ開く |
 | そのほか | 無し。1 バイトの読み書きや `rename` は、モデルの状態を変えない |
@@ -388,7 +388,11 @@ lyrun の別のプロセスも、命令の途中に割り込む。割り込む�
 
 `limit` は、段階 2 では uid から決める。root なら全部、そうでなければ空とする。段階 3 で `config.json` の capability を使う。
 
-root でない uid では、`lock_down` が先に capability を落とす必要がある。`setresuid` で uid が変わらない設定だと、capability が消えないためである。そのままでは、正しい設定まで判定が拒む。
+root でない uid では、`lock_down` が `setresuid` の直後に `capset` を呼び、permitted、effective、inheritable を空にする。inheritable を空にすると、Linux が ambient も空にする。
+`setresuid` だけでは足りない。create が root で、その root がコンテナの中の uid 5 になる設定では、子は初めから uid 5 である。uid が変わらないので、Linux は capability を消さない。
+残るものが無いことは、`runtime/linux/no_power.lyr` で証明した。
+
+bounding は、まだ落とさない。`no_new_privs` が付いた Task は、`execve` で permitted を増やせないためである。`config.json` が bounding を指定できるようになる段階 3 で扱う。
 
 ### 言わないこと
 

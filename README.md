@@ -12,10 +12,9 @@ lyrun start ID
 
 | 場所 | 役割 |
 | --- | --- |
-| `proof/linux/` | Linux のオブジェクト、権限、syscall のモデル。説明は [docs/linux-model.md](docs/linux-model.md) にある。作りかけで、いずれ `proof/uts/` を置き換える |
+| `proof/linux/` | Linux のオブジェクト、権限、syscall のモデル。説明は [docs/linux-model.md](docs/linux-model.md) にある |
 | `proof/linux/runtime/` | create、子、start のプログラムと、その証明。設計は [docs/runtime-design.md](docs/runtime-design.md) にある。命令の並びと、名前を書く前の判定は、`runtime/` も同じファイルを読む |
 | `docs/probe/lyren/` | 設計が頼る Lyren の機能を確かめるコード。Lyren を上げるときに先に動かす |
-| `proof/uts/` | UTS namespace のモデルと証明。説明は [docs/uts-model.md](docs/uts-model.md) にある。`runtime/` とはまだつながっていない |
 | `runtime/lyrun.lyr` | lyrun の入口。ファイルの分け方は[設計書](docs/runtime-design.md)の「全体の構成」にある |
 | `runtime/creator.lyr`、`child.lyr`、`starter.lyr` | create、子、start が、命令ごとに何をするか |
 | `runtime/child/` | 子だけができる操作。判定が真のときだけ `sethostname` を呼べる |
@@ -45,5 +44,5 @@ cd ../lyrun
 ## まだ無いもの
 
 cgroup、seccomp、イメージの取得、外部との通信、OCI の state / kill / delete。
-rootfs への切り替え、capability の削除、余分な fd を閉じる処理もまだ無い。
+rootfs への切り替えと、余分な fd を閉じる処理もまだ無い。コンテナの root は、自分の User Namespace の中ではすべての capability を持つ。
 信頼できないコードの隔離には使わない。

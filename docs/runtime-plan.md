@@ -84,7 +84,7 @@ Lyren を上げる変更と、証明を足す変更は、別の PR に分ける�
 - [x] `setresuid` を足す。対応表に無い uid は拒む。root から離れると capability が消えることも含める
 - [x] `execve` を足す。`no_new_privs`、bounding、inheritable、ambient、fd が閉じることを含める。GID の影響は Environment から与える
 - [x] 16 個の命令の意味を、syscall の列に差し替える。途中での失敗と、途中の死も、同じ列から決める
-- [ ] `lock_down` で、capability を上限まで落とす
+- [x] `lock_down` で、capability を上限まで落とす。上限は、root なら全部、そうでなければ空である
 - [ ] uid の対応表について、判定を共有する
 - [ ] `run` の直前の `no_new_privs` と capability について、判定を共有する。判定が真なら上限を超えないことは、`a_program_stays_in_the_limit` で証明してある
 
@@ -119,7 +119,7 @@ Linux Model と実際の Linux の一致は、定理の内部の仮定ではな�
 - [ ] `run` の直前に、fd を読み直す検査を足す
 - [ ] 「設定に名前があるときだけ `set_name` を行う」ことを証明する
 - [x] `runtime/main.lyr`、`runtime/steps.lyr`、`runtime/sys.c`、`proof/launch.lyr` を消す
-- [ ] `proof/uts/` を消す
+- [x] `proof/uts/` を消す
 
 **完了の条件**: 古い lyrun のテストにあった次の項目が通る。元のテストは、commit `d5ae6c7` の `runtime/check.sh` にある。
 

@@ -72,6 +72,7 @@ refuse() {
   turn; refuse "an instruction that breaks off does what it likes" runtime/call_by_call '/^let {pub} breaks_off :/,/^$/s/makes w c (failed why) a b/0 = 0/' runtime/proofs/calls_are_a_run broken_off &
   turn; refuse "a killed process does what it likes" runtime/linux/calls '/^let {pub} ends_now :/,/^$/s/call_transition t exit success a.now b.now/0 = 0/' runtime/linux/small_steps linux_is_small &
   turn; refuse "the look is from another run" runtime/linux/law_looking_back '/^let {pub} looked_back :/,/^$/s/reachable start before/0 = 0/' runtime/linux/law_looking_back linux_looks_back &
+  turn; refuse "lock_down leaves a user its capabilities" runtime/linux/calls '/^let {pub} nothing_at_all :/,/^)/s/-> false/-> true/' runtime/linux/no_power nothing_is_left &
   turn; bash records/check.sh &
   wait
 } | tee "$work/all"

@@ -10,7 +10,6 @@ failed=0
 
 pass() { if "${@:2}" >"$work/log" 2>&1; then echo "ok    $1"; else echo "FAIL  $1"; cat "$work/log"; failed=1; fi; }
 
-pass "UTS proofs" bash proof/uts/check.sh
 pass "Linux model" bash proof/linux/check.sh
 pass "create and start" bash runtime/tests/check.sh
 build() { bash runtime/tree.sh "$work/tree" && (cd "$work/tree" && "$LYR" build --target x64_linux runtime/lyrun.lyr --out x.o) && cp "$work/tree/x.o" out/lyrun.o; }

@@ -23,7 +23,7 @@ let env.package.(
   report.(status_of),
   linux.trouble.(ended_early, not_its_own, not_my_part, of_linux, trouble),
   child.program.(execve),
-  child.user.(become, go_to, no_new_privs),
+  child.user.(become, drop_capabilities, go_to, no_new_privs),
 )
 let env.deps.linux.runtime.programs.(
   check_name, give_up, hear_born, hear_mapped, hear_published, instruction, lock_down,
@@ -79,12 +79,15 @@ let {pub} told : ear -> () / unsafe, diverge, fail trouble :=
     | some _ -> ()
     | none   -> fail ended_early
 
-// shortcut: no capabilities and no inherited descriptors are dropped, until stage 3 of
-// docs/runtime-plan.md.
+// shortcut: root keeps every capability and no inherited descriptor is closed, until stage 3
+// of docs/runtime-plan.md.
 let locked : ref request -> () / unsafe, diverge, fail trouble :=
   | r -> (
     restore_sigpipe ();
     become r.uid r.gid;
+    match r.uid with
+      | 0 -> ()
+      | _ -> drop_capabilities ();
     go_to (string.view r.cwd);
     no_new_privs ()
   )
